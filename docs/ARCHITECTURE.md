@@ -27,7 +27,8 @@ Figure ──layout──▶ Scene ──backend──▶ PDF, SVG, EPS, PNG, JP
 ## Axes
 
 - A `Scale` is two functions: from a number to its place and back. `Limits::unit` is the only one that calls them for a chart, so
-  an artist knows nothing of scales. Ends, margins and steps are found on the scale and not among the numbers.
+  an artist knows nothing of scales. Ends, margins and steps are found on the scale and not among the numbers. Only what is
+  as wide on the page everywhere asks for them itself: bars and hexagons.
 - A date is days since 1970 in UTC, as `f64`. What makes an axis one of dates is its `Calendar`: the time zone and the words.
 - `Ticks` says where marks are and `Writing` what stands at them. Without either, `layout/numbers.rs` tries round numbers, powers
   or units of the calendar from fine to coarse, and takes the finest whose words have room.

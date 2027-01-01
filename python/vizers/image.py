@@ -1,78 +1,148 @@
-"""Pictures in files: matplotlib's `imread` and `imsave`."""
+"""Pictures as numbers: reading them, writing them, and putting them behind the charts of a figure."""
 
+import io
 import os
 import pathlib
 
+import numers as nm
+
 from . import _vizers
-from ._data import numbers
-from ._fields import _array
-from ._figure import _info, _quality
+from ._artist import only
+from ._data import values
 from ._settings import rcParams
+from .colors import colormap_parts, norm_parts
+
+
+def rows_of_numbers(data):
+    """Numbers in two or more dimensions. What is `None` or hidden by a mask is a gap."""
+    if hasattr(data, "mask") and hasattr(data, "filled"):
+        return values(data.astype(float).filled(float("nan")))
+    if isinstance(data, (list, tuple)):
+        gap = float("nan")
+        data = [[gap if v is None else v for v in row] if isinstance(row, (list, tuple)) else row for row in data]
+    return values(data)
+
+
+def bytes_of(X, data):
+    """Parts of colours from 0 to 255. Whole numbers go to 255 by themselves, and others to 1."""
+    if getattr(getattr(X, "dtype", None), "kind", "f") in "iu":
+        return data.reshape(-1)
+    return data.reshape(-1).clip(0.0, 1.0) * 255.0
+
+
+def picture_parts(X, cmap=None, norm=None, vmin=None, vmax=None, origin=None):
+    """A matrix, or rows of colours, as the core takes them for a picture of their own."""
+    if origin not in (None, "upper", "lower"):
+        raise ValueError("the origin is 'upper' or 'lower'")
+    data = rows_of_numbers(X)
+    shape = tuple(getattr(data, "shape", ()))
+    if len(shape) == 3 and shape[2] == 1:
+        data, shape = data.reshape(shape[:2]), shape[:2]
+    if not (len(shape) == 2 or len(shape) == 3 and shape[2] in (3, 4)):
+        raise TypeError(f"a picture has rows and columns of numbers or of colours, and not the shape {shape}")
+    by = norm_parts(norm or "linear", None, None) if vmin is vmax is None else norm_parts(norm, vmin, vmax)
+    flat = data.reshape(-1) if len(shape) == 2 else bytes_of(X, data)
+    parts = 1 if len(shape) == 2 else shape[2]
+    return shape[0], shape[1], parts, flat, None if cmap is None else colormap_parts(cmap), by, origin != "lower"
 
 
 def imread(fname, format=None):
-    """The pixels of a picture as numbers from 0 to 1: rows, columns and the parts of colours, or only rows and columns of
-    greys. vizers reads PNG and WebP itself, and others with Pillow if that is there."""
+    """The numbers of a picture in a PNG, JPEG, WebP or GIF: rows, columns, and red, green, blue and alpha.
+
+    Those of a PNG go from 0 to 1, and those of the others are whole and go to 255, as in matplotlib. The file itself says
+    what it is, so `format` changes nothing. Others, such as TIFF, are read with Pillow if that is there. `fname` is a path, or an open file.
+    """
     if hasattr(fname, "read"):
         data = fname.read()
     else:
+        if isinstance(fname, str) and "://" in fname:
+            raise ValueError("open the address for reading, and give what that gives to imread")
         data = pathlib.Path(fname).read_bytes()
-    if not data.startswith((b"\x89PNG", b"RIFF")):
+    if not data.startswith((b"\x89PNG", b"\xff\xd8", b"RIFF", b"GIF8")):
         try:
-            import io
-
             from PIL import Image
         except ImportError:
-            raise NotImplementedError("vizers reads .png and .webp itself: for other pictures install Pillow") from None
+            raise NotImplementedError(
+                "vizers reads PNG, JPEG, WebP and GIF: for other pictures install Pillow"
+            ) from None
         out = io.BytesIO()
-        Image.open(io.BytesIO(data)).save(out, "png")
-        data = out.getvalue()
-    w, h, pixels = _vizers.read_image(data)
-    pixels = numbers(pixels).reshape(h, w, 4)
-    kind = data[25] if data.startswith(b"\x89PNG") else 6
-    if kind == 0:  # greys
-        return pixels[:, :, 0]
-    return pixels[:, :, :3] if kind == 2 else pixels
+        try:
+            Image.open(io.BytesIO(data)).save(out, "png")
+        except OSError as e:
+            raise ValueError("this is none of PNG, JPEG, WebP and GIF, and Pillow does not read it") from e
+        data, png = out.getvalue(), False
+    else:
+        png = data.startswith(b"\x89PNG")
+    rows, cols, parts, found, fine, _ = _vizers.read_image(data)
+    found = nm.frombuffer(found, dtype=nm.uint16 if fine else nm.uint8).copy()
+    if png:
+        found = found.astype(nm.float32) / (65535 if fine else 255)
+    return found.reshape(rows, cols) if parts == 1 else found.reshape(rows, cols, parts)
 
 
 def imsave(
-    fname,
-    arr,
-    vmin=None,
-    vmax=None,
-    cmap=None,
-    format=None,
-    origin=None,
-    dpi=100,
-    *,
-    metadata=None,
-    pil_kwargs=None,
+    fname, arr, vmin=None, vmax=None, cmap=None, format=None, origin=None, dpi=100, *, metadata=None, pil_kwargs=None
 ):
-    """Writes a matrix as a picture with one pixel for each number, in the colours of a map, or a picture of given colours."""
-    if origin not in (None, "upper", "lower"):
-        raise ValueError("the origin is 'upper' or 'lower'")
-    data = _array(arr)
-    shape = getattr(data, "shape", ())
-    if len(shape) == 2:
-        cmap = rcParams["image.cmap"] if cmap is None else cmap
-        flat = [v for color in _vizers.mapped(data.reshape(-1), cmap, vmin, vmax) for v in color]
-        rows, cols, parts = *shape, 4
-    elif len(shape) == 3 and shape[2] in (3, 4):
-        whole = getattr(getattr(arr, "dtype", None), "kind", "f") in "iu"
-        flat = [v / 255 if whole else v for v in data.reshape(-1).tolist()]
-        rows, cols, parts = shape
-    else:
-        raise TypeError(f"a picture has rows and columns of numbers or colours, and not the shape {tuple(shape)}")
-    byte = [round(min(max(v, 0), 1) * 255) for v in flat]
-    if parts == 3:
-        byte = [v for i in range(0, len(byte), 3) for v in (*byte[i : i + 3], 255)]
-    if origin == "lower":
-        byte = [v for r in reversed(range(rows)) for v in byte[4 * r * cols : 4 * (r + 1) * cols]]
+    """Writes a matrix, or rows of colours, as a picture with one pixel for each: PNG, JPEG, TIFF, WebP, GIF or raw.
+
+    Numbers get the colours of `cmap`, which is that of the style unless it is given.
+    """
+    from . import _figure
+
+    only("imsave", [k for k in pil_kwargs or {} if k != "quality"])
     named = isinstance(fname, (str, os.PathLike))
-    suffix = pathlib.PurePath(fname).suffix.lstrip(".") if named else ""
-    kind = (format or suffix or "png").lower()
-    data = _vizers.write_image((cols, rows), bytes(byte), kind, float(dpi), _quality(pil_kwargs), _info(metadata))
+    suffix = pathlib.PurePath(fname).suffix if named else ""
+    kind = (format or suffix.lstrip(".") or "png").lower()
+    if kind in ("pdf", "svg", "svgz", "eps", "ps"):
+        fig = _figure.Figure(dpi=dpi)
+        fig.figimage(arr, cmap=cmap, vmin=vmin, vmax=vmax, origin=origin, resize=True)
+        return fig.savefig(fname, format=kind, metadata=metadata)
+    info = [(str(k), str(v)) for k, v in (metadata or {}).items() if v is not None]
+    if info and kind != "png":
+        raise ValueError("only a PNG of pixels can say something of itself")
+    parts = picture_parts(arr, cmap, None, vmin, vmax, origin)
+    data = _vizers.write_image(parts, rcParams._core, kind, float(dpi), info, (pil_kwargs or {}).get("quality"))
     if named:
         pathlib.Path(fname).write_bytes(data)
     else:
         fname.write(data)
+
+
+class FigureImage:
+    """A picture behind the charts."""
+
+    def __init__(self, figure, index):
+        self.figure, self._index = figure, index
+
+    def set_alpha(self, alpha):
+        self.figure._core.set_picture_alpha(self._index, 1.0 if alpha is None else float(alpha))
+
+
+class Images:
+    """What `Figure` has for pictures."""
+
+    def figimage(
+        self,
+        X,
+        xo=0,
+        yo=0,
+        alpha=None,
+        norm=None,
+        cmap=None,
+        vmin=None,
+        vmax=None,
+        origin=None,
+        resize=False,
+        **rest,
+    ):
+        """Puts a picture behind the charts, pixel by pixel, `xo` from the left and `yo` from the bottom.
+
+        `resize=True` makes the figure as large as the picture.
+        """
+        only("figimage", rest)
+        parts = picture_parts(X, cmap, norm, vmin, vmax, origin)
+        index = self._core.figimage(parts, (float(xo), float(yo)), 1.0 if alpha is None else float(alpha), bool(resize))
+        return FigureImage(self, index)
+
+
+__all__ = ["FigureImage", "imread", "imsave"]

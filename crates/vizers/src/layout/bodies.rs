@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use super::draw::{Chart, MarkerLook, Marks};
 use crate::color::Color;
 use crate::geom::{Path, Point};
-use crate::order::{Item, P3, Shape as Body, painter_order};
+use crate::order::{Item, P3, Shape as Body, order_with};
 use crate::scene::{Shape, Stroke};
 use crate::space::View;
 
@@ -62,7 +62,18 @@ impl Bodies {
 
     /// All of it as shapes, from the farthest to the nearest.
     pub(super) fn into_shapes(self, out: &mut Vec<Shape>) {
-        let ordered = painter_order(self.items);
+        // What is seen through shows where its parts meet, unless they are drawn as one.
+        let whole = (self.looks.iter().zip(&self.parts).enumerate())
+            .filter(|(_, (look, n))| **n > 2 && look.fill.is_some_and(|f| f.a < 255))
+            .map(|(key, _)| key);
+        let whole: Vec<usize> = whole.collect();
+        let ordered = order_with(self.items, &whole);
+        // Parts too small to be seen are not there any more, and of some there are pieces.
+        let mut parts = vec![Some(0); self.looks.len()];
+        for item in &ordered {
+            let n = &mut parts[item.key];
+            *n = n.filter(|_| !item.cut).map(|n| n + 1);
+        }
         let mut i = 0;
         while let Some(item) = ordered.get(i) {
             let look = &self.looks[item.key];
@@ -71,12 +82,10 @@ impl Bodies {
                 Body::Dot(..) => out.push(look.clone()),
                 Body::Face(_) => {
                     // The two halves of a face that came through whole and together are one again.
-                    let whole = ordered[i..]
-                        .iter()
-                        .take_while(|p| p.key == item.key && !p.cut)
-                        .count();
+                    let whole = ordered[i..].iter().take_while(|p| p.key == item.key);
+                    let whole = whole.count();
                     let edge = self.edges.get(&item.key);
-                    if whole == self.parts[item.key] && !look.path.is_empty() {
+                    if Some(whole) == parts[item.key] && !look.path.is_empty() {
                         next = i + whole;
                         out.push(Shape {
                             stroke: edge.map(|e| e.0.clone()).or(look.stroke.clone()),
@@ -216,8 +225,91 @@ pub struct FaceLook {
     pub fill: Color,
     /// A line around it.
     pub edge: Option<Stroke>,
-    /// Whether the light of the chart falls on it. Without, it has `fill` as it is.
-    pub shade: bool,
+    pub light: Light,
+}
+
+/// Where the light on faces comes from.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Light {
+    /// There is none, and colours are as they were given.
+    Off,
+    /// From above and over the left shoulder of whoever looks, so that a chart that turns is lit from the same side all the
+    /// way.
+    #[default]
+    Viewer,
+    /// From one side of the data: degrees around the `z` axis and above the floor, as those of a camera.
+    From { azimuth: f64, elevation: f64 },
+}
+
+impl From<bool> for Light {
+    fn from(on: bool) -> Self {
+        if on { Self::Viewer } else { Self::Off }
+    }
+}
+
+/// Twice the area of a polygon, in the direction that it faces.
+fn facing(corners: &[Unit]) -> Unit {
+    let mut sum = [0.0; 3];
+    for (i, a) in corners.iter().enumerate() {
+        let b = corners[(i + 1) % corners.len()];
+        for (k, sum) in sum.iter_mut().enumerate() {
+            let (p, q) = ((k + 1) % 3, (k + 2) % 3);
+            *sum += (a[p] - b[p]) * (a[q] + b[q]);
+        }
+    }
+    sum
+}
+
+/// Triangles that make up a polygon, by the numbers of its corners. One that bends inwards is cut ear by ear.
+fn triangles(corners: &[Unit]) -> Vec<[usize; 3]> {
+    let n = corners.len();
+    let fan = || (1..n - 1).map(|i| [0, i, i + 1]).collect();
+    // A face with four corners need not be flat, and then it has no inwards.
+    if n < 4 {
+        return fan();
+    }
+    let normal = facing(corners);
+    let axis = (0..3)
+        .max_by(|&a, &b| normal[a].abs().total_cmp(&normal[b].abs()))
+        .unwrap_or(2);
+    let turned = normal[axis].signum();
+    let flat = |i: usize| [corners[i][(axis + 1) % 3], corners[i][(axis + 2) % 3]];
+    let turn = |a: usize, b: usize, c: usize| {
+        let (a, b, c) = (flat(a), flat(b), flat(c));
+        turned * ((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]))
+    };
+    let room = 1e-12 * normal[axis].abs();
+    if (0..n).all(|i| turn(i, (i + 1) % n, (i + 2) % n) >= -room) {
+        return fan();
+    }
+    let (mut left, mut out): (Vec<usize>, _) = ((0..n).collect(), Vec::new());
+    while left.len() > 3 {
+        let m = left.len();
+        let ear = (0..m).find(|&i| {
+            let (a, b, c) = (left[(i + m - 1) % m], left[i], left[(i + 1) % m]);
+            turn(a, b, c) > room
+                && left.iter().filter(|p| ![a, b, c].contains(p)).all(|&p| {
+                    turn(a, b, p) < -room || turn(b, c, p) < -room || turn(c, a, p) < -room
+                })
+        });
+        // Without an ear it crosses itself or has corners on one line, which have no area.
+        let i = ear.unwrap_or_else(|| {
+            (0..m)
+                .min_by(|&i, &k| {
+                    let size =
+                        |i: usize| turn(left[(i + m - 1) % m], left[i], left[(i + 1) % m]).abs();
+                    size(i).total_cmp(&size(k))
+                })
+                .unwrap_or(0)
+        });
+        let corner = [left[(i + m - 1) % m], left[i], left[(i + 1) % m]];
+        if turn(corner[0], corner[1], corner[2]).abs() > room {
+            out.push(corner);
+        }
+        left.remove(i);
+    }
+    out.push([left[0], left[1], left[2]]);
+    out
 }
 
 impl Chart<'_> {
@@ -239,26 +331,21 @@ impl Chart<'_> {
     }
 
     /// How much light falls on a face through these points, from 0 to 1. `side` is 1 if they go against the clock as they are
-    /// seen, -1 if with it, and 0 if that can't be said. Light comes from above and over the left shoulder of
-    /// whoever looks, so a chart that turns is lit from the same side all the way.
-    fn light(&self, corners: &[Unit], side: f64) -> f64 {
+    /// seen, -1 if with it, and 0 if that can't be said.
+    fn light(&self, corners: &[Unit], side: f64, from: Light) -> f64 {
         let View::Orbit(camera) = self.space.view else {
             return 1.0;
         };
-        let size = |p: Unit| [0, 1, 2].map(|i| p[i] * camera.sides[i]);
-        let minus = |a: Unit, b: Unit| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-        let dot = |a: Unit, b: Unit| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-        // Between the diagonals of four corners, or two sides of three.
-        let (a, b) = match corners {
-            [p, q, r, s] => (minus(size(*r), size(*p)), minus(size(*s), size(*q))),
-            [p, q, r, ..] => (minus(size(*q), size(*p)), minus(size(*r), size(*p))),
-            _ => return 1.0,
+        let lamp = match from {
+            Light::Off => return 1.0,
+            Light::Viewer => (camera.azimuth - 40.0, 55.0),
+            Light::From { azimuth, elevation } => (azimuth, elevation),
         };
-        let normal = [
-            a[1] * b[2] - a[2] * b[1],
-            a[2] * b[0] - a[0] * b[2],
-            a[0] * b[1] - a[1] * b[0],
-        ];
+        let dot = |a: Unit, b: Unit| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        let sized = corners
+            .iter()
+            .map(|p| [0, 1, 2].map(|i| p[i] * camera.sides[i]));
+        let normal = facing(&sized.collect::<Vec<_>>());
         let long = dot(normal, normal).sqrt();
         if long == 0.0 {
             return 1.0;
@@ -271,8 +358,7 @@ impl Chart<'_> {
             [ce * ca, ce * sa, se]
         };
         // The side that is seen is the one that is lit.
-        let lamp = toward(camera.azimuth - 40.0, 55.0);
-        0.5 + 0.5 * side * dot(normal, lamp) / long
+        0.5 + 0.5 * side * dot(normal, toward(lamp.0, lamp.1)) / long
     }
 }
 
@@ -300,7 +386,8 @@ impl Marks {
         self.bodies.next_layer();
     }
 
-    /// A face in space, by its corners in the data. More than three need not lie in one plane: the face is a fan of triangles.
+    /// A face in space, by its corners in the data, which it may have inwards too. Four need not lie in one plane: the face is
+    /// made of triangles.
     /// It is cut at the limits of the axes, and along the lines where it meets other faces.
     pub fn face(&mut self, chart: &Chart, corners: &[[f64; 3]], look: &FaceLook) {
         let Some(units) = corners
@@ -310,23 +397,32 @@ impl Marks {
         else {
             return;
         };
+        // One with many corners is flat, and so still one face after the cut. Its edge goes where it went before.
+        let units = if units.len() > 4 && look.edge.is_none() && !units.iter().all(|&u| inside(u)) {
+            cut_face(units)
+        } else {
+            units
+        };
         if units.len() < 3 {
             return;
         }
         let eyes: Vec<P3> = units.iter().map(|&u| chart.eye(u)).collect();
         // Halves with no size, as at the poles of a ball, have no side.
-        let (mut with, mut against) = (false, false);
-        for i in 1..eyes.len() - 1 {
-            let (a, b, c) = (eyes[0], eyes[i], eyes[i + 1]);
+        let (mut with, mut against) = (0.0, 0.0);
+        let parts = triangles(&units);
+        for &[a, b, c] in &parts {
+            let (a, b, c) = (eyes[a], eyes[b], eyes[c]);
             let turn = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
             // On the page `y` goes down, so what goes against the clock has a negative area.
-            with |= turn > 1e-6;
-            against |= turn < -1e-6;
+            with += turn.max(0.0);
+            against -= turn.min(0.0);
         }
-        let fill = if look.shade {
+        let seen = |side: f64| side > 1e-6 && side > 1e-4 * (with + against);
+        let (with, against) = (seen(with), seen(against));
+        let fill = if look.light != Light::Off {
             // A face that is seen from both sides at once, at a fold, gets what is between them.
             let side = f64::from(i8::from(against) - i8::from(with));
-            lit(look.fill, chart.light(&units, side))
+            lit(look.fill, chart.light(&units, side, look.light))
         } else {
             look.fill
         };
@@ -343,8 +439,8 @@ impl Marks {
         if !units.iter().all(|&u| inside(u)) {
             let key = self.bodies.look(shape);
             self.bodies.edges.extend(edge.map(|e| (key, e)));
-            for i in 1..units.len() - 1 {
-                let part = cut_face(vec![units[0], units[i], units[i + 1]]);
+            for &[a, b, c] in &parts {
+                let part = cut_face(vec![units[a], units[b], units[c]]);
                 if part.len() > 2 {
                     let part = part.into_iter().map(|u| chart.eye(u)).collect();
                     self.bodies.item(Body::Face(part), key);
@@ -358,10 +454,83 @@ impl Marks {
         }
         let key = self.bodies.look(shape);
         self.bodies.edges.extend(edge.map(|e| (key, e)));
-        for i in 1..eyes.len() - 1 {
+        for [a, b, c] in parts {
             self.bodies
-                .item(Body::Face(vec![eyes[0], eyes[i], eyes[i + 1]]), key);
+                .item(Body::Face(vec![eyes[a], eyes[b], eyes[c]]), key);
         }
+    }
+
+    /// An arrow in space. Its head faces whoever looks, is flat, and takes this share of its length. One that goes beyond the
+    /// limits is cut there and has none.
+    pub fn arrow(
+        &mut self,
+        chart: &Chart,
+        from: [f64; 3],
+        to: [f64; 3],
+        head: f64,
+        stroke: &Stroke,
+    ) {
+        let (Some(a), Some(b)) = (chart.unit(from), chart.unit(to)) else {
+            return;
+        };
+        let head = head.clamp(0.0, 1.0);
+        if head == 0.0 || !(inside(a) && inside(b)) {
+            return self.line(chart, &[from, to], stroke);
+        }
+        let (a, b) = (chart.eye(a), chart.eye(b));
+        let at = |t: f64| {
+            P3::new(
+                a.x + (b.x - a.x) * t,
+                a.y + (b.y - a.y) * t,
+                a.z + (b.z - a.z) * t,
+            )
+        };
+        let (dx, dy) = (b.x - a.x, b.y - a.y);
+        let long = dx.hypot(dy);
+        if long < 1e-6 {
+            return;
+        }
+        let half = (0.35 * head * long).max(stroke.width) / long;
+        let foot = at(1.0 - head);
+        let wing =
+            |side: f64| P3::new(foot.x - side * dy * half, foot.y + side * dx * half, foot.z);
+        let key = self.bodies.look(Shape::stroked(
+            Path::new(),
+            Stroke {
+                round: true,
+                ..stroke.clone()
+            },
+        ));
+        // Into the head, so that no gap shows.
+        let shaft = Body::Line([a, at(1.0 - 0.7 * head)], stroke.width / 2.0);
+        self.bodies.item(shaft, key);
+        let shape = Path::polygon(&[on_page(&b), on_page(&wing(1.0)), on_page(&wing(-1.0))]);
+        let key = self.bodies.look(Shape::filled(shape, stroke.color));
+        self.bodies
+            .item(Body::Face(vec![b, wing(1.0), wing(-1.0)]), key);
+    }
+
+    /// A short line across the end of another one that comes from `from`, this long on the page.
+    pub fn cap(&mut self, chart: &Chart, from: [f64; 3], at: [f64; 3], long: f64, stroke: &Stroke) {
+        let (Some(a), Some(b)) = (chart.unit(from), chart.unit(at)) else {
+            return;
+        };
+        if !inside(b) {
+            return;
+        }
+        let (a, b) = (chart.eye(a), chart.eye(b));
+        let (dx, dy) = (b.x - a.x, b.y - a.y);
+        let size = dx.hypot(dy);
+        if size < 1e-6 {
+            return;
+        }
+        let half = long / 2.0 / size;
+        let end = |side: f64| P3::new(b.x - side * dy * half, b.y + side * dx * half, b.z);
+        let key = self
+            .bodies
+            .look(Shape::stroked(Path::new(), stroke.clone()));
+        let line = Body::Line([end(1.0), end(-1.0)], stroke.width / 2.0);
+        self.bodies.item(line, key);
     }
 
     /// A line in space through points of the data, cut at the limits and hidden by what is in front. What is not finite is a
@@ -486,6 +655,32 @@ mod tests {
         assert_eq!(dashes(&[3.0, 2.0], 1.0, 5.0), [(0.0, 2.0), (4.0, 5.0)]);
         assert_eq!(dashes(&[3.0], 0.0, 8.0), [(0.0, 3.0), (6.0, 8.0)]);
         assert_eq!(dashes(&[0.0, 0.0], 0.0, 8.0), [(0.0, 8.0)]);
+    }
+
+    #[test]
+    fn faces_that_bend_inwards_are_cut_into_triangles() {
+        let area = |corners: &[Unit], t: &[usize; 3]| {
+            let n = facing(&t.map(|i| corners[i]));
+            (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt() / 2.0
+        };
+        // The letter L, standing on its side, both ways round.
+        let mut l = [[0, 0], [3, 0], [3, 1], [1, 1], [1, 2], [0, 2]]
+            .map(|[a, b]| [0.5, f64::from(a), f64::from(b)]);
+        for _ in 0..2 {
+            let parts = triangles(&l);
+            assert_eq!(parts.len(), 4);
+            let all: f64 = parts.iter().map(|t| area(&l, t)).sum();
+            assert!((all - 4.0).abs() < 1e-12, "{parts:?}");
+            l.reverse();
+        }
+        // Under a saw, whose teeth stand on one line.
+        let saw: Vec<Unit> = (0..9)
+            .map(|i| [f64::from(i), 0.0, f64::from(i % 2)])
+            .chain([[8.0, 0.0, 0.0], [0.0, 0.0, 0.0]])
+            .collect();
+        let all: f64 = triangles(&saw).iter().map(|t| area(&saw, t)).sum();
+        assert!((all - 4.0).abs() < 1e-12);
+        assert_eq!(triangles(&[[0.0; 3]; 5]).len(), 3);
     }
 
     #[test]

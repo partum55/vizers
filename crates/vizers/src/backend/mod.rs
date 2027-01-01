@@ -15,6 +15,7 @@ mod palette;
 mod pdf;
 mod postscript;
 mod raster;
+mod read;
 mod svg;
 
 use std::path::Path as FilePath;
@@ -24,6 +25,7 @@ pub use file::{About, FileFormat};
 pub use film::Format;
 pub use pdf::pdf;
 pub use raster::Image;
+pub use read::Pixels;
 
 use crate::error::Result;
 use crate::scene::Scene;

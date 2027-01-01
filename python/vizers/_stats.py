@@ -88,6 +88,54 @@ class _Body:
             setter(value)
 
 
+class _Line:
+    """One whisker, median or the like of several, or all such lines of some violins."""
+
+    _keys = {
+        "color": "color",
+        "markerfacecolor": "color",
+        "markeredgecolor": "color",
+        "edgecolor": "color",
+        "linewidth": "width",
+        "linestyle": "dash",
+        "markersize": "width",
+    }
+
+    def __init__(self, artist, *place):
+        self._artist, self._place = artist, place
+
+    def set(self, **given):
+        keys = self._keys | {"visible": "visible", "alpha": "alpha"}
+        for key, value in take(f"{self._place[0]!r}", given, keys).items():
+            if key == "visible":
+                key, value = "dash", "-" if value else "none"
+            elif key == "alpha":
+                raise NotImplementedError("one of several has no alpha of its own: give a colour with one")
+            self._artist._put("one_line", (*self._place, key, colors(value)[0] if key == "color" else value))
+
+    def __getattr__(self, name):
+        if name.startswith("set_") and (key := _ALIASES.get(name[4:], name[4:])) in {*self._keys, "visible", "alpha"}:
+            return lambda value: self.set(**{key: value})
+        raise AttributeError(f"{self._place[0]!r} have no {name!r}")
+
+    def _values(self, lying):
+        """Where it is along the axis of the values."""
+        kind, i = self._place
+        if self._artist._lying != lying:
+            raise NotImplementedError("how wide the boxes are is up to the style: only the values can be asked for")
+        s = self._artist.stats[i // 2 if kind in ("whiskers", "caps") else i]
+        end = "whishi" if i % 2 else "whislo"
+        found = {"whiskers": (s["q3" if i % 2 else "q1"], s[end]), "caps": (s[end],) * 2, "fliers": s["fliers"]}
+        found |= {"medians": (s["med"],) * 2, "means": (s["mean"],) * 2}
+        return numbers(found[kind])
+
+    def get_xdata(self):
+        return self._values(True)
+
+    def get_ydata(self):
+        return self._values(False)
+
+
 class _Bodies(Artist):
     """Boxes or violins of one call. It is also the dict that matplotlib gives, with the bodies in it."""
 
@@ -100,17 +148,38 @@ class _Bodies(Artist):
     }
     _name = "boxes"
 
+    _others = {}  # the other things in the dict, and how many there are for each body
+
     def __getitem__(self, key):
         if key == self._name:
             return [_Body(self, i) for i in range(self._count)]
-        raise NotImplementedError(f"only {self._name!r} can be changed one by one, not {key!r}")
+        if key not in self.keys():
+            raise KeyError(key)
+        return self._other(key)
+
+    def _other(self, key):
+        return [_Line(self, key, i) for i in range(self._others[key] * self._count)]
+
+    def __contains__(self, key):
+        return key in self.keys()
+
+    def __iter__(self):
+        return iter(self.keys())
 
     def keys(self):
-        return [self._name]
+        return [self._name, *self._others]
+
+    def values(self):
+        return [self[key] for key in self.keys()]
+
+    def items(self):
+        return [(key, self[key]) for key in self.keys()]
 
 
 class BoxPlot(_Bodies):
     """The boxes of one call."""
+
+    _others = {"whiskers": 2, "caps": 2, "medians": 1, "fliers": 1, "means": 1}
 
     @property
     def stats(self):
@@ -122,6 +191,10 @@ class ViolinPlot(_Bodies):
     """The violins of one call."""
 
     _name = "bodies"
+    _others = {"cmeans": 1, "cmedians": 1, "cquantiles": 1, "cmins": 1, "cmaxes": 1, "cbars": 1}
+
+    def _other(self, key):
+        return _Line(self, key)
 
 
 class ErrorbarContainer(Line2D):
@@ -146,8 +219,44 @@ class PolyCollection(CollectionState, Artist):
     _keys |= {"linestyle": "dash", "hatch": "hatch"}
 
 
+class _StemPart:
+    """The heads, the lines or the base of stems."""
+
+    def __init__(self, stems, keys):
+        self._stems, self._keys = stems, keys
+
+    def set(self, **given):
+        for key, value in take("part of stems", given, self._keys | {"visible": "visible"}).items():
+            if key == "visible":
+                key = next(iter(self._keys.values())).replace("marker_color", "heads").replace("base_color", "base")
+                if key == "color":
+                    key, value = "dash", "-" if value else "none"
+            self._stems._put(key, colors(value)[0] if key.endswith("color") else value)
+
+    def __getattr__(self, name):
+        if name.startswith("set_") and (key := _ALIASES.get(name[4:], name[4:])) in {*self._keys, "visible"}:
+            return lambda value: self.set(**{key: value})
+        raise AttributeError(f"this part of stems has no {name!r}")
+
+
 class StemContainer(Artist):
-    """The stems of one call."""
+    """The stems of one call. It is also matplotlib's three parts: the heads, the lines, and what they stand on."""
+
+    @property
+    def markerline(self):
+        keys = {"color": "marker_color", "markerfacecolor": "marker_color", "marker": "marker", "markersize": "size"}
+        return _StemPart(self, keys)
+
+    @property
+    def stemlines(self):
+        return _StemPart(self, {"color": "color", "linewidth": "width", "linestyle": "dash"})
+
+    @property
+    def baseline(self):
+        return _StemPart(self, {"color": "base_color", "linestyle": "base_dash"})
+
+    def __iter__(self):
+        return iter((self.markerline, self.stemlines, self.baseline))
 
     _keys = Artist._keys | {
         "color": "color",
@@ -201,6 +310,64 @@ def _lines(name):
 _FLIERS = {"color": "outlier_color", "markerfacecolor": "outlier_color", "marker": "marker", "markersize": "size"}
 
 
+def error_rows(errors):
+    """How far errors go down and up."""
+    rows = _rows(errors if many(errors) else [errors])
+    if len(rows) > 2:
+        raise ValueError("errors are one number, one for each point, or a row of those down and one of those up")
+    return rows[0], rows[-1]
+
+
+def _every(errorevery):
+    start, every = errorevery if isinstance(errorevery, tuple) else (0, errorevery)
+    if start < 0 or every < 1:
+        raise ValueError("errorevery is a number over zero, or where to start and a number over zero")
+    return int(start), int(every)
+
+
+def every_of(errorevery, n):
+    """The points of `n` that have errors."""
+    start, every = _every(errorevery)
+    return range(start, n, every)
+
+
+def stem_look(linefmt, markerfmt, basefmt, bottom, label):
+    """The look of stems for the core, from matplotlib's three formats."""
+    look = {"bottom": number(bottom)} | ({} if label is None else {"label": label})
+    if linefmt is not None:
+        look |= take("linefmt", parse_format(linefmt), {"color": "color", "linestyle": "dash"})
+    if markerfmt is not None:
+        if markerfmt.strip():
+            given = parse_format(markerfmt)
+            if given.pop("linestyle", "none") != "none":
+                raise NotImplementedError("the heads of stems are not joined by a line")
+            look |= take("markerfmt", given, {"color": "marker_color", "marker": "marker"})
+        else:
+            look["heads"] = False
+    if basefmt is not None:
+        if basefmt.strip():
+            given = parse_format(basefmt)
+            look |= take("basefmt", given, {"color": "base_color", "linestyle": "base_dash"})
+        else:
+            look["base"] = False
+    return look
+
+
+class _Kde:
+    """What a function given as `bw_method` is told of a group."""
+
+    def __init__(self, data):
+        self.dataset = [data]
+        self.num_dp = self.n = len(data)
+        self.dim = self.d = 1
+
+    def scotts_factor(self):
+        return self.n**-0.2
+
+    def silverman_factor(self):
+        return (self.n * 0.75) ** -0.2
+
+
 class Statistics:
     """The methods of `Axes` for statistical charts."""
 
@@ -214,7 +381,7 @@ class Statistics:
         if widths is not None:
             look["widths"] = numbers(widths)
         artist = self._add(kind, make(self._index, groups), look)
-        artist._count = len(groups)
+        artist._count, artist._lying = len(groups), sideways
         return artist
 
     def boxplot(
@@ -242,8 +409,13 @@ class Statistics:
         meanline=False,
         meanprops=None,
         manage_ticks=True,
+        bootstrap=None,
+        usermedians=None,
+        conf_intervals=None,
+        autorange=False,
         *,
         labels=None,
+        _make=None,
         **given,
     ):
         """A box plot of each group: of each column of a table, or of each thing in a list.
@@ -270,18 +442,47 @@ class Statistics:
                 if given.pop("linestyle", "none") != "none":
                     raise NotImplementedError("outliers are not joined by a line")
                 look |= take("sym", given, _FLIERS)
+        whiskers = {"whiskers": tuple(float(v) for v in whis) if many(whis) else float(1.5 if whis is None else whis)}
+        look |= {} if _make else whiskers
         look |= {
             "notch": bool(notch),
             "caps": bool(showcaps),
             "outliers": bool(showfliers),
             "mean": bool(showmeans),
             "filled": patch_artist is None or bool(patch_artist),
-            "whiskers": tuple(float(v) for v in whis) if many(whis) else float(1.5 if whis is None else whis),
         }
+        if autorange:
+            look["whole_if_flat"] = True
+        if bootstrap is not None:
+            look["drawn_again"] = int(bootstrap)
+        if usermedians is not None:
+            look["medians"] = [None if v is None else float(v) for v in usermedians]
+        if conf_intervals is not None:
+            look["notches"] = [None if v is None else (float(v[0]), float(v[1])) for v in conf_intervals]
         names = tick_labels if tick_labels is not None else labels
         sideways = _sideways(orientation, vert)
         core = self.figure._core
-        return self._add_groups(BoxPlot, core.boxes, _groups(x), positions, widths, sideways, look, names, manage_ticks)
+        return self._add_groups(
+            BoxPlot,
+            _make or core.boxes,
+            x if _make else _groups(x),
+            positions,
+            widths,
+            sideways,
+            look,
+            names,
+            manage_ticks,
+        )
+
+    def bxp(self, bxpstats, positions=None, **given):
+        """Box plots of statistics that are there already: a dict for each, with "med", "q1", "q3", "whislo" and "whishi", and if
+        there are any "mean", "cilo", "cihi", "fliers" and "label"."""
+        given = {{"shownotches": "notch"}.get(k, k): v for k, v in given.items()}
+        names = [s.get("label") for s in bxpstats]
+        names = None if all(n is None for n in names) else ["" if n is None else n for n in names]
+        make = self.figure._core.bxp
+        stats = [dict(s) for s in bxpstats]
+        return self.boxplot(stats, positions=positions, _make=make, tick_labels=names, **given)
 
     def violinplot(
         self,
@@ -301,6 +502,7 @@ class Statistics:
         linecolor=None,
         *,
         tick_labels=None,
+        _make=None,
         **given,
     ):
         """A violin for each group: for each column of a table, or for each thing in a list.
@@ -320,14 +522,27 @@ class Statistics:
         if linecolor is not None:
             look["line_color"] = linecolor
         if bw_method is not None:
-            if callable(bw_method):
-                raise NotImplementedError("bw_method is 'scott', 'silverman' or a number, not a function")
-            look["bandwidth"] = bw_method
+            look["bandwidth"] = (
+                [float(bw_method(_Kde(g))) for g in _groups(dataset)] if callable(bw_method) else bw_method
+            )
         sideways = _sideways(orientation, vert)
         core = self.figure._core
         return self._add_groups(
-            ViolinPlot, core.violins, _groups(dataset), positions, widths, sideways, look, tick_labels, True
+            ViolinPlot,
+            _make or core.violins,
+            dataset if _make else _groups(dataset),
+            positions,
+            widths,
+            sideways,
+            look,
+            tick_labels,
+            True,
         )
+
+    def violin(self, vpstats, positions=None, **given):
+        """Violins of statistics that are there already: a dict for each, with "coords", "vals", "mean", "median", "min" and
+        "max", and if there are any "quantiles"."""
+        return self.violinplot([dict(s) for s in vpstats], positions, _make=self.figure._core.violin, **given)
 
     def errorbar(
         self,
@@ -355,11 +570,8 @@ class Statistics:
         look = take("errorbar", text, Line2D._keys) | look
         for key, errors in (("x_errors", xerr), ("y_errors", yerr)):
             if errors is not None:
-                look[key] = _errors(errors)
-        start, every = errorevery if isinstance(errorevery, tuple) else (0, errorevery)
-        if start < 0 or every < 1:
-            raise ValueError("errorevery is a number over zero, or where to start and a number over zero")
-        look |= {"errors_every": (int(start), int(every)), "above": bool(barsabove)}
+                look[key] = error_rows(errors)
+        look |= {"every": _every(errorevery), "above": bool(barsabove)}
         for key, limits in (("y_lower", lolims), ("y_upper", uplims), ("x_lower", xlolims), ("x_upper", xuplims)):
             if limits is not False:
                 look[key] = [bool(v) for v in (limits if many(limits) else [limits])]
@@ -433,6 +645,7 @@ class Statistics:
         rotatelabels=False,
         hatch=None,
         frame=False,
+        shadow=False,
         **rest,
     ):
         """A pie, or a ring with `wedgeprops={"width": 0.4}`.
@@ -481,6 +694,12 @@ class Statistics:
             options["shares"] = [str(s) for s in shares]
         if explode is not None:
             options["apart"] = numbers(explode)
+        if shadow:
+            given = {"ox": -0.02, "oy": -0.02, "shade": 0.7, "alpha": 0.5} | (
+                shadow if isinstance(shadow, dict) else {}
+            )
+            only("shadow", [k for k in given if k not in ("ox", "oy", "shade", "alpha", "label")])
+            options["shadow"] = [float(given[k]) for k in ("ox", "oy", "shade", "alpha")]
         if "ring" in props:
             options["hole"] = 1.0 - float(props.pop("ring")) / float(radius)
         if colors is not None:
@@ -560,25 +779,7 @@ class Statistics:
         heads = flat(args[-1])
         places = flat(args[0]) if len(args) == 2 else numbers(range(len(heads)))
         sideways = _sideways(orientation, None)
-        look = {"bottom": number(bottom), "sideways": sideways, "label": label}
-        if linefmt is not None:
-            look |= take("linefmt", parse_format(linefmt), {"color": "color", "linestyle": "dash"})
-        if markerfmt is not None:
-            if markerfmt.strip():
-                given = parse_format(markerfmt)
-                if given.pop("linestyle", "none") != "none":
-                    raise NotImplementedError("the heads of stems are not joined by a line")
-                look |= take("markerfmt", given, {"color": "marker_color", "marker": "marker"})
-            else:
-                look["heads"] = False
-        if basefmt is not None:
-            if basefmt.strip():
-                given = parse_format(basefmt)
-                look |= take("basefmt", given, {"color": "base_color", "linestyle": "base_dash"})
-            else:
-                look["base"] = False
-        if label is None:
-            del look["label"]
+        look = stem_look(linefmt, markerfmt, basefmt, bottom, label) | {"sideways": sideways}
         index = self.figure._core.stems(self._index, places, heads)
         return self._add(StemContainer, index, look)
 

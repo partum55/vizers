@@ -233,7 +233,6 @@ def test_words_move_in_an_animation(style, tmp_path):
         "ax.table([['a']], colLabels=['b', 'c'])",
         "ax.plot([1], markevery=.1)",
         "ax.legend(shadow=True)",
-        "ax.pie([1, 2], shadow=True)",
         "ax.set_title('a', fontsize='huge')",
         "ax.set_title('a', fontsize=-1)",
     ],

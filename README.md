@@ -73,6 +73,14 @@ Matrices, contours and arrows, with colour bars:
 
 ![A correlation matrix, filled contours and a field of arrows](docs/assets/fields.png)
 
+Counts in hexagons and on grids, points coloured by numbers, groups of bars, stairs, events and wind:
+
+![Twelve charts that count](docs/assets/counts-simple.png)
+
+Streams, triangles between points, and spectra:
+
+![Nine charts of fields and signals](docs/assets/flows-simple.png)
+
 Words, formulas and arrows, labels on bars, lines at limits, patterns and tables. Formulas need no LaTeX, and notes find a free
 place by themselves:
 
@@ -89,7 +97,9 @@ other are one, and the months can be Ukrainian: `vizers.dates.set_language("uk")
 
 `add_subplot(projection="3d")`. What is in front hides what is behind, also where surfaces cross, in PNG and in SVG:
 
-![Every kind of chart in space](docs/assets/3d-simple.png)
+![Charts in space](docs/assets/3d-simple.png)
+
+![Nets, blocks, contours, arrows, stems and light in space](docs/assets/solids-simple.png)
 
 ![Planes, strips, a line and a ball that pass through each other](docs/assets/3d-crossing.png)
 

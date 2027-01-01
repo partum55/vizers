@@ -11,7 +11,7 @@ several people can add some at once without touching the same lines.
    - `impl Axes { pub fn kind(&mut self, ...) -> Result<&mut Kind> }`, which ends in `self.add(Kind { common: self.common(zorder), ... })`.
      `self.numbers(x, y)` turns data and names into numbers;
    - `impl Artist for Kind`: `extent` (how far the data goes), `draw`, `sample` (for the legend), and where needed
-     `side`/`draw_side` (room beside the chart, for a colour bar), `shades_end`/`end_shades` and `between` (for animations),
+     `colors` (what a colour bar of it shows), `shades_end`/`end_shades` and `between` (for animations),
      `wants_full_grid`, `covers`, `stands_on_zero`. `has_own_color` says whether it was given a colour: it then gives its look
      back to the style's cycle. `group_ticks` puts marks with names at an axis, as the boxes of a box plot have.
    - One value does for all (`data.for_all(n)`, `alike([x, y, z])`) where matplotlib says so.
@@ -80,7 +80,7 @@ Return the bar of your `Shades` from `Artist::bar` too: a bar that is not at the
 
 | Need | Call |
 | --- | --- |
-| a flat piece, by its corners in the data | `marks.face(chart, &corners, &FaceLook { fill, edge, shade })` |
+| a flat piece, by its corners in the data | `marks.face(chart, &corners, &FaceLook { fill, edge, light })` |
 | a line that can pass behind things | `marks.line(chart, &points, &stroke)` |
 | a marker | `marks.marker(chart.place(v, 0.0)?, &look)`, or `chart.markers(..)` as in a flat chart |
 | one thing over another at the same depth | `marks.next_layer()` between them |

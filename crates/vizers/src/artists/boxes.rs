@@ -2,20 +2,27 @@ use super::group::{self, Row, edge, on};
 use super::{Artist, Common, Scope, common_setters, one_or_each, pick, pick_hatch, same_length};
 use crate::axes::Axes;
 use crate::color::{Color, Paint};
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::geom::{Path, Point, Rect};
 use crate::hatch::Hatch;
 use crate::layout::{Chart, Extent, MarkerStyle, Marks};
 use crate::scene::{Shape, Stroke};
-use crate::stat::{BoxStats, Whiskers, box_stats};
+use crate::stat::{BoxStats, Whiskers, box_stats, median_again};
 use crate::style::{Dash, Marker};
 
 /// Box plots, one for each group of values: a box over the middle half with a line at the median, whiskers, and points for
 /// what is beyond them.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Boxes {
+    /// Empty where the statistics were given.
     groups: Vec<Vec<f64>>,
     whiskers: Whiskers,
+    /// Whether the whiskers go to the ends of a group whose quartiles are equal.
+    whole_if_flat: bool,
+    /// How many times samples are drawn again to find the notches.
+    drawn_again: usize,
+    medians: Vec<Option<f64>>,
+    notches: Vec<Option<(f64, f64)>>,
     /// What is drawn for each group; `None` for one without values.
     stats: Vec<Option<BoxStats>>,
     /// Where the boxes stand: 1, 2, ... at first.
@@ -52,6 +59,8 @@ pub struct Boxes {
     pub whisker_look: LineLook,
     pub cap_look: LineLook,
     pub median_dash: Dash,
+    /// Lines that look different from the others of their kind.
+    own: Vec<(BoxPart, usize, LineLook)>,
     /// How long the lines at the ends of the whiskers are, in units of the axis: one for all or one for each.
     pub cap_width: Vec<f64>,
     /// Whether the mean is a line across the box.
@@ -80,8 +89,21 @@ pub struct LineLook {
     pub dash: Dash,
 }
 
+/// A kind of line in a box plot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BoxPart {
+    /// Two for each box: the lower one and then the upper one.
+    Whisker,
+    /// The same.
+    Cap,
+    Median,
+    Mean,
+    /// Their width is the size of the markers.
+    Outliers,
+}
+
 impl LineLook {
-    fn stroke(&self, usual: &Stroke, chart: &Chart, common: &Common) -> Option<Stroke> {
+    pub(super) fn stroke(&self, usual: &Stroke, chart: &Chart, common: &Common) -> Option<Stroke> {
         let width = self.width.unwrap_or(usual.width);
         let color = self
             .color
@@ -100,10 +122,93 @@ impl Boxes {
     }
 
     pub fn whiskers(&mut self, whiskers: Whiskers) -> Result<&mut Self> {
-        let stats = self.groups.iter().map(|g| box_stats(g, whiskers));
-        self.stats = stats.collect::<Result<_>>()?;
         self.whiskers = whiskers;
+        self.count_again()
+    }
+
+    /// Lets whiskers go to the ends of a group whose quartiles are equal.
+    pub fn whole_if_flat(&mut self) -> Result<&mut Self> {
+        self.whole_if_flat = true;
+        self.count_again()
+    }
+
+    /// Finds the notches from the medians of samples that are drawn again so many times.
+    pub fn draw_again(&mut self, times: usize) -> Result<&mut Self> {
+        self.drawn_again = times;
+        self.count_again()
+    }
+
+    /// Medians of your own; those of the data where there is `None`.
+    pub fn medians(&mut self, medians: Vec<Option<f64>>) -> Result<&mut Self> {
+        same_length(("medians", medians.len()), ("boxplot", self.groups.len()))?;
+        self.medians = medians;
+        self.count_again()
+    }
+
+    /// Ends of the notches of your own.
+    pub fn notches(&mut self, notches: Vec<Option<(f64, f64)>>) -> Result<&mut Self> {
+        same_length(("intervals", notches.len()), ("boxplot", self.groups.len()))?;
+        self.notches = notches;
+        self.count_again()
+    }
+
+    fn count_again(&mut self) -> Result<&mut Self> {
+        for (i, group) in self.groups.iter().enumerate() {
+            if !group.is_empty() {
+                let mut found = box_stats(group, self.whiskers)?;
+                if self.whole_if_flat && found.as_ref().is_some_and(|s| s.q1 == s.q3) {
+                    found = box_stats(group, Whiskers::Percentiles(0.0, 100.0))?;
+                }
+                self.stats[i] = found;
+            }
+            let Some(s) = &mut self.stats[i] else {
+                continue;
+            };
+            if let Some(median) = self.medians.get(i).copied().flatten() {
+                s.median = median;
+            }
+            let own = self.notches.get(i).copied().flatten();
+            if let Some(ends) = own.or_else(|| median_again(group, self.drawn_again)) {
+                (s.notch_low, s.notch_high) = ends;
+            }
+        }
         Ok(self)
+    }
+
+    /// The look of one line alone.
+    pub fn part(&mut self, part: BoxPart, i: usize) -> Result<&mut LineLook> {
+        let two = matches!(part, BoxPart::Whisker | BoxPart::Cap);
+        let count = self.stats.len() * if two { 2 } else { 1 };
+        if i >= count {
+            return Err(Error::value(format!("there are {count} of these lines")));
+        }
+        let at = self.own.iter().position(|o| (o.0, o.1) == (part, i));
+        let at = at.unwrap_or_else(|| {
+            self.own.push((part, i, self.look_of(part, i)));
+            self.own.len() - 1
+        });
+        Ok(&mut self.own[at].2)
+    }
+
+    fn look_of(&self, part: BoxPart, i: usize) -> LineLook {
+        if let Some(own) = self.own.iter().find(|o| (o.0, o.1) == (part, i)) {
+            return own.2.clone();
+        }
+        match part {
+            BoxPart::Whisker => self.whisker_look.clone(),
+            BoxPart::Cap => self.cap_look.clone(),
+            BoxPart::Mean => self.mean_look.clone(),
+            BoxPart::Median => LineLook {
+                color: self.median_color,
+                width: self.median_width,
+                dash: self.median_dash.clone(),
+            },
+            BoxPart::Outliers => LineLook {
+                color: self.outlier_color,
+                width: self.marker_size,
+                dash: Dash::Solid,
+            },
+        }
     }
 
     pub fn at(&mut self, at: Vec<f64>) -> Result<&mut Self> {
@@ -161,10 +266,26 @@ impl Axes {
         let whiskers = Whiskers::default();
         let stats = groups.iter().map(|g| box_stats(g, whiskers));
         let stats = stats.collect::<Result<_>>()?;
+        Ok(self.add_boxes(groups, stats))
+    }
+
+    /// A box plot of statistics that were found before.
+    pub fn bxp(&mut self, stats: Vec<BoxStats>) -> &mut Boxes {
+        let groups = vec![Vec::new(); stats.len()];
+        self.add_boxes(groups, stats.into_iter().map(Some).collect())
+    }
+
+    fn add_boxes(&mut self, groups: Vec<Vec<f64>>, stats: Vec<Option<BoxStats>>) -> &mut Boxes {
+        let whiskers = Whiskers::default();
         let common = self.common(2.0);
         let (width, colors, line_width, median_color, median_width) = Default::default();
         let (whisker_look, cap_look, mean_look, mean_markers) = Default::default();
-        Ok(self.add(Boxes {
+        self.add(Boxes {
+            whole_if_flat: false,
+            drawn_again: 0,
+            medians: Vec::new(),
+            notches: Vec::new(),
+            own: Vec::new(),
             at: (1..=groups.len()).map(|i| i as f64).collect(),
             names: Vec::new(),
             ticks: true,
@@ -199,7 +320,7 @@ impl Axes {
             marker: None,
             marker_size: None,
             common,
-        }))
+        })
     }
 }
 
@@ -286,22 +407,27 @@ impl Artist for Boxes {
                 path
             };
 
-            let (mut whiskers, mut caps) = (Path::new(), Path::new());
+            let stroke =
+                |part: BoxPart, k: usize| self.look_of(part, k).stroke(&line, chart, &self.common);
             let cap = pick(&self.cap_width, i).map_or(half / 2.0, |w| w / 2.0);
-            for (from, to) in [(s.q1, s.whisker_low), (s.q3, s.whisker_high)] {
-                whiskers.extend(through(&[[at, from], [at, to]]));
-                if self.caps {
-                    caps.extend(through(&[[at - cap, to], [at + cap, to]]));
+            let ends = [(s.q1, s.whisker_low), (s.q3, s.whisker_high)];
+            let whiskers = ends.map(|(from, to)| through(&[[at, from], [at, to]]));
+            let caps = ends.map(|(_, to)| through(&[[at - cap, to], [at + cap, to]]));
+            for (part, paths) in [(BoxPart::Whisker, whiskers), (BoxPart::Cap, caps)] {
+                if part == BoxPart::Cap && !self.caps {
+                    continue;
+                }
+                let strokes = [0, 1].map(|k| stroke(part, 2 * i + k));
+                let [mut low, high] = paths;
+                if strokes[0] == strokes[1] {
+                    // One shape, so that nothing see-through is darker where the two meet.
+                    low.extend(high);
+                    push(marks, low, None, strokes[0].clone());
+                } else {
+                    push(marks, low, None, strokes[0].clone());
+                    push(marks, high, None, strokes[1].clone());
                 }
             }
-            let whisker = self.whisker_look.stroke(&line, chart, &self.common);
-            push(marks, whiskers, None, whisker);
-            push(
-                marks,
-                caps,
-                None,
-                self.cap_look.stroke(&line, chart, &self.common),
-            );
 
             let waist = if self.notch { half / 2.0 } else { half };
             let mut side = vec![[half, s.q1], [half, s.q3]];
@@ -330,17 +456,9 @@ impl Artist for Boxes {
 
             // On a full box the median is cut out; where the box has no height there is nothing to cut it from.
             let solid = self.filled && self.bodies && s.q3 > s.q1;
-            let median = self
-                .median_color
-                .map_or(if solid { on(chart, area) } else { line.color }, |c| {
-                    chart.color(Some(c), &self.common)
-                });
-            let width = self.median_width.unwrap_or(chart.style.line_width);
-            let median = Stroke {
-                dash: self.median_dash.lengths(width),
-                ..Stroke::solid(median, width)
-            };
-            let median = (self.median_dash != Dash::None).then_some(median);
+            let cut = if solid { on(chart, area) } else { line.color };
+            let usual = Stroke::solid(cut, chart.style.line_width);
+            let median = (self.look_of(BoxPart::Median, i)).stroke(&usual, chart, &self.common);
             push(
                 marks,
                 through(&[[at - waist, s.median], [at + waist, s.median]]),
@@ -348,10 +466,11 @@ impl Artist for Boxes {
                 median,
             );
 
-            if self.outliers {
-                let size = self.marker_size.unwrap_or(0.75 * chart.style.marker_size);
-                let color = self
-                    .outlier_color
+            let out = self.look_of(BoxPart::Outliers, i);
+            if self.outliers && out.dash != Dash::None {
+                let size = out.width.unwrap_or(0.75 * chart.style.marker_size);
+                let color = out
+                    .color
                     .map_or(line.color, |c| chart.color(Some(c), &self.common));
                 let look = chart.marker(self.marker.unwrap_or_default(), size, color);
                 let shown = s.outliers.iter().filter(|&&v| {
@@ -361,33 +480,37 @@ impl Artist for Boxes {
                 let places = shown.filter_map(|&v| row.place(chart, at, v, key));
                 chart.markers(&look, places.collect(), marks);
             }
-            if self.mean && self.mean_line {
+            let mut mean = self.look_of(BoxPart::Mean, i);
+            let alone = (self.own.iter()).any(|o| (o.0, o.1) == (BoxPart::Mean, i));
+            if !self.mean || mean.dash == Dash::None && (self.mean_line || alone) {
+                continue;
+            }
+            if self.mean_line {
                 let color = if solid { on(chart, area) } else { line.color };
                 let usual = Stroke::solid(color, line.width);
-                let mut look = self.mean_look.clone();
-                if look == LineLook::default() {
-                    look.dash = Dash::Dashed;
+                if mean == LineLook::default() {
+                    mean.dash = Dash::Dashed;
                 }
-                let stroke = look.stroke(&usual, chart, &self.common);
+                let stroke = mean.stroke(&usual, chart, &self.common);
                 push(
                     marks,
                     through(&[[at - half, s.mean], [at + half, s.mean]]),
                     None,
                     stroke,
                 );
-            } else if self.mean
-                && (self.mean_marker.is_some() || self.mean_markers != MarkerStyle::default())
+            } else if self.mean_marker.is_some()
+                || mean.color.is_some()
+                || self.mean_markers != MarkerStyle::default()
             {
                 let size = self.mean_size.unwrap_or(0.9 * chart.style.marker_size);
-                let color = self
-                    .mean_look
+                let color = mean
                     .color
                     .map_or(line.color, |c| chart.color(Some(c), &self.common));
                 let marker = self.mean_marker.unwrap_or(Marker::Diamond);
                 let look = chart.marker_as(&self.mean_markers, marker, size, color);
                 let place = row.place(chart, at, s.mean, key);
                 chart.markers(&look, place.into_iter().collect(), marks);
-            } else if self.mean {
+            } else {
                 // White with an edge, so that it is seen on the box and beside it.
                 let mut look = chart.marker(
                     Marker::Diamond,

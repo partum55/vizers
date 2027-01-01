@@ -200,7 +200,6 @@ def test_a_colour_bar_takes_the_place_of_a_chart():
     box = place.get_position()
     assert (x0, x1) == (pytest.approx(box.x0 * 432, abs=0.1), pytest.approx(box.x1 * 432, abs=0.1))
     assert "metres" in fig._core.file("svg").decode()
-    with pytest.raises(NotImplementedError, match="already"):
-        fig.colorbar(ax.images[0])
-    with pytest.raises(ValueError, match="of no chart"):
+    fig.colorbar(ax.images[0])  # one may have several
+    with pytest.raises(ValueError, match="ax="):
         fig.colorbar(plt.cm.ScalarMappable())

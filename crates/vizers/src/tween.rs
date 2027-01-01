@@ -196,6 +196,10 @@ pub(crate) fn points(a: &Scatter, b: &Scatter, t: f64, style: &Style) -> Scatter
         points.sizes = mix_all(&of(a), &of(b), t);
     }
     points.colors = mix_paints(&a.colors, &b.colors, n, t, real);
+    if let (Some(x), Some(y)) = (a.numbers(), b.numbers()) {
+        // As many as there are points now, so that it can't fail.
+        let _ = points.set_numbers(mixed(x, y));
+    }
     points.edge = match (a.edge, b.edge) {
         (Some(a), Some(b)) => Some(mix_color(a, b, t)),
         _ => points.edge,
@@ -216,6 +220,8 @@ fn views(a: View, b: View, t: f64) -> View {
             } else {
                 mix(a.distance, b.distance, t)
             },
+            roll: mix(a.roll, b.roll, t),
+            zoom: mix(a.zoom, b.zoom, t),
         }),
         _ => *near(&a, &b, t),
     }

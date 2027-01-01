@@ -4,9 +4,9 @@ import os
 import pathlib
 
 from . import _charts, _layout, _vizers
-from ._artist import BarContainer, Line2D, PathCollection, only, take
+from ._artist import BarContainer, Line2D, PathCollection, only, scatter_look, take
 from ._axis import Spines
-from ._data import flat, many, numbers, parse_format, values
+from ._data import flat, numbers, parse_format, values
 from ._settings import rcParams
 from ._stats import _bar_errors
 
@@ -82,15 +82,16 @@ class Axes(*_charts.MIXINS):
         return lines
 
     def scatter(self, x, y, s=None, c=None, marker=None, **given):
-        """Points. `s` is their area in points squared, one for all or one for each."""
-        usual = rcParams["scatter.marker"]
-        given = {"color": c, "marker": usual if marker is None and usual != "o" else marker} | given
-        look = take("scatter", given, PathCollection._keys)
-        if look.get("edge") == "face":
-            del look["edge"]
-        if s is not None:
-            look["sizes"] = numbers(s) ** 0.5
-        return self._add(PathCollection, self.figure._core.scatter(self._index, flat(x), flat(y)), look)
+        """Points. `s` is their area in points squared, and `c` their colour: one for all or one for each.
+
+        Numbers as `c` become colours by `cmap`, `norm`, `vmin` and `vmax`, and then `colorbar` says which is which.
+        """
+        x, y = flat(x), flat(y)
+        return self._add(
+            PathCollection,
+            self.figure._core.scatter(self._index, x, y),
+            scatter_look(len(x), s, c, marker, given),
+        )
 
     def bar(self, x, height, width=None, bottom=None, *, align="center", **given):
         """Upright bars. `width` is the style's own unless given."""
@@ -106,20 +107,6 @@ class Axes(*_charts.MIXINS):
         look["from_edge"] = align == "edge"
         bars = self._add(BarContainer, self.figure._core.bars(self._index, flat(x), numbers(height)), look)
         return self._finish_bars(bars, flat(x), errors, 0)
-
-    def hist(self, x, bins=None, range=None, density=False, **given):
-        """Counts of values in bins, as bars. Returns the counts, the edges of the bins and the bars."""
-        look = take("hist", given, BarContainer._keys)
-        bins = rcParams["hist.bins"] if bins is None else bins
-        if isinstance(bins, str):
-            raise NotImplementedError("vizers takes a number of bins or their edges, not the name of a rule")
-        bins = numbers(bins) if many(bins) else int(bins)
-        data = values(x)
-        self._dated(0, x)
-        if isinstance(data, list) or data.ndim > 1:
-            raise NotImplementedError("hist takes one row of numbers: call it once for each data set")
-        counts, edges, index = self.figure._core.histogram(self._index, data, bins, range, bool(density))
-        return numbers(counts), numbers(edges), self._add(BarContainer, index, look)
 
     # ------------------------------------------------------------------------------------------------------- axes
 

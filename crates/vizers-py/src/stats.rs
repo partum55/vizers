@@ -1,10 +1,11 @@
 //! Boxes, violins, error bars, areas, stems and pies.
 
-use pyo3::exceptions::{PyIndexError, PyValueError};
+use pyo3::exceptions::{PyIndexError, PyKeyError, PyValueError};
 use pyo3::prelude::*;
+use pyo3::types::PyDict;
 use vizers::{
-    Area, Artist, Bandwidth, Baseline, Boxes, Color, ErrorBars, Paint, Pie, Side, Stems, Steps,
-    Violins, Wedge, Whiskers,
+    Area, Artist, Bandwidth, Baseline, BoxPart, BoxStats, Boxes, Color, ErrorBars, LineLook, Paint,
+    Pie, Shadow, Side, Stems, Steps, ViolinPart, ViolinStats, Violins, Wedge, Whiskers,
 };
 
 use crate::artists::{drop_ref, marker, set_line};
@@ -46,6 +47,16 @@ fn many(value: &Bound<'_, PyAny>) -> PyResult<Vec<Vec<f64>>> {
     Ok(rows.into_iter().map(|r| r.0).collect())
 }
 
+fn line_look(look: &mut LineLook, key: &str, value: &Bound<'_, PyAny>) -> PyResult<bool> {
+    match key {
+        "color" => look.color = Some(value.extract::<Painted>()?.0),
+        "width" => look.width = Some(size(value)?),
+        "dash" => look.dash = dash(value)?,
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
 pub fn boxes(
     artist: &mut (dyn Artist + 'static),
     key: &str,
@@ -78,6 +89,22 @@ pub fn boxes(
                 Err(_) => Whiskers::Iqr(value.extract()?),
             };
             a.whiskers(whiskers).map_err(wrong)?;
+        }
+        "whole_if_flat" => drop_ref(a.whole_if_flat().map_err(wrong)?),
+        "drawn_again" => drop_ref(a.draw_again(value.extract()?).map_err(wrong)?),
+        "medians" => drop_ref(a.medians(value.extract()?).map_err(wrong)?),
+        "notches" => drop_ref(a.notches(value.extract()?).map_err(wrong)?),
+        "one_line" => {
+            let (part, i, key, value): (String, usize, String, Bound<'_, PyAny>) =
+                value.extract()?;
+            let part = match part.as_str() {
+                "whiskers" => BoxPart::Whisker,
+                "caps" => BoxPart::Cap,
+                "medians" => BoxPart::Median,
+                "means" => BoxPart::Mean,
+                _ => BoxPart::Outliers,
+            };
+            return line_look(a.part(part, i).map_err(wrong)?, &key, &value);
         }
         "sideways" => a.sideways = value.extract()?,
         "filled" => a.filled = value.extract()?,
@@ -142,16 +169,29 @@ pub fn violins(
         "line_color" => a.line_color = Some(value.extract::<Painted>()?.0),
         "bandwidth" => {
             let bandwidth = match value.extract::<String>().as_deref() {
-                Ok("scott") => Bandwidth::Scott,
-                Ok("silverman") => Bandwidth::Silverman,
+                Ok("scott") => vec![Bandwidth::Scott],
+                Ok("silverman") => vec![Bandwidth::Silverman],
                 Ok(other) => {
                     return Err(PyValueError::new_err(format!(
                         "bw_method is 'scott', 'silverman' or a number, not {other:?}"
                     )));
                 }
-                Err(_) => Bandwidth::Factor(value.extract()?),
+                Err(_) => match value.extract::<Vec<f64>>() {
+                    Ok(each) => each.into_iter().map(Bandwidth::Factor).collect(),
+                    Err(_) => vec![Bandwidth::Factor(value.extract()?)],
+                },
             };
-            a.bandwidth(bandwidth).map_err(wrong)?;
+            a.bandwidths(bandwidth).map_err(wrong)?;
+        }
+        "one_line" => {
+            let (part, key, value): (String, String, Bound<'_, PyAny>) = value.extract()?;
+            let part = match part.as_str() {
+                "cmedians" => ViolinPart::Median,
+                "cmeans" => ViolinPart::Mean,
+                "cquantiles" => ViolinPart::Quantiles,
+                _ => ViolinPart::Ends,
+            };
+            return line_look(a.part(part), &key, &value);
         }
         "points" => drop_ref(a.points(value.extract()?).map_err(wrong)?),
         "quantiles" => drop_ref(a.quantiles(many(value)?).map_err(wrong)?),
@@ -280,6 +320,14 @@ pub fn wedge(
     Ok(true)
 }
 
+/// One of several statistics.
+fn number(stats: &Bound<'_, PyDict>, key: &str) -> PyResult<f64> {
+    let value = stats.get_item(key)?;
+    value
+        .ok_or_else(|| PyKeyError::new_err(key.to_owned()))?
+        .extract()
+}
+
 #[pymethods]
 impl Figure {
     fn boxes(&mut self, ax: usize, groups: Vec<Floats>) -> PyResult<usize> {
@@ -293,6 +341,55 @@ impl Figure {
         let ax = self.axes(ax)?;
         ax.violinplot(groups.into_iter().map(|g| g.0).collect())
             .map_err(wrong)?;
+        Ok(added(ax))
+    }
+
+    /// Boxes of statistics by matplotlib's names for them.
+    fn bxp(&mut self, ax: usize, stats: Vec<Bound<'_, PyDict>>) -> PyResult<usize> {
+        let stats = stats.iter().map(|d| {
+            let median = number(d, "med")?;
+            let or = |key: &str, other: f64| number(d, key).or(Ok::<_, PyErr>(other));
+            let fliers = d.get_item("fliers")?.map(|f| f.extract::<Floats>());
+            Ok(BoxStats {
+                mean: or("mean", f64::NAN)?,
+                median,
+                q1: number(d, "q1")?,
+                q3: number(d, "q3")?,
+                whisker_low: number(d, "whislo")?,
+                whisker_high: number(d, "whishi")?,
+                notch_low: or("cilo", median)?,
+                notch_high: or("cihi", median)?,
+                outliers: fliers.transpose()?.map_or_else(Vec::new, |f| f.0),
+            })
+        });
+        let stats = stats.collect::<PyResult<_>>()?;
+        let ax = self.axes(ax)?;
+        ax.bxp(stats);
+        Ok(added(ax))
+    }
+
+    /// Violins of statistics by matplotlib's names for them.
+    fn violin(&mut self, ax: usize, stats: Vec<Bound<'_, PyDict>>) -> PyResult<usize> {
+        let stats = stats.iter().map(|d| {
+            let row = |key: &str| match d.get_item(key)? {
+                Some(v) if !v.is_none() => Ok(v.extract::<Floats>()?.0),
+                _ => Ok::<_, PyErr>(Vec::new()),
+            };
+            Ok(ViolinStats {
+                at: row("coords")?,
+                width: row("vals")?,
+                mean: number(d, "mean")?,
+                median: number(d, "median")?,
+                q1: number(d, "q1").unwrap_or(f64::NAN),
+                q3: number(d, "q3").unwrap_or(f64::NAN),
+                min: number(d, "min")?,
+                max: number(d, "max")?,
+                quantiles: row("quantiles")?,
+            })
+        });
+        let stats = stats.collect::<PyResult<_>>()?;
+        let ax = self.axes(ax)?;
+        ax.violin(stats).map_err(wrong)?;
         Ok(added(ax))
     }
 
@@ -375,6 +472,11 @@ impl Figure {
                 "name_distance" => pie.name_distance = value.extract()?,
                 "hatches" => pie.hatches = hatches(&value)?,
                 "turned" => pie.turned = value.extract()?,
+                "shadow" => {
+                    let [x, y, dark, alpha]: [f64; 4] = value.extract()?;
+                    let by = [x, y];
+                    pie.shadow = Some(Shadow { by, dark, alpha });
+                }
                 "share_distance" => pie.share_distance = value.extract()?,
                 key => {
                     font(&mut pie.name_font, key, &value)?;
@@ -393,12 +495,12 @@ impl Figure {
         py: Python<'py>,
         ax: usize,
         artist: usize,
-    ) -> PyResult<Vec<Option<Bound<'py, pyo3::types::PyDict>>>> {
+    ) -> PyResult<Vec<Option<Bound<'py, PyDict>>>> {
         let boxes = self.axes(ax)?.artist::<Boxes>(artist);
         let boxes = boxes.ok_or_else(|| PyIndexError::new_err("this is no box plot"))?;
         let found = boxes.stats().iter().map(|s| {
             let Some(s) = s else { return Ok(None) };
-            let d = pyo3::types::PyDict::new(py);
+            let d = PyDict::new(py);
             for (key, value) in [
                 ("mean", s.mean),
                 ("med", s.median),

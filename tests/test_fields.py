@@ -14,7 +14,7 @@ from PIL import Image
 
 import vizers
 import vizers.pyplot as plt
-from vizers import colors
+from vizers import cm, colors
 
 mpl.use("Agg")
 
@@ -87,7 +87,15 @@ def test_maps_of_ones_own():
     assert plt.cm.viridis == colors.colormaps["viridis"] == plt.get_cmap("viridis")
     assert plt.get_cmap("viridis", 5).N == 5
     with pytest.raises(KeyError, match="azure"):
-        colors.colormaps["jet"]
+        colors.colormaps["rainbows"]
+
+
+def test_every_map_of_matplotlib_is_there():
+    for name, theirs in mpl.colormaps.items():
+        ours = colors.colormaps[name]
+        assert ours.N == theirs.N, name
+        off = np.array([ours(i) for i in range(ours.N)]) - [theirs(i) for i in range(theirs.N)]
+        assert np.abs(off).max() * 255 < 1.01, name
 
 
 NORMS = {
@@ -393,15 +401,64 @@ def test_a_bar_says_which_colour_is_which_number():
     assert {"мало", "багато"} <= set(words(fig))
     with pytest.raises(ValueError):
         bar.set_ticks([0, 1], labels=["один"])
-    with pytest.raises(NotImplementedError):
-        fig.colorbar(im, orientation="horizontal")
+    with pytest.raises(TypeError):
+        fig.colorbar(im, orientation="horizontal", location="left")
     with pytest.raises(RuntimeError):
         plt.subplots()[1].colorbar()
 
 
+def rows_of(image, pixel):
+    """The box of all pixels of one colour: top, bottom, left and right."""
+    found = np.argwhere(np.abs(image - pixel).max(axis=-1) <= 2)
+    (top, left), (bottom, right) = found.min(axis=0), found.max(axis=0)
+    return top, bottom, left, right
+
+
+@pytest.mark.parametrize("side", ["right", "left", "top", "bottom"])
+def test_a_bar_stands_at_any_side_of_any_charts(side):
+    upright = side in ("right", "left")
+    fig, axes = plt.subplots(2, 2)
+    two = colors.ListedColormap(["#ff0000", "#00ff00"])
+    for ax in axes.flat:
+        im = ax.imshow([[1, 1], [1, 1]], cmap=two, vmin=0, vmax=9, aspect="auto")
+    bar = fig.colorbar(im, ax=axes, location=side)
+    assert bar.orientation == ("vertical" if upright else "horizontal")
+    image = inside(fig)[..., :3]
+    # Only the upper half of the bar is green, and the charts are red.
+    red, green = rows_of(image, [255, 0, 0]), rows_of(image, [0, 255, 0])
+    high, wide = image.shape[:2]
+    assert {
+        "right": green[2] > 0.85 * wide,
+        "left": green[3] < 0.15 * wide,
+        "top": green[1] < 0.15 * high,
+        "bottom": green[0] > 0.85 * high,
+    }[side]
+    first, last = (0, 1) if upright else (2, 3)
+    assert green[last] - green[first] == pytest.approx((red[last] - red[first]) / 2, abs=3)
+    bar.remove()
+    assert not (np.abs(inside(fig)[..., :3] - [0, 255, 0]).max(axis=-1) < 3).any()
+
+
+def test_a_bar_fills_a_chart_of_its_own():
+    fig, axes = plt.subplots(1, 3, width_ratios=[4, 4, 1])
+    im = axes[0].imshow([[1, 2], [3, 4]], aspect="auto")
+    bar = fig.colorbar(im, cax=axes[2], ticks=[1, 2.5, 4], format="%.2f", label="here")
+    assert bar.ax.get_position() == axes[2].get_position()
+    assert {"1.00", "2.50", "4.00", "here"} <= set(words(fig))
+    free = cm.ScalarMappable(colors.Normalize(0, 7), "jet")
+    with pytest.raises(ValueError, match="ax="):
+        fig.colorbar(free)
+    fig.colorbar(free, ax=axes[1])
+    assert "7" in words(fig)
+    assert free.to_rgba(7) == pytest.approx(mpl.colormaps["jet"](1.0), abs=0.01)
+    line = axes[1].plot([1, 2])[0]
+    with pytest.raises(TypeError):
+        fig.colorbar(line, ax=axes)
+
+
 def test_numbers_at_steps_are_round():
     z = np.linspace(-7, 9, 30).reshape(5, 6)
-    for step, high, wanted in ((1.5, 4, {"9", "6", "3", "0", "−3", "−6"}), (1, 2, {"−8", "−4", "0", "4", "8"})):
+    for step, high, wanted in ((1.5, 4, {"9", "6", "3", "0", "−3", "−6"}), (1, 2.2, {"−8", "−4", "0", "4", "8"})):
         fig, ax = plt.subplots(figsize=(4, high))
         ax.axis("off")
         fig.colorbar(ax.contourf(z, levels=np.arange(-7.5 if step == 1.5 else -8, 9.1, step)))
@@ -438,7 +495,7 @@ def test_the_styles_have_maps_of_their_own():
     ax.imshow([[1.0, 0.0], [0.0, 0.0]])
     assert abs(inside(fig)[50, 50] / 255 - np.array(colors.colormaps["magma"](1.0))).max() < 0.01
     with pytest.raises(ValueError, match="no colour map"):
-        plt.subplots(style={"colormap": "jet"})
+        plt.subplots(style={"colormap": "rainbows"})
 
 
 def test_maps_of_matplotlib_are_taken():
@@ -447,3 +504,68 @@ def test_maps_of_matplotlib_are_taken():
     wanted = np.array(mpl.colormaps["jet"](0.5)) * 255
     assert abs(inside(fig)[50, 50] - wanted).max() <= 1
     assert vizers.colormaps["azure"].N == 256
+
+
+# ---------------------------------------------------------------------------------------- what is drawn as colours, asked
+
+
+def test_numbers_and_norms_can_be_asked_for():
+    _, ax = plt.subplots()
+    image = ax.imshow([[0, 1, 2], [3, 4, 5]], cmap="magma")
+    assert image.get_array().tolist() == [[0, 1, 2], [3, 4, 5]]
+    assert image.get_cmap().name == image.cmap.name == "magma"
+    assert image.get_clim() == (0, 5) and (image.norm.vmin, image.norm.vmax) == (0, 5)
+    image.norm.vmax = 10
+    assert image.get_clim() == (0, 10)
+    image.set_clim(2)
+    assert image.get_clim() == (2, 10)
+    image.autoscale()
+    assert image.get_clim() == (0, 5)
+    assert image.to_rgba(0) == image.cmap(0.0)
+    bar = ax.figure.colorbar(image)
+    assert image.colorbar is bar
+    mesh = ax.pcolormesh([[1, 2], [3, 4]])
+    mesh.set_array([[5, 6], [7, 8]])
+    assert mesh.get_clim() == (5, 8)
+    points = ax.scatter([1, 2], [1, 2], c="red")
+    assert points.get_array() is None
+    plt.close("all")
+
+
+def test_one_norm_is_the_same_for_all_that_have_it():
+    """As in matplotlib, the first image gives the limits, and a change is one of all."""
+    _, axs = plt.subplots(1, 2)
+    norm = colors.Normalize()
+    first, second = axs[0].imshow([[0, 1]], norm=norm), axs[1].imshow([[0, 9]], norm=norm)
+    assert first.get_clim() == second.get_clim() == (0, 1)
+    assert first.norm is norm
+    norm.vmax = 4
+    assert first.get_clim() == second.get_clim() == (0, 4)
+    second.set_norm(colors.LogNorm(1, 9))
+    norm.vmax = 5
+    assert first.get_clim() == (0, 5) and second.get_clim() == (1, 9)
+    plt.close("all")
+
+
+def test_points_make_a_legend_of_their_numbers():
+    real = pytest.importorskip("matplotlib")
+    real.use("agg")
+    import matplotlib.pyplot as theirs
+
+    rng = np.random.default_rng(6)
+    few, many_ = np.array([1, 2, 3, 2, 1]), rng.random(50) * 90
+    for c, given in ((few, {}), (many_, {"num": 5}), (few, {"num": [1, 2.5]})):
+        x = np.arange(len(c))
+        ours, other = plt.subplots()[1].scatter(x, x, c=c, cmap="viridis"), theirs.subplots()[1].scatter(x, x, c=c)
+        handles, words = ours.legend_elements(**given)
+        found, names = other.legend_elements(**given)
+        assert [float(w) for w in words] == [float(n.replace("$\\mathdefault{", "").replace("}$", "")) for n in names]
+        for a, b in zip(handles, found, strict=True):
+            np.testing.assert_allclose(a._waiting["color"][:3], b.get_color()[:3], atol=1 / 150)
+    sized = plt.subplots()[1].scatter(x, x, s=few * 30)
+    handles, words = sized.legend_elements("sizes", num=None, func=lambda s: s / 30, fmt="{x:.0f} кг")
+    assert words == ["1 кг", "2 кг", "3 кг"]
+    with pytest.raises(ValueError, match="no numbers"):
+        sized.legend_elements()
+    plt.close("all")
+    theirs.close("all")

@@ -203,8 +203,8 @@ def test_pictures_are_read_and_written(tmp_path):
     for name in ("d.webp", "d.jpg", "d.tiff"):
         plt.imsave(tmp_path / name, data, origin="lower")
         assert np.asarray(plt.imread(tmp_path / name)).shape[:2] == (5, 7)
-    with pytest.raises(ValueError):
-        plt.imsave(tmp_path / "d.pdf", data)
+    plt.imsave(tmp_path / "d.pdf", data)
+    assert (tmp_path / "d.pdf").read_bytes().startswith(b"%PDF")
 
 
 @pytest.mark.parametrize("name", sorted({*matplotlib.style.library} - {"_classic_test_patch"}))

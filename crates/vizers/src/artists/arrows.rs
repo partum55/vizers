@@ -1,5 +1,5 @@
-use super::scale::{ColorBar, Shaded, Shades};
-use super::{Artist, Common, Scope, common_setters, same_length};
+use super::scale::{Shaded, Shades};
+use super::{Artist, Colors, Common, Scope, common_setters, same_length};
 use crate::axes::Axes;
 use crate::color::Paint;
 use crate::data::Data;
@@ -10,7 +10,7 @@ use crate::layout::{Chart, Extent, Limits, Marks};
 use crate::matrix::Matrix;
 use crate::norm::Norm;
 use crate::scene::Shape;
-use crate::style::Style;
+use crate::style::{Look, Style};
 use crate::text::{self, Weight};
 
 /// An arrow at each place, such as the wind on a map.
@@ -25,14 +25,72 @@ pub struct Arrows {
     pub along_axes: bool,
     pub pivot: Pivot,
     pub color: Option<Paint>,
-    /// Of the shaft, as a part of the width of the chart; `None` leaves it to the style.
-    pub width: Option<f64>,
+    /// Of the shaft, in these units; `None` leaves it to the style.
+    pub width: Option<(f64, ArrowUnit)>,
+    pub head: ArrowHead,
+    /// Where each points, in degrees against the clock, in place of what `u` and `v` say. One is for all.
+    pub turns: Vec<f64>,
     /// A number for each arrow that decides its colour.
     numbers: Option<Vec<f64>>,
     shades: Shades,
     /// Arrows beside the chart that say how long one of a known size is.
     pub keys: Vec<ArrowKey>,
     pub common: Common,
+}
+
+/// What a width is counted in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ArrowUnit {
+    /// The width of the chart.
+    #[default]
+    Width,
+    Height,
+    Inch,
+    /// One of the `x` axis.
+    X,
+    Y,
+    /// Of both, along the diagonal.
+    Both,
+}
+
+impl ArrowUnit {
+    /// One of it in points, on a chart of `w` by `h`.
+    fn points(self, limits: &Limits, (w, h): (f64, f64)) -> f64 {
+        let long = |axis: usize| (limits.ends[axis].1 - limits.ends[axis].0).abs();
+        match self {
+            Self::Width => w,
+            Self::Height => h,
+            Self::Inch => 72.0,
+            Self::X => w / long(0),
+            Self::Y => h / long(1),
+            Self::Both => w.hypot(h) / long(0).hypot(long(1)),
+        }
+    }
+}
+
+/// The size of a head, in widths of the shaft.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ArrowHead {
+    pub width: f64,
+    pub length: f64,
+    /// How long it is where it meets the shaft: less than `length` makes barbs.
+    pub neck: f64,
+    /// An arrow whose shaft would be shorter than this is smaller as a whole.
+    pub least_shaft: f64,
+    /// An arrow shorter than this is a dot.
+    pub least: f64,
+}
+
+impl Default for ArrowHead {
+    fn default() -> Self {
+        Self {
+            width: 3.4,
+            length: 4.0,
+            neck: 4.0,
+            least_shaft: 1.0,
+            least: 1.0,
+        }
+    }
 }
 
 /// How long an arrow is.
@@ -48,6 +106,9 @@ pub enum Length {
     /// ... as the chart is high.
     PerHeight(f64),
     PerInch(f64),
+    /// ... as one unit of the `x` axis, and of the `y` axis.
+    PerX(f64),
+    PerY(f64),
 }
 
 /// Which part of an arrow is at its place.
@@ -162,6 +223,8 @@ impl Arrows {
             Length::PerWidth(scale) => w * size / scale,
             Length::PerHeight(scale) => h * size / scale,
             Length::PerInch(scale) => 72.0 * size / scale,
+            Length::PerX(scale) => ArrowUnit::X.points(limits, (w, h)) * size / scale,
+            Length::PerY(scale) => ArrowUnit::Y.points(limits, (w, h)) * size / scale,
         }
     }
 
@@ -231,8 +294,18 @@ impl Arrows {
             Length::PerWidth(scale) => rect.w * size / scale,
             Length::PerHeight(scale) => rect.h * size / scale,
             Length::PerInch(scale) => 72.0 * size / scale,
+            Length::PerX(scale) => {
+                ArrowUnit::X.points(chart.limits, (rect.w, rect.h)) * size / scale
+            }
+            Length::PerY(scale) => {
+                ArrowUnit::Y.points(chart.limits, (rect.w, rect.h)) * size / scale
+            }
         };
-        let way = if self.along_axes {
+        let turn = self.turns.get(i).or(self.turns.first()).copied();
+        let way = if let Some(turn) = turn {
+            let (sin, cos) = turn.to_radians().sin_cos();
+            Point::new(cos, -sin)
+        } else if self.along_axes {
             page(1.0)?
         } else {
             Point::new(u, -v)
@@ -246,14 +319,14 @@ impl Arrows {
 }
 
 /// An arrow from `tail`, or a dot if it is too short for one.
-fn arrow(tail: Point, by: Point, width: f64) -> Path {
+fn arrow(tail: Point, by: Point, width: f64, head: &ArrowHead) -> Path {
     let length = by.x.hypot(by.y);
-    if length < width {
+    if length < head.least * width {
         return Path::circle(width * 0.6).translated(tail.x, tail.y);
     }
     // Short arrows are small as a whole.
-    let w = width.min(length / 5.0);
-    let (head, side) = (4.0 * w, 1.7 * w);
+    let w = width.min(length / (head.length + head.least_shaft));
+    let side = head.width / 2.0 * w;
     let (ux, uy) = (by.x / length, by.y / length);
     let at = |along: f64, across: f64| {
         Point::new(
@@ -261,16 +334,25 @@ fn arrow(tail: Point, by: Point, width: f64) -> Path {
             tail.y + along * uy + across * ux,
         )
     };
-    let neck = length - head;
+    let (back, neck) = (length - head.length * w, length - head.neck * w);
     Path::polygon(&[
         at(0.0, w / 2.0),
         at(neck, w / 2.0),
-        at(neck, side),
+        at(back, side),
         at(length, 0.0),
-        at(neck, -side),
+        at(back, -side),
         at(neck, -w / 2.0),
         at(0.0, -w / 2.0),
     ])
+}
+
+/// The places of all numbers of a matrix with an `x` for each column and a `y` for each row.
+pub(super) fn crossings(x: &[f64], y: &[f64], of: &Matrix) -> Result<(Vec<f64>, Vec<f64>)> {
+    same_length(("x", x.len()), ("a row of U", of.cols()))?;
+    same_length(("y", y.len()), ("a column of U", of.rows()))?;
+    let xs = y.iter().flat_map(|_| x).copied().collect();
+    let ys = y.iter().flat_map(|y| x.iter().map(|_| *y)).collect();
+    Ok((xs, ys))
 }
 
 impl Axes {
@@ -282,10 +364,7 @@ impl Axes {
         u: Matrix,
         v: Matrix,
     ) -> Result<&mut Arrows> {
-        same_length(("x", x.len()), ("a row of U", u.cols()))?;
-        same_length(("y", y.len()), ("a column of U", u.rows()))?;
-        let xs: Vec<f64> = y.iter().flat_map(|_| x).copied().collect();
-        let ys: Vec<f64> = (y.iter().flat_map(|y| x.iter().map(|_| *y))).collect();
+        let (xs, ys) = crossings(x, y, &u)?;
         self.quiver(xs, ys, u.values, v.values)
     }
 
@@ -312,6 +391,8 @@ impl Axes {
             pivot,
             color,
             width,
+            head: ArrowHead::default(),
+            turns: Vec::new(),
             numbers,
             shades: Shades::for_marks(&[])?,
             keys: Vec::new(),
@@ -327,6 +408,10 @@ impl Shaded for Arrows {
 
     fn shades_mut(&mut self) -> &mut Shades {
         &mut self.shades
+    }
+
+    fn numbers(&self) -> Option<&[f64]> {
+        self.numbers.as_deref()
     }
 
     fn set_norm(&mut self, norm: Norm) -> Result<()> {
@@ -385,7 +470,9 @@ impl Artist for Arrows {
         let longest = sizes.filter(|s| s.is_finite()).fold(0.0, f64::max);
         let width = self
             .width
-            .map_or(chart.style.line_width * 0.7, |w| w * chart.rect.w);
+            .map_or(chart.style.line_width * 0.7, |(w, unit)| {
+                w * unit.points(chart.limits, (chart.rect.w, chart.rect.h))
+            });
         let map = self.shades.map(chart.style);
         for i in (0..self.x.len()).filter(|&i| chart.shown(self.x[i], self.y[i])) {
             let Some((at, key)) = chart.place([self.x[i], self.y[i], 0.0], self.common.zorder)
@@ -410,7 +497,10 @@ impl Artist for Arrows {
                     .fade(self.common.alpha),
                 None => chart.color(self.color, &self.common),
             };
-            marks.push(key, Shape::filled(arrow(tail, by, width), color));
+            marks.push(
+                key,
+                Shape::filled(arrow(tail, by, width, &self.head), color),
+            );
         }
         for key in self.keys.iter().filter(|_| chart.space.is_flat()) {
             let r = chart.rect;
@@ -423,7 +513,10 @@ impl Artist for Arrows {
             };
             let tail = Point::new(r.x + tail.x, r.y + tail.y);
             let order = self.common.zorder + 0.5;
-            marks.push(order, Shape::filled(arrow(tail, by, width), color));
+            marks.push(
+                order,
+                Shape::filled(arrow(tail, by, width, &self.head), color),
+            );
             let ink = key.font.paint(chart.style.muted, chart.style);
             if let Some(words) = line.shape(ink) {
                 marks.push(
@@ -442,7 +535,7 @@ impl Artist for Arrows {
         let tail = Point::new(area.x, area.y + area.h / 2.0);
         let by = Point::new(area.w, 0.0);
         out.push(Shape::filled(
-            arrow(tail, by, chart.style.line_width * 0.7),
+            arrow(tail, by, chart.style.line_width * 0.7, &self.head),
             color,
         ));
     }
@@ -453,6 +546,11 @@ impl Artist for Arrows {
 
     fn wants_full_grid(&self) -> bool {
         true
+    }
+
+    fn colors(&self, style: &Style, _: &Look) -> Option<Colors<'_>> {
+        self.numbers.as_ref()?;
+        Some(self.shades.colors(style, self.common.alpha))
     }
 
     fn room(&self, limits: &Limits, style: &Style, (w, h): (f64, f64)) -> [f64; 4] {
@@ -474,19 +572,5 @@ impl Artist for Arrows {
             }
         }
         room
-    }
-
-    fn bar(&self) -> Option<&ColorBar> {
-        self.shades.bar.as_ref()
-    }
-
-    fn side(&self, style: &Style) -> f64 {
-        self.shades.side(&self.shades.filling(style, 1.0), style)
-    }
-
-    fn draw_side(&self, chart: &Chart, area: Rect, out: &mut Vec<Shape>) {
-        let filling = self.shades.filling(chart.style, self.common.alpha);
-        self.shades
-            .draw_side(&filling, self.common.alpha, chart, area, out);
     }
 }

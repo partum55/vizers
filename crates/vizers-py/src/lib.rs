@@ -4,15 +4,20 @@
 mod animation;
 mod artists;
 mod axes;
+mod bins;
 mod convert;
 mod fields;
+mod images;
 mod layout;
 mod marks;
 mod settings;
+mod signals;
 mod space;
 mod state;
 mod stats;
+mod streams;
 mod text;
+mod triangles;
 mod window;
 
 use std::path::PathBuf;
@@ -21,8 +26,8 @@ use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 use vizers::{
-    About, Axes, Axis, Background, Color, FileFormat, Font, FontSize, Image, Legend, LineFormat,
-    Output, Paint, Scene, Share, Style,
+    Axes, Axis, Background, FileFormat, Font, FontSize, Legend, LineFormat, Output, Paint, Scene,
+    Share, Style,
 };
 
 use crate::axes::guarded;
@@ -190,6 +195,12 @@ impl Figure {
         Ok(())
     }
 
+    /// Makes the last artist one series with another.
+    fn follow(&mut self, ax: usize, artist: usize) -> PyResult<()> {
+        self.axes(ax)?.follow(artist);
+        Ok(())
+    }
+
     /// Ends a call that added artists: what has a colour of its own by now gives its look back to the style's cycle.
     fn settle(&mut self, ax: usize) -> PyResult<()> {
         self.axes(ax)?.settle();
@@ -322,35 +333,6 @@ fn pdf<'py>(
     Ok(PyBytes::new(py, &bytes))
 }
 
-/// Pixels as the bytes of a file.
-#[pyfunction]
-fn write_image<'py>(
-    py: Python<'py>,
-    size: (u32, u32),
-    pixels: Vec<u8>,
-    format: &str,
-    dpi: f64,
-    quality: Option<u8>,
-    info: Vec<(String, String)>,
-) -> PyResult<Bound<'py, PyBytes>> {
-    let format = FileFormat::named(format).map_err(wrong)?;
-    let image = Image {
-        width: size.0,
-        height: size.1,
-        pixels,
-    };
-    let bytes = image.to_bytes(format, dpi, Color::hex(0xffffff), &About { quality, info });
-    Ok(PyBytes::new(py, &bytes.map_err(wrong)?))
-}
-
-/// Width, height and pixels of a PNG or a WebP.
-#[pyfunction]
-fn read_image(data: &[u8]) -> PyResult<(u32, u32, Vec<f64>)> {
-    let image = Image::read(data).map_err(wrong)?;
-    let parts = image.pixels.iter().map(|v| f64::from(*v) / 255.0);
-    Ok((image.width, image.height, parts.collect()))
-}
-
 /// The colour, the line style and the marker of a format such as `"r--o"`, as they are written there.
 #[pyfunction]
 fn split_format(text: &str) -> PyResult<[Option<&str>; 3]> {
@@ -386,9 +368,14 @@ fn _vizers(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("__version__", version)?;
     m.add("FORMATS", FileFormat::NAMES)?;
     m.add_class::<Figure>()?;
+    m.add_class::<triangles::Triangles>()?;
     m.add_class::<settings::Settings>()?;
     m.add_class::<animation::Film>()?;
     fields::register(m)?;
+    bins::register(m)?;
+    images::register(m)?;
+    signals::register(m)?;
+    space::register(m)?;
     state::register(m)?;
     m.add_function(wrap_pyfunction!(split_format, m)?)?;
     m.add_function(wrap_pyfunction!(pdf, m)?)?;
@@ -396,14 +383,11 @@ fn _vizers(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(axes::written, m)?)?;
     m.add_function(wrap_pyfunction!(axes::scaled, m)?)?;
     m.add_function(wrap_pyfunction!(axes::check_language, m)?)?;
-    m.add_function(wrap_pyfunction!(write_image, m)?)?;
-    m.add_function(wrap_pyfunction!(read_image, m)?)?;
     m.add_function(wrap_pyfunction!(style_names, m)?)?;
     m.add_function(wrap_pyfunction!(their_styles, m)?)?;
     m.add_function(wrap_pyfunction!(style_folders, m)?)?;
     m.add_function(wrap_pyfunction!(layout::mosaic, m)?)?;
     m.add_function(wrap_pyfunction!(animation::check_easing, m)?)?;
-    m.add_function(wrap_pyfunction!(space::mapped, m)?)?;
     m.add_function(wrap_pyfunction!(window::find_screen, m)?)?;
     m.add_function(wrap_pyfunction!(window::show_figure, m)?)?;
     m.add_function(wrap_pyfunction!(window::show_frames, m)?)?;

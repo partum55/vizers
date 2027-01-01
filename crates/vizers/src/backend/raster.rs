@@ -182,7 +182,12 @@ pub fn draw(scene: &Scene, dpi: f64) -> Result<Image> {
         };
         let stroke = shape.stroke.as_ref().map(|s| {
             let stroke = tiny_skia::Stroke {
-                width: s.width as f32,
+                // A line in the colour of its area closes the gap to the next one, and does so only if it fills a pixel.
+                width: if shape.fill == Some(s.color) {
+                    (s.width as f32).max(1.0 / scale)
+                } else {
+                    s.width as f32
+                },
                 line_cap: if s.round {
                     LineCap::Round
                 } else {

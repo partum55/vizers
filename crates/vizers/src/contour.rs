@@ -18,6 +18,8 @@ pub struct Grid<'a> {
     z: &'a [f64],
     /// Whether no value is missing.
     whole: bool,
+    /// Whether a cell with one corner missing counts as a triangle, and not as missing too.
+    pub corners: bool,
 }
 
 /// One curve. A closed one does not repeat its first point.
@@ -29,7 +31,7 @@ pub struct Curve {
 
 /// What a walk along the edges of a cell meets.
 #[derive(Clone, Copy)]
-struct Stop {
+pub(crate) struct Stop {
     key: u64,
     /// The corner or edge of the cell where the walk is.
     side: usize,
@@ -48,6 +50,105 @@ enum Kind {
 const ACROSS: u64 = 1;
 const UP: u64 = 3;
 const DIAGONAL: u64 = 5;
+
+/// Values with a place each that go evenly between neighbours.
+pub trait Field {
+    /// The pieces of curves in all cells: those where the values are `low`, and with `outline` all around where they are above
+    /// `low` and not above `high`.
+    fn pieces(&self, low: f64, high: f64, outline: bool) -> Vec<(u64, u64)>;
+
+    /// The place that the key of an end of a piece stands for.
+    fn end(&self, key: u64, low: f64, high: f64) -> [f64; 2];
+
+    /// The same places as those of [`band`](Self::band) as polygons that do not bend inwards, for what has to be put in order
+    /// piece by piece.
+    fn tiles(&self, low: f64, high: f64) -> Vec<Vec<[f64; 2]>>;
+
+    /// The curves where the values are `level`. Higher values are on the left of each, so a closed
+    /// curve around a peak runs counterclockwise when x goes right and y up.
+    fn lines(&self, level: f64) -> Vec<Curve> {
+        if !level.is_finite() {
+            return Vec::new();
+        }
+        let pieces = self.pieces(level, f64::INFINITY, false);
+        chain(pieces, |key| self.end(key, level, f64::INFINITY))
+    }
+
+    /// The outline of where values are above `low` and not above `high`, as closed curves for a
+    /// nonzero or even-odd fill: holes run the other way round than what is around them. The
+    /// levels may be infinite.
+    fn band(&self, low: f64, high: f64) -> Vec<Curve> {
+        if low.is_nan() || high.is_nan() || low >= high {
+            return Vec::new();
+        }
+        let pieces = self.pieces(low, high, true);
+        let mut curves = chain(pieces, |key| self.end(key, low, high));
+        for curve in &mut curves {
+            drop_straight(&mut curve.points);
+        }
+        curves.retain(|c| c.points.len() > 2);
+        curves
+    }
+}
+
+impl Field for Grid<'_> {
+    fn pieces(&self, low: f64, high: f64, outline: bool) -> Vec<(u64, u64)> {
+        let mut pieces = Vec::new();
+        self.walk(low, high, &mut pieces, outline);
+        pieces
+    }
+
+    fn end(&self, key: u64, low: f64, high: f64) -> [f64; 2] {
+        self.point(key, low, high)
+    }
+
+    fn tiles(&self, low: f64, high: f64) -> Vec<Vec<[f64; 2]>> {
+        let mut out = Vec::new();
+        // Cells that are whole in the band, as runs from one column to another.
+        let mut runs: Vec<Vec<(usize, usize)>> = vec![Vec::new(); self.rows - 1];
+        let straight = self.is_straight();
+        for (row, runs) in runs.iter_mut().enumerate() {
+            for col in 0..self.cols - 1 {
+                if !self.has_cell(col, row) {
+                    continue;
+                }
+                let i = row * self.cols + col;
+                let ring = [i, i + 1, i + self.cols + 1, i + self.cols];
+                let ring = ring.iter().filter(|i| self.z[**i].is_finite());
+                let ring: Vec<([f64; 2], f64)> =
+                    ring.map(|&i| (self.place(i), self.z[i])).collect();
+                if straight && ring.len() == 4 && ring.iter().all(|c| c.1 > low && c.1 <= high) {
+                    match runs.last_mut() {
+                        Some(run) if run.1 == col => run.1 = col + 1,
+                        _ => runs.push((col, col + 1)),
+                    }
+                } else {
+                    cut_ring(&ring, low, high, &mut out);
+                }
+            }
+        }
+        // Runs over each other that are as wide are one.
+        for row in 0..runs.len() {
+            for run in std::mem::take(&mut runs[row]) {
+                let mut top = row + 1;
+                while let Some(above) = runs.get_mut(top)
+                    && let Some(k) = above.iter().position(|r| *r == run)
+                {
+                    above.remove(k);
+                    top += 1;
+                }
+                let corner = |row: usize, col: usize| self.place(row * self.cols + col);
+                out.push(vec![
+                    corner(row, run.0),
+                    corner(row, run.1),
+                    corner(top, run.1),
+                    corner(top, run.0),
+                ]);
+            }
+        }
+        out
+    }
+}
 
 impl<'a> Grid<'a> {
     /// `x` and `y` have one value for each column and row, or as many as `z`.
@@ -73,35 +174,17 @@ impl<'a> Grid<'a> {
             y,
             z,
             whole: z.iter().all(|v| v.is_finite()),
+            corners: true,
         })
     }
 
-    /// The curves where the values are `level`. Higher values are on the left of each, so a closed
-    /// curve around a peak runs counterclockwise when x goes right and y up.
-    pub fn lines(&self, level: f64) -> Vec<Curve> {
-        if !level.is_finite() {
-            return Vec::new();
-        }
-        let mut pieces = Vec::new();
-        self.walk(level, f64::INFINITY, &mut pieces, false);
-        self.chain(pieces, level, f64::INFINITY)
-    }
-
-    /// The outline of where values are above `low` and not above `high`, as closed curves for a
-    /// nonzero or even-odd fill: holes run the other way round than what is around them. The
-    /// levels may be infinite.
-    pub fn band(&self, low: f64, high: f64) -> Vec<Curve> {
-        if low.is_nan() || high.is_nan() || low >= high {
-            return Vec::new();
-        }
-        let mut pieces = Vec::new();
-        self.walk(low, high, &mut pieces, true);
-        let mut curves = self.chain(pieces, low, high);
-        for curve in &mut curves {
-            drop_straight(&mut curve.points);
-        }
-        curves.retain(|c| c.points.len() > 2);
-        curves
+    /// Whether all rows and columns are straight lines along the axes.
+    fn is_straight(&self) -> bool {
+        self.x.len() != self.z.len()
+            || self.y.len() != self.z.len()
+            || (0..self.z.len()).all(|i| {
+                self.x[i] == self.x[i % self.cols] && self.y[i] == self.y[i - i % self.cols]
+            })
     }
 
     fn place(&self, i: usize) -> [f64; 2] {
@@ -123,7 +206,8 @@ impl<'a> Grid<'a> {
         }
         let i = row * self.cols + col;
         let corners = [i, i + 1, i + self.cols, i + self.cols + 1];
-        corners.iter().filter(|c| self.z[**c].is_finite()).count() >= 3
+        corners.iter().filter(|c| self.z[**c].is_finite()).count()
+            >= if self.corners { 3 } else { 4 }
     }
 
     fn walk(&self, low: f64, high: f64, pieces: &mut Vec<(u64, u64)>, outline: bool) {
@@ -138,7 +222,7 @@ impl<'a> Grid<'a> {
                 } else {
                     values.iter().filter(|v| !v.is_finite()).count()
                 };
-                if missing > 1 {
+                if missing > usize::from(self.corners) {
                     continue;
                 }
                 let (min, max) = values
@@ -182,79 +266,11 @@ impl<'a> Grid<'a> {
                             // Past the missing corner, straight to the one after it.
                             (i as u64 * 8 + DIAGONAL, true)
                         };
-                        ring[sides] = (square[k], values[k], edge);
+                        ring[sides] = (square[k] as u64 * 8, values[k], edge);
                         sides += 1;
                     }
                 }
-                let ring = &ring[..sides];
-                let center = ring.iter().map(|c| c.1).sum::<f64>() / sides as f64;
-
-                stops.clear();
-                for (side, &(corner, from, (edge, _))) in ring.iter().enumerate() {
-                    let to = ring[(side + 1) % sides].1;
-                    stops.push(Stop {
-                        key: corner as u64 * 8,
-                        side,
-                        kind: Kind::Corner,
-                    });
-                    let rises = to > from;
-                    let low_stop = ((from > low) != (to > low)).then_some(Stop {
-                        key: edge,
-                        side,
-                        kind: Kind::Low(rises),
-                    });
-                    let high_stop = ((from > high) != (to > high)).then_some(Stop {
-                        key: edge + 1,
-                        side,
-                        kind: Kind::High(rises),
-                    });
-                    let (first, second) = if rises {
-                        (low_stop, high_stop)
-                    } else {
-                        (high_stop, low_stop)
-                    };
-                    stops.extend(first);
-                    stops.extend(second);
-                }
-
-                if outline {
-                    let (mut above_low, mut above_high) = (ring[0].1 > low, ring[0].1 > high);
-                    for (k, stop) in stops.iter().enumerate() {
-                        match stop.kind {
-                            Kind::Corner => {}
-                            Kind::Low(up) => above_low = up,
-                            Kind::High(up) => above_high = up,
-                        }
-                        if above_low && !above_high && ring[stop.side].2.1 {
-                            pieces.push((stop.key, stops[(k + 1) % stops.len()].key));
-                        }
-                    }
-                }
-                // Inside the cell the outline goes on where it leaves the edge: below `low`, above `high`.
-                join(
-                    &stops,
-                    |kind| {
-                        if let Kind::Low(up) = kind {
-                            Some(!up)
-                        } else {
-                            None
-                        }
-                    },
-                    center > low,
-                    pieces,
-                );
-                join(
-                    &stops,
-                    |kind| {
-                        if let Kind::High(up) = kind {
-                            Some(up)
-                        } else {
-                            None
-                        }
-                    },
-                    center <= high,
-                    pieces,
-                );
+                ring_pieces(&ring[..sides], low, high, outline, &mut stops, pieces);
             }
         }
     }
@@ -278,58 +294,185 @@ impl<'a> Grid<'a> {
         let (p, q) = (self.place(a), self.place(b));
         [p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])]
     }
+}
 
-    /// Joins pieces end to start into curves.
-    fn chain(&self, mut pieces: Vec<(u64, u64)>, low: f64, high: f64) -> Vec<Curve> {
-        pieces.sort_unstable();
-        let mut ends: Vec<u64> = pieces.iter().map(|p| p.1).collect();
-        ends.sort_unstable();
-        let mut used = vec![false; pieces.len()];
-        let next = |from: u64, used: &[bool]| {
-            let first = pieces.partition_point(|p| p.0 < from);
-            (first..pieces.len())
-                .take_while(|k| pieces[*k].0 == from)
-                .find(|k| !used[*k])
-        };
-        let mut curves = Vec::new();
-        let mut follow = |start: usize, used: &mut Vec<bool>| {
-            let mut points = vec![self.point(pieces[start].0, low, high)];
-            let mut at = start;
-            let closed = loop {
-                used[at] = true;
-                let to = pieces[at].1;
-                if to == pieces[start].0 {
-                    break true;
-                }
-                let point = self.point(to, low, high);
-                if points.last() != Some(&point) {
-                    points.push(point);
-                }
-                match next(to, used) {
-                    Some(k) => at = k,
-                    None => break false,
-                }
-            };
-            if closed && points.len() > 1 && points.first() == points.last() {
-                points.pop();
-            }
-            if points.len() > 1 {
-                curves.push(Curve { points, closed });
-            }
-        };
-        // Open curves first, from where nothing leads.
-        for k in 0..pieces.len() {
-            if !used[k] && ends.binary_search(&pieces[k].0).is_err() {
-                follow(k, &mut used);
-            }
-        }
-        for k in 0..pieces.len() {
-            if !used[k] {
-                follow(k, &mut used);
-            }
-        }
-        curves
+/// Cuts out of a cell, by its corners and their values, what is above `low` and not above `high`.
+pub(crate) fn cut_ring(
+    ring: &[([f64; 2], f64)],
+    low: f64,
+    high: f64,
+    out: &mut Vec<Vec<[f64; 2]>>,
+) {
+    let ends = ring
+        .iter()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |e, c| {
+            (e.0.min(c.1), e.1.max(c.1))
+        });
+    if ring.len() < 3 || ends.1 <= low || ends.0 > high {
+        return;
     }
+    // Between two hills and two hollows there can be two pieces: then by way of the middle, and so for all bands.
+    if let [a, b, c, d] = ring
+        && (a.1.min(c.1) > b.1.max(d.1) || b.1.min(d.1) > a.1.max(c.1))
+    {
+        let n = ring.len() as f64;
+        let middle = |k: usize| ring.iter().map(|c| c.0[k]).sum::<f64>() / n;
+        let middle = (
+            [middle(0), middle(1)],
+            ring.iter().map(|c| c.1).sum::<f64>() / n,
+        );
+        for (i, &corner) in ring.iter().enumerate() {
+            let part = [corner, ring[(i + 1) % ring.len()], middle];
+            cut_ring(&part, low, high, out);
+        }
+        return;
+    }
+    let mut left = ring.to_vec();
+    for (level, above) in [(low, true), (high, false)] {
+        if !level.is_finite() {
+            continue;
+        }
+        let over = |v: f64| if above { v - level } else { level - v };
+        let mut kept = Vec::with_capacity(left.len() + 2);
+        for (i, &(q, b)) in left.iter().enumerate() {
+            let (p, a) = left[(i + left.len() - 1) % left.len()];
+            if (over(a) < 0.0) != (over(b) < 0.0) {
+                let t = over(a) / (over(a) - over(b));
+                let at = [p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])];
+                kept.push((at, level));
+            }
+            if over(b) >= 0.0 {
+                kept.push((q, b));
+            }
+        }
+        left = kept;
+    }
+    let mut corners: Vec<[f64; 2]> = left.into_iter().map(|c| c.0).collect();
+    corners.dedup();
+    if corners.len() > 1 && corners.first() == corners.last() {
+        corners.pop();
+    }
+    if corners.len() > 2 {
+        out.push(corners);
+    }
+}
+
+/// Joins pieces end to start into curves.
+fn chain(mut pieces: Vec<(u64, u64)>, place: impl Fn(u64) -> [f64; 2]) -> Vec<Curve> {
+    pieces.sort_unstable();
+    let mut ends: Vec<u64> = pieces.iter().map(|p| p.1).collect();
+    ends.sort_unstable();
+    let mut used = vec![false; pieces.len()];
+    let next = |from: u64, used: &[bool]| {
+        let first = pieces.partition_point(|p| p.0 < from);
+        (first..pieces.len())
+            .take_while(|k| pieces[*k].0 == from)
+            .find(|k| !used[*k])
+    };
+    let mut curves = Vec::new();
+    let mut follow = |start: usize, used: &mut Vec<bool>| {
+        let mut points = vec![place(pieces[start].0)];
+        let mut at = start;
+        let closed = loop {
+            used[at] = true;
+            let to = pieces[at].1;
+            if to == pieces[start].0 {
+                break true;
+            }
+            let point = place(to);
+            if points.last() != Some(&point) {
+                points.push(point);
+            }
+            match next(to, used) {
+                Some(k) => at = k,
+                None => break false,
+            }
+        };
+        if closed && points.len() > 1 && points.first() == points.last() {
+            points.pop();
+        }
+        if points.len() > 1 {
+            curves.push(Curve { points, closed });
+        }
+    };
+    // Open curves first, from where nothing leads.
+    for k in 0..pieces.len() {
+        if !used[k] && ends.binary_search(&pieces[k].0).is_err() {
+            follow(k, &mut used);
+        }
+    }
+    for k in 0..pieces.len() {
+        if !used[k] {
+            follow(k, &mut used);
+        }
+    }
+    curves
+}
+
+/// Walks around one cell, whose corners are a key, a value, and the key of the edge after it with whether no other cell has it.
+/// Adds the pieces of the curves in it, and with `outline` those of the edge between the levels.
+pub(crate) fn ring_pieces(
+    ring: &[(u64, f64, (u64, bool))],
+    low: f64,
+    high: f64,
+    outline: bool,
+    stops: &mut Vec<Stop>,
+    pieces: &mut Vec<(u64, u64)>,
+) {
+    let sides = ring.len();
+    let center = ring.iter().map(|c| c.1).sum::<f64>() / sides as f64;
+    stops.clear();
+    for (side, &(corner, from, (edge, _))) in ring.iter().enumerate() {
+        let to = ring[(side + 1) % sides].1;
+        stops.push(Stop {
+            key: corner,
+            side,
+            kind: Kind::Corner,
+        });
+        let rises = to > from;
+        let low_stop = ((from > low) != (to > low)).then_some(Stop {
+            key: edge,
+            side,
+            kind: Kind::Low(rises),
+        });
+        let high_stop = ((from > high) != (to > high)).then_some(Stop {
+            key: edge + 1,
+            side,
+            kind: Kind::High(rises),
+        });
+        let (first, second) = if rises {
+            (low_stop, high_stop)
+        } else {
+            (high_stop, low_stop)
+        };
+        stops.extend(first);
+        stops.extend(second);
+    }
+
+    if outline {
+        let (mut above_low, mut above_high) = (ring[0].1 > low, ring[0].1 > high);
+        for (k, stop) in stops.iter().enumerate() {
+            match stop.kind {
+                Kind::Corner => {}
+                Kind::Low(up) => above_low = up,
+                Kind::High(up) => above_high = up,
+            }
+            if above_low && !above_high && ring[stop.side].2.1 {
+                pieces.push((stop.key, stops[(k + 1) % stops.len()].key));
+            }
+        }
+    }
+    // Inside the cell the outline goes on where it leaves the edge: below `low`, above `high`.
+    let leaves_low = |kind| match kind {
+        Kind::Low(up) => Some(!up),
+        _ => None,
+    };
+    let leaves_high = |kind| match kind {
+        Kind::High(up) => Some(up),
+        _ => None,
+    };
+    join(stops, leaves_low, center > low, pieces);
+    join(stops, leaves_high, center <= high, pieces);
 }
 
 /// Joins each crossing where the outline leaves the edge of a cell to the one where it comes back.
@@ -487,6 +630,38 @@ mod tests {
         assert_eq!(lines.len(), 1);
         assert!(!lines[0].closed);
         assert_eq!(lines[0].points, [[1.25, 2.0], [1.25, 1.0], [1.25, 0.0]]);
+    }
+
+    #[test]
+    fn tiles_fill_what_bands_do() {
+        let size = |tiles: &[Vec<[f64; 2]>]| -> f64 {
+            let closed = true;
+            let whole = tiles.iter().map(|t| Curve {
+                points: t.clone(),
+                closed,
+            });
+            area(&whole.collect::<Vec<_>>())
+        };
+        let (x, y) = (axis(9), axis(7));
+        // A hill: the same as the band, and the cells inside it joined.
+        let hill: Vec<f64> = (0..63)
+            .map(|i| f64::from(i % 9 - 4).powi(2) + f64::from(i / 9 - 3).powi(2))
+            .collect();
+        let z = matrix(9, &hill);
+        let grid = Grid::new(&x, &y, &z).unwrap();
+        for (low, high) in [(f64::NEG_INFINITY, 3.5), (3.5, 9.5), (9.5, 30.0)] {
+            let tiles = grid.tiles(low, high);
+            assert!((size(&tiles) - area(&grid.band(low, high))).abs() < 1e-9);
+        }
+        assert_eq!(grid.tiles(f64::NEG_INFINITY, f64::INFINITY).len(), 1);
+        // However wild, all bands together leave no hole and do not overlap.
+        let z = matrix(9, &noise(63, 5));
+        let grid = Grid::new(&x, &y, &z).unwrap();
+        let all: f64 = [-1.0, 0.2, 0.4, 0.5, 0.8, 1.0]
+            .windows(2)
+            .map(|l| size(&grid.tiles(l[0], l[1])))
+            .sum();
+        assert!((all - 48.0).abs() < 1e-9, "{all}");
     }
 
     #[test]

@@ -4,25 +4,28 @@ use pyo3::exceptions::{PyIndexError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyInt, PyList};
 use vizers::{
-    Arrows, Artist, Blend, Color, ColorBar, ColorScale, Colormap, Contours, Edge, Heat, Length,
-    Levels, LineLabels, Matrix, Norm, Paint, Pivot, Shaded,
+    ArrowHead, ArrowUnit, Arrows, Artist, BarOf, BarPlace, Barbs, Blend, Color, ColorBar, Colormap,
+    Contours, Edge, Faces, Heat, Hexes, Length, Levels, LineLabels, Matrix, Mesh, Norm, Paint,
+    Pivot, Scatter, Shaded, Shades, Strands, Streams, Surface, grid_places,
 };
 
 use crate::Figure;
 use crate::added;
 use crate::convert::{Floats, Painted, Values, dash, fixed, paints, size, wrong};
 
+/// The artist as one that draws numbers as colours, if its kind is in this list.
 fn shaded<'a>(artist: &'a mut (dyn Artist + 'static)) -> Option<&'a mut dyn Shaded> {
-    if artist.get::<Heat>().is_some() {
-        return artist.get_mut::<Heat>().map(|a| a as _);
+    macro_rules! first {
+        ($($kind:ty),*) => {$(
+            if artist.get::<$kind>().is_some() {
+                return artist.get_mut::<$kind>().map(|a| a as _);
+            }
+        )*};
     }
-    if artist.get::<Contours>().is_some() {
-        return artist.get_mut::<Contours>().map(|a| a as _);
-    }
-    if artist.get::<ColorScale>().is_some() {
-        return artist.get_mut::<ColorScale>().map(|a| a as _);
-    }
-    artist.get_mut::<Arrows>().map(|a| a as _)
+    first!(
+        Heat, Contours, Arrows, Scatter, Hexes, Barbs, Streams, Mesh, Surface, Faces, Strands
+    );
+    None
 }
 
 /// Colours from the lowest number to the highest. Called with numbers from 0 to 1, it gives their colours.
@@ -146,7 +149,7 @@ pub fn colormap(value: &Bound<'_, PyAny>) -> PyResult<Colormap> {
 }
 
 /// A kind with its numbers, the limits, and whether values are kept inside them.
-fn norm(value: &Bound<'_, PyAny>) -> PyResult<Norm> {
+pub fn norm(value: &Bound<'_, PyAny>) -> PyResult<Norm> {
     type Parts<'py> = (String, Bound<'py, PyAny>, Option<f64>, Option<f64>, bool);
     let (kind, numbers, min, max, clip): Parts<'_> = value.extract()?;
     if kind == "function" {
@@ -197,6 +200,41 @@ fn normed(norm_: &Bound<'_, PyAny>, values: Floats, back: bool) -> PyResult<Vec<
     Ok(values.0.iter().map(one).collect())
 }
 
+/// A colour bar by all that it has, or nothing.
+fn bar(value: &Bound<'_, PyAny>) -> PyResult<Option<ColorBar>> {
+    type Parts = (
+        String,
+        Option<Floats>,
+        Option<Vec<String>>,
+        f64,
+        Option<(bool, bool)>,
+        String,
+        bool,
+        bool,
+    );
+    let parts: Option<Parts> = value.extract()?;
+    let Some((label, ticks, names, length, pointed, side, lines, proportional)) = parts else {
+        return Ok(None);
+    };
+    let side = match side.as_str() {
+        "left" => Edge::Left,
+        "top" => Edge::Above,
+        "right" => Edge::Right,
+        "bottom" => Edge::Below,
+        _ => return Err(PyValueError::new_err(format!("no side {side:?}"))),
+    };
+    Ok(Some(ColorBar {
+        label,
+        ticks: ticks.map(|t| t.0),
+        names,
+        length,
+        pointed,
+        side,
+        lines,
+        proportional,
+    }))
+}
+
 /// Sets one thing of an artist that draws numbers as colours.
 pub fn shades(
     artist: &mut (dyn Artist + 'static),
@@ -209,40 +247,7 @@ pub fn shades(
     match key {
         "map" => a.shades_mut().map = Some(colormap(value)?),
         "norm" => a.set_norm(norm(value)?).map_err(wrong)?,
-        "bar" => {
-            type Parts = (
-                String,
-                Option<Floats>,
-                Option<Vec<String>>,
-                f64,
-                Option<(bool, bool)>,
-                String,
-                Vec<usize>,
-                Option<usize>,
-            );
-            let (label, ticks, names, length, pointed, side, over, within): Parts =
-                value.extract()?;
-            let side = match side.as_str() {
-                "left" => Edge::Left,
-                "right" => Edge::Right,
-                "top" => Edge::Top,
-                "bottom" => Edge::Bottom,
-                _ => {
-                    let message = "a colour bar is at the left, right, top or bottom";
-                    return Err(PyValueError::new_err(message));
-                }
-            };
-            a.shades_mut().bar = Some(ColorBar {
-                label,
-                ticks: ticks.map(|t| t.0),
-                names,
-                length,
-                pointed,
-                side,
-                over,
-                within,
-            });
-        }
+        "bar" => a.shades_mut().bar = bar(value)?,
         _ => return Ok(false),
     }
     Ok(true)
@@ -258,16 +263,12 @@ pub fn heat(
     };
     match key {
         "blend" => {
-            a.blend = match value.extract::<String>()?.as_str() {
-                "nearest" => Blend::None,
-                "bilinear" => Blend::Linear,
-                "bicubic" => Blend::Cubic,
-                other => {
-                    let message =
-                        format!("{other:?} is not one of 'nearest', 'bilinear' and 'bicubic'");
-                    return Err(PyValueError::new_err(message));
-                }
-            }
+            a.blend = Blend::named(&value.extract::<String>()?).map_err(wrong)?;
+        }
+        "reach" => a.reach = value.extract()?,
+        "blend_colors" => a.blend_colors = value.extract()?,
+        "alphas" => {
+            a.set_alphas(value.extract::<Floats>()?.0).map_err(wrong)?;
         }
         "edge" => a.edge = Some((fixed(value)?, a.edge.map_or(1.0, |e| e.1))).filter(|e| e.0.a > 0),
         "edge_width" => {
@@ -300,6 +301,7 @@ pub fn contours(
             let all = value.try_iter()?.map(|v| dash(&v?));
             a.dashes = all.collect::<PyResult<_>>()?;
         }
+        "corners" => a.corners = value.extract()?,
         "negative_dash" => a.negative_dash = dash(value)?,
         "levels" => {
             let levels = match value.extract::<usize>() {
@@ -347,7 +349,34 @@ pub fn arrows(
             a.set_arrows(u.0, v.0).map_err(wrong)?;
         }
         "along_axes" => a.along_axes = value.extract()?,
-        "width" => a.width = Some(size(value)?),
+        "width" => {
+            let (width, of): (f64, String) = value.extract()?;
+            let of = match of.as_str() {
+                "width" => ArrowUnit::Width,
+                "height" => ArrowUnit::Height,
+                "inches" => ArrowUnit::Inch,
+                "x" => ArrowUnit::X,
+                "y" => ArrowUnit::Y,
+                "xy" => ArrowUnit::Both,
+                _ => {
+                    return Err(PyValueError::new_err(format!(
+                        "{of:?} is not one of 'width', 'height', 'dots', 'inches', 'x', 'y' and 'xy'"
+                    )));
+                }
+            };
+            a.width = Some((width, of));
+        }
+        "turns" => a.turns = value.extract::<Floats>()?.0,
+        "head" => {
+            let (width, length, neck, least_shaft, least) = value.extract()?;
+            a.head = ArrowHead {
+                width,
+                length,
+                neck,
+                least_shaft,
+                least,
+            };
+        }
         "length" => {
             let (unit, scale): (String, f64) = value.extract()?;
             if !(scale.is_finite() && scale > 0.0) {
@@ -358,9 +387,12 @@ pub fn arrows(
                 "width" => Length::PerWidth(scale),
                 "height" => Length::PerHeight(scale),
                 "inches" => Length::PerInch(scale),
+                "x" => Length::PerX(scale),
+                "y" => Length::PerY(scale),
                 _ => {
-                    let message =
-                        format!("{unit:?} is not one of 'width', 'height', 'inches' and 'xy'");
+                    let message = format!(
+                        "{unit:?} is not one of 'width', 'height', 'dots', 'inches', 'x', 'y' and 'xy'"
+                    );
                     return Err(PyValueError::new_err(message));
                 }
             };
@@ -384,11 +416,37 @@ pub fn arrows(
 
 #[pymethods]
 impl Figure {
-    /// Colours and their numbers that nothing in the chart has.
-    fn scale(&mut self, ax: usize, min: f64, max: f64) -> PyResult<usize> {
-        let ax = self.axes(ax)?;
-        ax.add(ColorScale::new(min, max).map_err(wrong)?);
-        Ok(ax.artists.len() - 1)
+    /// A bar beside `beside`, or that fills `inside`, of an artist or of a map and a norm. Gives its number.
+    #[pyo3(signature = (*, artist=None, shades=None, beside=Vec::new(), inside=None))]
+    fn add_bar(
+        &mut self,
+        artist: Option<(usize, usize)>,
+        shades: Option<(Option<Bound<'_, PyAny>>, Bound<'_, PyAny>)>,
+        beside: Vec<usize>,
+        inside: Option<usize>,
+    ) -> PyResult<usize> {
+        let of = match (artist, shades) {
+            (Some((chart, i)), _) => BarOf::Artist(chart, i),
+            (None, Some((map, given))) => {
+                let map = map.map(|m| colormap(&m)).transpose()?;
+                let shades = Shades::of(map, norm(&given)?).map_err(wrong)?;
+                BarOf::Shades(Box::new(shades))
+            }
+            (None, None) => return Err(PyTypeError::new_err("a bar is of something")),
+        };
+        let place = inside.map_or(BarPlace::Beside(beside), BarPlace::Inside);
+        self.0.add_bar(of, place).map_err(wrong)?;
+        Ok(self.0.bars.len() - 1)
+    }
+
+    /// What is on a bar, or `None` to hide it.
+    fn set_bar(&mut self, index: usize, value: &Bound<'_, PyAny>) -> PyResult<()> {
+        let parts = bar(value)?;
+        let shared = self.0.bars.get_mut(index);
+        let shared = shared.ok_or_else(|| PyIndexError::new_err("there is no such bar"))?;
+        shared.visible = parts.is_some();
+        shared.bar = parts.unwrap_or_default();
+        Ok(())
     }
 
     /// A matrix as a picture. `extent` is left, right, bottom and top, and `down` puts the first row on top.
@@ -468,6 +526,17 @@ impl Figure {
         Ok(added(ax))
     }
 
+    /// Where the columns and rows of contours are, if they were given no places.
+    #[staticmethod]
+    fn contour_places(
+        rows: usize,
+        cols: usize,
+        extent: Option<[f64; 4]>,
+        down: Option<bool>,
+    ) -> (Vec<f64>, Vec<f64>) {
+        grid_places((rows, cols), extent, down)
+    }
+
     fn arrows(&mut self, ax: usize, x: Values, y: Values, u: Floats, v: Floats) -> PyResult<usize> {
         let ax = self.axes(ax)?;
         ax.quiver(x.0, y.0, u.0, v.0).map_err(wrong)?;
@@ -490,6 +559,30 @@ impl Figure {
         let [u, v] = [u, v].map(|m| Matrix::new(rows, cols, m.0).map_err(wrong));
         ax.quiver_grid(&x.0, &y.0, u?, v?).map_err(wrong)?;
         Ok(added(ax))
+    }
+
+    /// The numbers that an artist draws as colours, and how many there are in a row if they are a table.
+    fn color_numbers(
+        &mut self,
+        ax: usize,
+        artist: usize,
+    ) -> PyResult<(Option<Vec<f64>>, Option<usize>)> {
+        let Some(artist) = self.axes(ax)?.artists.get_mut(artist) else {
+            return Ok((None, None));
+        };
+        let columns = artist.get::<Heat>().map(|a| a.matrix().cols());
+        let found = shaded(&mut **artist).and_then(|a| a.numbers().map(<[f64]>::to_vec));
+        Ok((found, columns))
+    }
+
+    /// The map that an artist has, or that of the style.
+    fn color_map(&mut self, ax: usize, artist: usize) -> PyResult<Map> {
+        let style = self.0.style.clone();
+        let artist = self.axes(ax)?.artists.get_mut(artist);
+        let shaded = artist.and_then(|a| shaded(&mut **a));
+        shaded
+            .map(|a| Map(a.shades().map(&style)))
+            .ok_or_else(|| PyTypeError::new_err("this does not draw numbers as colours"))
     }
 
     /// The limits of the norm of an artist, for the data that it has.
@@ -521,11 +614,24 @@ fn color_parts(color: Painted) -> PyResult<(f64, f64, f64, f64)> {
     }
 }
 
+/// Round numbers between two, about so many, and how they are written.
+#[pyfunction]
+fn round_numbers(low: f64, high: f64, count: usize) -> (Vec<f64>, Vec<String>) {
+    let inside = |v: &f64| (low..=high).contains(v);
+    let found: Vec<f64> = vizers::round_ticks(low, high, count as f64, false)
+        .into_iter()
+        .filter(inside)
+        .collect();
+    let words = vizers::tick_labels(&found);
+    (found, words)
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("COLORMAPS", Colormap::names())?;
     m.add("COLOR_NAMES", Color::names().collect::<Vec<_>>())?;
     m.add_class::<Map>()?;
     m.add_function(wrap_pyfunction!(normed, m)?)?;
+    m.add_function(wrap_pyfunction!(round_numbers, m)?)?;
     m.add_function(wrap_pyfunction!(color_parts, m)?)?;
     Ok(())
 }

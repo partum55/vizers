@@ -10,7 +10,7 @@ What is not there raises an error that says so. vizers never ignores an argument
 | matplotlib | vizers |
 | --- | --- |
 | `plot` | `y`, `x, y`, formats such as `"r--o"`, several in one call, columns; `color`, `linewidth`, `linestyle`, `marker`, `markersize`, `markerfacecolor`, `markeredgecolor`, `markeredgewidth`, `markevery` by numbers, `fillstyle` `full` or `none`, `drawstyle`, cap styles `round` and `butt`, `alpha`, `label`, `zorder` and their short names |
-| `scatter` | `s`, `c` as colours, `marker`, `edgecolors`, `linewidths`, `alpha`, `label` |
+| `scatter` | `s`, `c` as colours or as numbers with `cmap`, `norm`, `vmin` and `vmax`, `marker`, `edgecolors`, `linewidths`, `alpha`, `label` |
 | `bar` | names or numbers, `width`, `bottom`, `align`, `color`, `edgecolor`, `linewidth` and `hatch` for all or each, `linestyle`, `xerr`, `yerr`, `ecolor`, `capsize`, `error_kw`, `tick_label` |
 | `hist` | `bins` as a number or edges, `range`, `density`; one data set at a time. Counts equal NumPy's |
 | `figure`, `subplots`, `subplot`, `add_subplot` | `figsize`, `dpi`, `facecolor`, `FigureClass`, `sharex`, `sharey`, `squeeze`, charts over several cells |
@@ -28,6 +28,41 @@ What is not there raises an error that says so. vizers never ignores an argument
 
 Data are lists, and arrays of numers, NumPy and pandas. Names make an axis of names.
 
+## Counting, and rows of marks
+
+| Function | Works | Not yet |
+| --- | --- | --- |
+| `hist` | one data set or several, names too; `bins` as a number, edges or any rule of NumPy, `range`, `density`, `weights`, `cumulative`, `bottom`, all four of `histtype`, `align`, `orientation`, `rwidth`, `stacked`, `log`, `color`, `label`, and for each data set a `hatch`, an edge and a line of its own. Counts equal NumPy's | |
+| `hist2d` | `bins` of every form, `range`, `density`, `weights`, `cmin`, `cmax`, and what `pcolormesh` takes | |
+| `hexbin` | `C`, `reduce_C_function`, `gridsize`, `bins` as `"log"`, a number or edges, `extent`, `mincnt`, `marginals`, `xscale`, `yscale`, `edgecolors`, `linewidths`, colours | |
+| `stairs` | `edges`, `orientation`, `baseline` (one, one for each, or `None`), `fill`, colours, `linewidth`, `linestyle`, `hatch` | |
+| `eventplot` | all arguments | |
+| `ecdf` | `weights`, `complementary`, `orientation`, `compress`, and what `plot` takes | |
+| `grouped_bar` | lists, a dict or a table; `positions`, `group_spacing`, `bar_spacing`, `tick_labels`, `labels`, `orientation`, `colors` | |
+| `spy` | `precision`, `marker`, `markersize`, `aspect`, `origin`, sparse matrices | |
+| `barbs` | `X`, `Y`, `C`, `length`, `pivot` as a word, `barbcolor`, `flagcolor`, `sizes`, `fill_empty`, `rounding`, `barb_increments`, `flip_barb`, colours | |
+
+What differs in them:
+
+- `hexbin` has 30 hexagons across in place of 100, and does not draw those without a point; `mincnt=0` is the same as 1. On an
+  axis that is logarithmic already it counts as with `xscale="log"`, so that the hexagons are even, and `get_offsets` gives
+  places in the data there, and not their powers.
+- `spy` takes the two ends of the style's map in place of white and black.
+- All rows of an `eventplot` have one colour. Bars in a group are a sliver apart (`bar_spacing=0.08`).
+- `ecdf(compress=True)` gives each value the share of all that are equal to it. matplotlib 3.11 gives it that of the first.
+- Rules such as `bins="auto"` have no bins narrower than 1 for whole numbers, also if they are given as floats.
+
+## Streams, triangles and signals
+
+| Function | Works | Not yet |
+| --- | --- | --- |
+| `streamplot` | `density`, `color` and `linewidth` as one or as a field, `cmap`, `norm`, `arrowsize`, `minlength`, `maxlength`, `start_points`, `integration_direction`, `broken_streamlines`, `num_arrows`, `arrowstyle` `-\|>`, `->` or `-`. Gives `lines`, for a colour bar | other arrow styles, `transform` |
+| `triplot`, `tripcolor`, `tricontour`, `tricontourf` | points with or without `triangles` and `mask`, `vizers.tri.Triangulation`, `facecolors`, `shading` `flat` or `gouraud`, and what `pcolormesh` and `contour` take | the finders and smoothers of `matplotlib.tri` |
+| `psd`, `csd`, `cohere`, `specgram` | `NFFT`, `Fs`, `Fc`, `detrend`, `window`, `noverlap`, `pad_to`, `sides`, `scale_by_freq`, `mode`, `scale` | |
+| `magnitude_spectrum`, `angle_spectrum`, `phase_spectrum`, `acorr`, `xcorr` | all their own arguments | |
+| `imread`, `imsave`, `figimage` | PNG, JPEG, WebP and GIF, and others with Pillow | |
+
+The numbers of all of them are those of matplotlib. `triplot` and `streamplot` draw thin lines, and a `specgram` fills its chart.
 ## Settings and styles
 
 | matplotlib | vizers |
@@ -49,7 +84,7 @@ picture is not the same. `classic` has the colours and the frame, and not the ol
 | `subfigures`, `add_subfigure` | with a title, a legend, labels and a colour of their own; no frame around them |
 | `add_axes`, `inset_axes`, `indicate_inset_zoom` | places in parts of the figure or the chart; `transform` is refused |
 | `subplots_adjust`, `tight_layout`, `layout=` | charts always keep the room that words need, so distances are the least ones |
-| `colorbar` | `ax=` one chart or several, `cax=`, `location` at all four sides, `orientation`, `shrink`, also for a `ScalarMappable` alone. One bar for each artist |
+| `colorbar` | `ax=` one chart or several, `cax=`, `location` at all four sides, `orientation`, `shrink`, also for a `ScalarMappable` alone, `ticks`, `format`, `extend`, `spacing`, `drawedges`, and several bars for one artist |
 
 ## Files
 
@@ -135,12 +170,13 @@ What differs in them:
 
 | Function | Works | Not yet |
 | --- | --- | --- |
-| `boxplot` | `notch`, `sym`, `orientation`, `vert`, `whis`, `positions`, `widths`, `patch_artist`, `showmeans`, `meanline`, `showcaps`, `showbox`, `showfliers`, `capwidths`, `tick_labels`, `manage_ticks`, `label`, `zorder`; in `boxprops` colours and `linewidth`, in `medianprops`, `whiskerprops` and `capprops` `color`, `linewidth` and `linestyle`, in `meanprops` those and the marker, `hatch`, in `flierprops` `marker`, `markersize` and colour; `["boxes"][i].set_facecolor(...)` | `bootstrap`, `usermedians`, `conf_intervals`, `autorange`; whiskers, medians and outliers one by one; `bxp` |
-| `violinplot` | `positions`, `orientation`, `vert`, `widths`, `showmeans`, `showextrema`, `showmedians`, `quantiles`, `points`, `bw_method` by name or number, `side`, `facecolor`, `linecolor`, `hatch`; `["bodies"][i].set_facecolor(...)` | a function as `bw_method`; `violin` |
+| `boxplot` | `notch`, `sym`, `orientation`, `vert`, `whis`, `positions`, `widths`, `patch_artist`, `showmeans`, `meanline`, `showcaps`, `showbox`, `showfliers`, `capwidths`, `tick_labels`, `manage_ticks`, `label`, `zorder`; in `boxprops` colours and `linewidth`, in `medianprops`, `whiskerprops` and `capprops` `color`, `linewidth` and `linestyle`, in `meanprops` those and the marker, `hatch`, in `flierprops` `marker`, `markersize` and colour; `bootstrap`, `usermedians`, `conf_intervals`, `autorange`; `["boxes"]`, `["medians"]`, `["whiskers"]`, `["caps"]`, `["means"]` and `["fliers"]` one by one | |
+| `bxp`, `violin` | the statistics of `cbook.boxplot_stats` and `cbook.violin_stats`, and what `boxplot` and `violinplot` take | |
+| `violinplot` | `positions`, `orientation`, `vert`, `widths`, `showmeans`, `showextrema`, `showmedians`, `quantiles`, `points`, `bw_method` by name or number, `side`, `facecolor`, `linecolor`, `hatch`, a function as `bw_method`; `["bodies"][i].set_facecolor(...)`, `["cmeans"]`, `["cbars"]` and so on | |
 | `errorbar` | `yerr`, `xerr` (one, one for each, or two rows), `fmt`, `ecolor`, `elinewidth`, `elinestyle`, `capsize`, `capthick`, `barsabove`, `errorevery`, `lolims`, `uplims`, `xlolims`, `xuplims`, and what `plot` takes | |
 | `fill_between`, `fill_betweenx` | `where`, `interpolate`, `step`, colours, `linewidth`, `linestyle`, `hatch`, `alpha`, `label`, `zorder` | |
 | `stackplot` | `labels`, `colors`, all four of `baseline`, `alpha`, `edgecolor`, `linewidth`, `hatch` | |
-| `pie` | `explode`, `labels`, `colors`, `autopct`, `pctdistance`, `labeldistance`, `startangle`, `counterclock`, `radius`, `center`, `normalize`, `textprops`, `rotatelabels`, `frame`, `hatch`; in `wedgeprops` `width`, `edgecolor`, `linewidth`, `alpha` | `shadow` |
+| `pie` | `explode`, `labels`, `colors`, `autopct`, `pctdistance`, `labeldistance`, `startangle`, `counterclock`, `radius`, `center`, `normalize`, `textprops`, `rotatelabels`, `frame`, `hatch`, `shadow`; in `wedgeprops` `width`, `edgecolor`, `linewidth`, `alpha` | |
 | `barh` | `height`, `left`, `align`, and what `bar` takes | |
 | `step` | `where`, and what `plot` takes | |
 | `stem` | `linefmt`, `markerfmt`, `basefmt`, `bottom`, `label`, `orientation` | a line in `markerfmt` |
@@ -152,7 +188,7 @@ What differs in them:
 - `boxplot` leaves NaN out. matplotlib draws no box for a group with one.
 - `fill_between` is see-through (`alpha=0.3`) unless `alpha` is given.
 - A pie starts at twelve o'clock and goes with the clock. A share that does not fit on its wedge stands beside it, with the name.
-- `boxplot` and `violinplot` give one object for all boxes, not a dict of lists. It answers to `["boxes"]` or `["bodies"]`.
+- `boxplot` and `violinplot` give one object for all boxes. It answers as matplotlib's dict of lists does.
 
 ## Matrices, contours and arrows
 
@@ -160,24 +196,21 @@ What is not listed as an argument here raises an error, and is never ignored in 
 
 | Function | Arguments |
 | --- | --- |
-| `imshow`, `matshow` | `cmap`, `norm`, `vmin`, `vmax`, `aspect`, `origin`, `extent`, `alpha` (one for all), `interpolation`: `nearest`, `bilinear` or `bicubic`. Numbers, or colours as `(rows, columns, 3 or 4)` |
-| `pcolormesh`, `pcolor` | `X` and `Y` as edges or middles, in one or two dimensions; `cmap`, `norm`, `vmin`, `vmax`, `alpha`, `edgecolors`, `linewidth`, `shading`: `auto`, `flat` or `nearest` |
-| `contour`, `contourf` | `X`, `Y`, `levels`, `colors`, `cmap`, `norm`, `vmin`, `vmax`, `alpha`, `extend`, for bands `hatches`, and for lines `linewidths`, `linestyles` and `negative_linestyles` |
+| `imshow`, `matshow` | `cmap`, `norm`, `vmin`, `vmax`, `aspect`, `origin`, `extent`, `alpha` (one for all, or one for each cell), all 17 kinds of `interpolation`, `interpolation_stage`. Numbers, or colours as `(rows, columns, 3 or 4)` |
+| `pcolormesh`, `pcolor`, `pcolorfast` | `X` and `Y` as edges or middles, in one or two dimensions; `cmap`, `norm`, `vmin`, `vmax`, `alpha` (one for all, or one for each cell), `edgecolors`, `linewidth`, `shading`: `auto`, `flat`, `nearest` or `gouraud` |
+| `contour`, `contourf` | `X`, `Y`, `levels`, `colors`, `cmap`, `norm`, `vmin`, `vmax`, `alpha`, `extend`, `extent`, `origin`, `corner_mask`, for bands `hatches`, and for lines `linewidths`, `linestyles` and `negative_linestyles` |
 | `clabel` | `levels`, `fontsize`, `fmt` |
-| `quiver` | `X`, `Y`, `C`, `scale`, `scale_units`: `width`, `height`, `inches` or `xy`, `angles`: `uv` or `xy`, `pivot`, `width`, `color`, `cmap`, `norm`, `alpha` |
+| `quiver` | `X`, `Y`, `C`, `scale`, `scale_units` and `units` of every kind, `angles`: `uv`, `xy` or degrees, `headwidth`, `headlength`, `headaxislength`, `minshaft`, `minlength`, `pivot`, `width`, `color`, `cmap`, `norm`, `alpha` |
 | `quiverkey` | `angle`, `coordinates`, `color`, `labelsep`, `labelpos`, `labelcolor`, `fontproperties` |
-| `colorbar` | `label`, `ticks`, `shrink`, `extend`, `ax`, `cax`, `location`, `orientation`; `fraction`, `pad` and `aspect` change nothing |
+| `colorbar` | `label`, `ticks`, `format`, `shrink`, `extend`, `location`, `orientation`, `ax` with one chart or several, `cax`, `spacing`, `drawedges`, `boundaries`, `values`, and any `cm.ScalarMappable`; `fraction`, `pad` and `aspect` change nothing |
 
 Of its own, vizers has `values=True` for `imshow` and `pcolormesh`, which writes the numbers into the cells.
-
-**Not there:** `shading="gouraud"`, `corner_mask=False`, `extent` and `origin` of contours, an `alpha` for each cell, other kinds of `interpolation`, `units`, `headwidth` and its like,
-`streamplot`, `tricontour`, `hexbin`, a second bar for the same colours, and `scatter(c=numbers)`.
 
 **Different on purpose:**
 
 - The default map belongs to the style and is not viridis: `azure`, `glow` on dark slides, `ink` in `mono`. A norm about a
   middle (`CenteredNorm`, `TwoSlopeNorm`) takes one of two hues: `balance` or `balance_dark`. `mono` has no such map.
-- There is no `jet`, `turbo` or other rainbow. `cmap=` also takes a map object of matplotlib, if you need one.
+- All maps of matplotlib are there by their names, `jet` too, and `cmap=` also takes a map object of matplotlib.
 - Cells that are large are parted by a thin gap, as the bars of a histogram are.
 - `matshow` has the numbers of the columns below and not above.
 - Lines and arrows in the map of a style leave out its palest part, which can't be seen on a slide.
@@ -192,16 +225,20 @@ and `plt.get_cmap` have the maps, `tab10`, `Set2` and the like among them, and `
 
 | matplotlib | vizers |
 | --- | --- |
-| `plot`, `plot3D` | yes; `zdir` other than `"z"` is refused |
-| `scatter`, `scatter3D` | yes, with `c` as numbers and `cmap`; far points are not paler, and `depthshade=True` is refused |
-| `plot_surface` | yes, with `cmap`, `vmin`, `vmax`, `edgecolor`, `shade`, `alpha`; no `facecolors`, `norm` and `lightsource`. All rows and columns are drawn up to 200 each way, where matplotlib takes 50 |
+| `plot`, `plot3D` | yes, with `zs` and `zdir` |
+| `scatter`, `scatter3D` | yes, with `c` as numbers and `cmap`, `zs`, `zdir`; far points are paler only with `depthshade=True` |
+| `plot_surface` | yes, with `cmap`, `vmin`, `vmax`, `edgecolor`, `norm`, `shade`, `alpha`, `facecolors`, `lightsource`, `rstride`, `cstride`, `rcount` and `ccount`. All rows and columns are drawn up to 200 each way, where matplotlib takes 50 |
 | `plot_wireframe` | yes; at most 30 lines each way unless asked, where matplotlib takes 50 |
 | `bar3d` | yes; `x` and `y` may be names |
-| `view_init`, `set_box_aspect`, `set_proj_type`, `set_aspect` | yes; no `roll`, `vertical_axis` and `zoom`; the aspect is `"equal"` or `"auto"` |
+| `view_init`, `set_box_aspect`, `set_proj_type`, `set_aspect` | yes, with `roll` and `zoom`, and without `vertical_axis`; the aspect is `"equal"` or `"auto"` |
 | `set_zlim`, `set_zlabel`, `set_zticks`, `set_zticklabels`, `invert_zaxis` | yes |
-| `plot_trisurf`, `contour`, `quiver`, `voxels`, `stem`, `bar` with `zs` | no |
+| `plot_trisurf`, `voxels`, `fill_between` | yes, with colours for each piece, `edgecolor`, `shade` and `lightsource` |
+| `contour`, `contourf`, `tricontour`, `tricontourf` | yes, with `zdir` and `offset`, `extend3d` and `clabel` |
+| `quiver`, `stem`, `errorbar`, `bar` with `zs` and `zdir` | yes |
+| `add_collection3d` | `Poly3DCollection` and `Line3DCollection` of `vizers.art3d`, and flat ones of `vizers.collections` with `zs` and `zdir` |
 | `text`, `text2D` | yes; words face the reader, and `zdir` is refused |
-| a colour bar of a surface | no |
+| `colorbar` | yes, of all that has a map |
+| `colors.LightSource` | `hillshade`, `shade`, `shade_rgb` with the blends of matplotlib |
 
 What differs on purpose: data beyond the limits is cut, and surfaces that cross are drawn right, where matplotlib paints one over
 the other. `zorder` only decides between things at the same depth.
@@ -236,10 +273,11 @@ not tried in the programs themselves:
 
 ## What is not there yet
 
-- **Kinds of charts:** `hexbin`, `hist2d`, `streamplot`, `tricontour`, `eventplot`, and all else that is not named on
-  this page.
-- **Colours for numbers** in a flat `scatter(c=numbers, cmap=...)`.
-- **Layout:** `set_anchor`, `figimage`, `xkcd`, and frames around parts of a figure.
+- **Looks:** `xkcd`, markers of two colours, frames around a whole figure.
+- **Layout:** `set_anchor`.
+- **In space:** `vertical_axis` of `view_init`.
+- **Colours:** maps of two and more variables, such as `BivarColormap`.
+
 
 ## What differs
 

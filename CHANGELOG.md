@@ -24,6 +24,20 @@ All notable changes to this project will be documented in this file.
 - `vizers.animation`: `FuncAnimation`, and `Transition` between states of a chart with easing.
 - Animations as transparent GIF, as MP4 and as animated PNG, with axes and colours that stand still and nothing to
   install.
+- Counting charts: `hexbin`, `hist2d`, `stairs`, `ecdf`, `grouped_bar`, `spy`, and `hist` of several data sets, stacked, weighted,
+  cumulative or as outlines, with NumPy's rules for bins.
+- `eventplot`, `barbs`, and points coloured by numbers with `scatter(c=..., cmap=...)`.
+- `streamplot`; `triplot`, `tripcolor`, `tricontour` and `tricontourf` over scattered points; `shading="gouraud"`.
+- Spectra and what belongs to them: `psd`, `csd`, `cohere`, `specgram`, `magnitude_spectrum` and its like, `acorr` and `xcorr`.
+- Colour bars at every side, in a chart of their own, shared by several charts, and for surfaces; all maps of matplotlib.
+- `imread`, `imsave` and `figimage`.
+- The rest of the charts in space: `plot_trisurf`, `voxels`, `contour`, `contourf`, `quiver`, `stem`, `errorbar`, `bar` and
+  `fill_between`, polygons and lines of your own, light from any side, and a camera that leans and zooms.
+- `bxp` and `violin` for statistics that are there already, `boxplot(...)["medians"][0].set_color(...)` and its like, and `stem` as
+  three parts.
+- All of matplotlib's kinds of `interpolation`, an `alpha` for each cell or point, units and heads of arrows, and contours with
+  `origin`, `extent` and `corner_mask`. `bicubic` is matplotlib's softer one now; `catrom` is what it was.
+- `LineCollection` and `PolyCollection` with `ax.add_collection`, `colors.LightSource`, and `legend_elements` of points.
 - From Rust everything that Python has: shared axes of a grid, formats such as `"r--o"`, outputs in another style or on a
   background, norms and colour maps by name, names of boxes and violins, and matplotlib's setters.
 - Formulas between dollar signs in all words, without LaTeX, and letters of other sizes, weights, slants and colours.
@@ -60,6 +74,8 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- The style `minimal` keeps the axes of nets and spirals, which have no end that says what they came to.
+- No thin lines show between the faces of a surface in small pictures.
 - `linewidth` before `edgecolor` among the arguments of a bar is no longer lost.
 - The offset of `linestyle=(offset, (dash, gap))` is no longer ignored.
 - `plot(x, y, "steelblue")`: a format may be the name of a colour.
