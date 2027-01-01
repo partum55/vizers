@@ -15,7 +15,7 @@
   &nbsp;|&nbsp; <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-vizers draws lines, points, bars and histograms to PNG and SVG. It is the third of a family, after
+vizers draws lines, points, bars, histograms, heat maps, contours and arrows to PNG and SVG. It is the third of a family, after
 [numers](https://github.com/partum55/numers) (NumPy) and [sciers](https://github.com/partum55/sciers) (SciPy). It is young:
 [COMPATIBILITY.md](COMPATIBILITY.md) says what is there and what is not.
 
@@ -41,6 +41,14 @@ for one file.
 **`minimal`**, with the numbers on the chart in place of the axes:
 
 ![Three charts in the style minimal](docs/assets/minimal.png)
+
+## In space
+
+`add_subplot(projection="3d")`. What is in front hides what is behind, also where surfaces cross, in PNG and in SVG:
+
+![Every kind of chart in space](docs/assets/3d-simple.png)
+
+![Planes, strips, a line and a ball that pass through each other](docs/assets/3d-crossing.png)
 
 ## Quick start
 
@@ -80,10 +88,12 @@ figure.save("chart.png")?;
 - **Layout is automatic.** Titles wrap, long names turn, legends stand above the chart, and nothing is cut off.
 - **Cyrillic works everywhere.** [Inter](https://github.com/rsms/inter) is built in, so a chart looks the same on every computer.
 - **Styles are data.** `{"base": "simple", "colors": ["#0057b7", "#ffd700"], "bar_width": 0.7}` is a style too.
+- **3D that is right.** Surfaces that cross are cut where they meet, in PNG and SVG alike: `add_subplot(projection="3d")`.
 - **Animations for slides.** See below.
-- **Ready for 3D.** The core has a camera and depth. They work in Rust today and not yet in Python.
 
 ![A histogram of two groups](docs/assets/hist.png)
+
+![A correlation matrix, filled contours and a field of arrows](docs/assets/fields.png)
 
 ## Animations
 
@@ -104,6 +114,6 @@ install, and the axes stand still while the data moves. [More](docs/animations.p
 
 ## License
 
-[MIT](LICENSE). The built-in font is under the [SIL Open Font License](crates/vizers/fonts/OFL.txt), and
-the video encoder in the Python package, [OpenH264](https://github.com/cisco/openh264), under
-[BSD-2-Clause](crates/vizers-py/licenses/OpenH264.txt).
+[MIT](LICENSE). The built-in font is under the [SIL Open Font License](crates/vizers/fonts/OFL.txt), some colour maps are by
+[others](crates/vizers/THIRD_PARTY.md), and the video encoder in the Python package,
+[OpenH264](https://github.com/cisco/openh264), is under [BSD-2-Clause](crates/vizers-py/licenses/OpenH264.txt).

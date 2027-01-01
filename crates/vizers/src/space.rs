@@ -117,6 +117,17 @@ impl Space {
         }
     }
 
+    /// The same chart seen from another side.
+    pub(crate) fn turned(self, azimuth: f64) -> Self {
+        let View::Orbit(camera) = self.view else {
+            return self;
+        };
+        Self {
+            view: View::Orbit(Camera { azimuth, ..camera }),
+            ..self
+        }
+    }
+
     /// The place of a point whose coordinates run from 0 to 1 along each axis.
     pub fn place(&self, unit: [f64; 3]) -> Placed {
         let r = self.rect;

@@ -2,6 +2,7 @@
 
 use rayon::prelude::*;
 
+use super::around;
 use super::limits::Limits;
 use crate::artists::{Artist, Bars, Line};
 use crate::axes::{Axes, Cell, Legend};
@@ -17,6 +18,9 @@ use crate::ticks;
 const GAP: f64 = 20.0;
 /// Between the chart and the words at its ticks.
 pub const TICK_GAP: f64 = 7.0;
+
+/// How small names along an axis may get before they are turned, of the size that they have.
+const SMALLEST: f64 = 0.78;
 
 /// Between the chart and what is beside it.
 pub const SIDE_GAP: f64 = 12.0;
@@ -42,6 +46,8 @@ pub struct Measure {
     pub ticks: [Vec<Tick>; 3],
     /// Degrees that the words along `x` are turned by.
     pub rotation: f64,
+    /// How much smaller they would have to be to stand side by side, from 0 to 1.
+    pub scale: f64,
     pub direct: Direct,
     pub title: Vec<text::Line>,
     pub label: [Option<text::Line>; 3],
@@ -286,10 +292,11 @@ fn turned(width: f64, degrees: f64, size: f64) -> (f64, f64) {
 }
 
 /// What charts that follow each other have to agree on, where they do not by themselves.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 struct Agreed {
     direct: Option<Direct>,
     rotation: Option<f64>,
+    scale: f64,
 }
 
 fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64, agreed: Agreed) -> Measure {
@@ -341,10 +348,16 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64, agreed: Ag
             .collect();
     }
 
-    // Names that would touch are turned.
-    let crowded = ticks[0].windows(2).any(|t| {
-        (t[1].unit - t[0].unit).abs() * w < (t[0].line.width + t[1].line.width) / 2.0 + 0.4 * size
+    // Names that would touch are written a little smaller, and turned if that is not enough.
+    let scale = ticks[0].windows(2).fold(agreed.scale, |scale: f64, t| {
+        let step = (t[1].unit - t[0].unit).abs() * w;
+        scale.min(step / ((t[0].line.width + t[1].line.width) / 2.0 + 0.4 * size))
     });
+    let crowded = scale < SMALLEST;
+    if flat && !crowded && scale < 1.0 && ax.x.rotation.is_none() {
+        ticks[0].iter_mut().for_each(|t| t.line.shrink(scale, 1.0));
+        ticks[1].iter_mut().for_each(|t| t.line.shrink(scale, 0.5));
+    }
     let rotation =
         ax.x.rotation
             .or(agreed.rotation)
@@ -380,14 +393,14 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64, agreed: Ag
 
     let mut margin = [0.0_f64; 4];
     let (mut beside, mut drop) = (0.0, TICK_GAP);
-    if flat {
-        for (i, axis) in [(0, &ax.x), (1, &ax.y)] {
-            if axis.hide_labels {
-                ticks[i]
-                    .iter_mut()
-                    .for_each(|t| t.line = text::line("", size, Weight::Regular));
-            }
+    for (i, marks) in ticks.iter_mut().enumerate() {
+        if ax.axis(i).hide_labels {
+            marks
+                .iter_mut()
+                .for_each(|t| t.line = text::line("", size, Weight::Regular));
         }
+    }
+    if flat {
         let widest = ticks[1].iter().map(|t| t.line.width).fold(0.0, f64::max);
         margin[0] = if widest > 0.0 { widest + TICK_GAP } else { 0.0 };
         beside = margin[0] + (LINE + 0.2) * size;
@@ -452,14 +465,8 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64, agreed: Ag
             margin[0] = margin[0].max(beside);
         }
     }
-    if !flat {
-        // The box turns, and the words around it with it, so there is room for any of them on each side.
-        let widest = |i: usize| ticks[i].iter().map(|t| t.line.width).fold(0.0, f64::max);
-        let named = |i: usize| if label[i].is_some() { 1.5 * size } else { 0.0 };
-        let floor = widest(0).max(widest(1)) / 2.0 + 0.5 * size;
-        let side = floor.max(widest(2) + 0.6 * size + named(2));
-        let below = 1.6 * size + named(0).max(named(1)) / 2.0;
-        margin = [side, 0.6 * size, side, below];
+    if let View::Orbit(camera) = ax.view {
+        margin = around::margin(camera, (w, h), &ticks, &label, size);
     }
     let shown = ax
         .artists
@@ -489,6 +496,7 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64, agreed: Ag
     Measure {
         ticks,
         rotation,
+        scale,
         direct,
         title,
         label,
@@ -592,6 +600,16 @@ impl Tracks {
     }
 }
 
+/// As large as fits into the room of a chart with the aspect that it has to have.
+fn shape(room: &Rect, ax: &Axes, limits: &Limits) -> (f64, f64) {
+    let Some(aspect) = ax.aspect.filter(|a| *a > 0.0 && ax.view == View::Flat) else {
+        return (room.w, room.h);
+    };
+    let [(x0, x1), (y0, y1), _] = limits.ends;
+    let wanted = (y1 - y0).abs() * aspect / (x1 - x0).abs();
+    (room.w.min(room.h / wanted), room.h.min(room.w * wanted))
+}
+
 /// A figure and where its axes end.
 pub type Page<'a> = (&'a Figure, &'a [Limits]);
 
@@ -602,12 +620,17 @@ fn measure_alike(pages: &[Page], i: usize, style: &Style, rects: &[Vec<Rect>]) -
         let pages = pages.par_iter().zip(rects);
         pages
             .map(|((figure, limits), rects)| {
-                let (ax, r) = (figure.axes.get(i)?, rects[i]);
-                Some(measure(ax, &limits[i], style, r.w, r.h, agreed))
+                let ax = figure.axes.get(i)?;
+                let (w, h) = shape(&rects[i], ax, &limits[i]);
+                Some(measure(ax, &limits[i], style, w, h, agreed))
             })
             .collect()
     };
-    let mut all = of_all(Agreed::default());
+    let mut all = of_all(Agreed {
+        direct: None,
+        rotation: None,
+        scale: 1.0,
+    });
 
     // A chart with nothing in it yet goes along with the others.
     let speaks = |&(figure, limits): &Page| {
@@ -621,13 +644,14 @@ fn measure_alike(pages: &[Page], i: usize, style: &Style, rects: &[Vec<Rect>]) -
                 .any(|a| a.common().visible && !empty(&**a))
         })
     };
-    let (mut direct, mut rotation) = (None, 0.0_f64);
+    let (mut direct, mut rotation, mut scale) = (None, 0.0_f64, 1.0_f64);
     let mut differ = false;
     for (page, m) in pages.iter().zip(&all) {
         let Some(m) = m else { continue };
         if m.rotation.abs() > rotation.abs() {
             rotation = m.rotation;
         }
+        scale = scale.min(m.scale);
         if speaks(page) {
             differ |= direct.is_some_and(|d| d != m.direct);
             direct = Some(m.direct);
@@ -636,8 +660,10 @@ fn measure_alike(pages: &[Page], i: usize, style: &Style, rects: &[Vec<Rect>]) -
     let agreed = Agreed {
         direct: if differ { Some(Direct::No) } else { direct },
         rotation: Some(rotation),
+        scale,
     };
-    let alike = |m: &Measure| Some(m.direct) == agreed.direct && m.rotation == rotation;
+    let alike =
+        |m: &Measure| Some(m.direct) == agreed.direct && m.rotation == rotation && m.scale == scale;
     if agreed.direct.is_some() && !all.iter().flatten().all(alike) {
         all = of_all(agreed);
     }
@@ -692,15 +718,11 @@ pub fn arrange(pages: &[Page], style: &Style, area: Rect) -> Vec<Vec<(Rect, Meas
     for ((rects, (figure, limits)), measures) in rects.iter_mut().zip(pages).zip(&mut measures) {
         let charts = rects.iter_mut().zip(&figure.axes).zip(*limits);
         for (((rect, ax), limits), m) in charts.zip(measures) {
-            if let (Some(aspect), View::Flat) = (ax.aspect.filter(|a| *a > 0.0), ax.view) {
-                // As large as fits, at the left where the title is.
-                let [(x0, x1), (y0, y1), _] = limits.ends;
-                let wanted = (y1 - y0).abs() * aspect / (x1 - x0).abs();
-                let (w, h) = (rect.w.min(rect.h / wanted), rect.h.min(rect.w * wanted));
-                let down = (rect.h - h) / 2.0;
-                *rect = Rect::new(rect.x, rect.y + down, w, h);
-                m.title_top += down;
-            }
+            // At the left, where the title is.
+            let (w, h) = shape(rect, ax, limits);
+            let down = (rect.h - h) / 2.0;
+            *rect = Rect::new(rect.x, rect.y + down, w, h);
+            m.title_top += down;
         }
     }
     let pages = rects.into_iter().zip(measures);

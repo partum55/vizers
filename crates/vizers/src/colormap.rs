@@ -1,134 +1,376 @@
 //! Colours for numbers.
+//!
+//! vizers has maps of its own, built here in OKLab so that lightness changes evenly: `azure`, `glow` for dark slides, `ink`
+//! in greys, and `balance` and `balance_dark` with two hues that meet in grey. Beside them are published tables under the
+//! names that matplotlib has for them. Any name with `_r` at its end is the same map the other way round. There is no
+//! rainbow on purpose: its steps look larger and smaller than they are.
+
+mod tables;
 
 use crate::color::Color;
 use crate::error::{Error, Result};
 
-/// Colours from the lowest value to the highest, evenly apart, with everything between two of them blended.
+/// How many steps a built-in map has.
+pub const STEPS: usize = 256;
+
+/// Colours from the lowest value to the highest, and those for values beyond.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Colormap {
+    pub name: String,
+    /// Each takes an equal part of the way from 0 to 1. Never empty.
     pub stops: Vec<Color>,
+    /// Below 0; `None` is the first stop.
+    pub under: Option<Color>,
+    /// Above 1; `None` is the last stop.
+    pub over: Option<Color>,
+    /// For what is not a number. Nothing is drawn by default.
+    pub bad: Color,
 }
 
-// One hue from light to dark, and two hues that meet in grey: the blue of the styles, and a red.
-const BLUES: &[u32] = &[
-    0xe4effc, 0xcce3fd, 0x9dc8f7, 0x6aabf1, 0x338ced, 0x2370cd, 0x1757ac, 0x0e3d7e, 0x0a2a58,
-];
-const DIVERGING: &[u32] = &[
-    0x0f4a96, 0x2a78d6, 0x84b9f3, 0xefefef, 0xf4a9a9, 0xdc3c3d, 0x8f1d22,
-];
-const GRAY: &[u32] = &[0x000000, 0xffffff];
+/// OKLCH stops of the maps that vizers has of its own: position, lightness, chroma, hue in degrees.
+type Stop = (f64, f64, f64, f64);
 
-// The maps of matplotlib by Nathaniel Smith and Stéfan van der Walt, in the public domain (CC0), at 33 places.
-const VIRIDIS: &[u32] = &[
-    0x440154, 0x470d60, 0x48186a, 0x482374, 0x472d7b, 0x453781, 0x424086, 0x3e4989, 0x3b528b,
-    0x375b8d, 0x33638d, 0x2f6b8e, 0x2c728e, 0x297a8e, 0x26828e, 0x23898e, 0x21918c, 0x1f988b,
-    0x1fa088, 0x22a785, 0x28ae80, 0x32b67a, 0x3fbc73, 0x4ec36b, 0x5ec962, 0x70cf57, 0x84d44b,
-    0x98d83e, 0xaddc30, 0xc2df23, 0xd8e219, 0xece51b, 0xfde725,
+const AZURE: &[Stop] = &[
+    (0.0, 0.955, 0.022, 238.0),
+    (0.3, 0.768, 0.105, 246.0),
+    (0.58, 0.585, 0.165, 256.0),
+    (0.8, 0.44, 0.135, 259.0),
+    (1.0, 0.305, 0.085, 262.0),
+];
+const GLOW: &[Stop] = &[
+    (0.0, 0.265, 0.035, 262.0),
+    (0.25, 0.42, 0.125, 260.0),
+    (0.5, 0.6, 0.165, 255.0),
+    (0.75, 0.785, 0.105, 236.0),
+    (1.0, 0.96, 0.03, 210.0),
+];
+const INK: &[Stop] = &[(0.0, 0.955, 0.0, 0.0), (1.0, 0.215, 0.0, 0.0)];
+const BALANCE: &[Stop] = &[
+    (0.0, 0.34, 0.1, 260.0),
+    (0.22, 0.56, 0.16, 256.0),
+    (0.4, 0.82, 0.075, 250.0),
+    (0.5, 0.95, 0.0, 250.0),
+    (0.5, 0.95, 0.0, 45.0),
+    (0.6, 0.84, 0.085, 48.0),
+    (0.78, 0.62, 0.175, 42.0),
+    (1.0, 0.37, 0.105, 38.0),
+];
+const BALANCE_DARK: &[Stop] = &[
+    (0.0, 0.88, 0.07, 240.0),
+    (0.22, 0.65, 0.16, 254.0),
+    (0.4, 0.4, 0.08, 258.0),
+    (0.5, 0.29, 0.0, 258.0),
+    (0.5, 0.29, 0.0, 40.0),
+    (0.6, 0.41, 0.085, 40.0),
+    (0.78, 0.66, 0.17, 45.0),
+    (1.0, 0.89, 0.07, 65.0),
+];
+const OWN: &[(&str, &[Stop])] = &[
+    ("azure", AZURE),
+    ("glow", GLOW),
+    ("ink", INK),
+    ("balance", BALANCE),
+    ("balance_dark", BALANCE_DARK),
 ];
 
-const MAGMA: &[u32] = &[
-    0x000004, 0x030312, 0x0a0822, 0x130d34, 0x1d1147, 0x29115a, 0x36106b, 0x440f76, 0x51127c,
-    0x5d177f, 0x6a1c81, 0x762181, 0x832681, 0x902a81, 0x9c2e7f, 0xaa337d, 0xb73779, 0xc43c75,
-    0xd0416f, 0xdc4869, 0xe75263, 0xef5d5e, 0xf56b5c, 0xf9795d, 0xfc8961, 0xfd9869, 0xfea772,
-    0xfeb67c, 0xfec488, 0xfed395, 0xfde2a3, 0xfcf0b2, 0xfcfdbf,
-];
-
-const INFERNO: &[u32] = &[
-    0x000004, 0x040312, 0x0b0724, 0x150b37, 0x210c4a, 0x2f0a5b, 0x3d0965, 0x4a0c6b, 0x57106e,
-    0x64156e, 0x71196e, 0x7d1e6d, 0x8a226a, 0x972766, 0xa32c61, 0xb0315b, 0xbc3754, 0xc73e4c,
-    0xd24644, 0xdb503b, 0xe45a31, 0xeb6628, 0xf1731d, 0xf68013, 0xf98e09, 0xfb9d07, 0xfcac11,
-    0xfbbc21, 0xf9cb35, 0xf5db4c, 0xf2ea69, 0xf3f68a, 0xfcffa4,
-];
-
-const PLASMA: &[u32] = &[
-    0x0d0887, 0x220690, 0x310597, 0x3f049c, 0x4c02a1, 0x5901a5, 0x6600a7, 0x7201a8, 0x7e03a8,
-    0x8a09a5, 0x9511a1, 0xa01a9c, 0xaa2395, 0xb32c8e, 0xbc3587, 0xc43e7f, 0xcc4778, 0xd35171,
-    0xda5a6a, 0xe06363, 0xe66c5c, 0xeb7655, 0xf0804e, 0xf58b47, 0xf89540, 0xfba139, 0xfdac33,
-    0xfeb82c, 0xfdc527, 0xfcd225, 0xf8df25, 0xf4ed27, 0xf0f921,
+/// Maps that are straight lines between a few RGB colours, as matplotlib defines them.
+const SIMPLE: &[(&str, &str)] = &[
+    ("gray", "000000ffffff"),
+    ("binary", "ffffff000000"),
+    ("cool", "00ffffff00ff"),
+    ("bwr", "0000ffffffffff0000"),
 ];
 
 impl Colormap {
-    pub const NAMES: [&str; 7] = [
-        "blues",
-        "diverging",
-        "gray",
-        "viridis",
-        "magma",
-        "inferno",
-        "plasma",
-    ];
-
-    /// One of [`NAMES`](Self::NAMES), or with `_r` at its end the same the other way round.
+    /// A built-in map: one of [`names`](Self::names), or with `_r` at its end the same the other way round.
     pub fn named(name: &str) -> Result<Self> {
-        let (base, turned) = name
-            .strip_suffix("_r")
-            .map_or((name, false), |base| (base, true));
-        let stops = match base {
-            "blues" | "Blues" => BLUES,
-            "diverging" | "coolwarm" => DIVERGING,
-            "gray" | "grey" => GRAY,
-            "viridis" => VIRIDIS,
-            "magma" => MAGMA,
-            "inferno" => INFERNO,
-            "plasma" => PLASMA,
-            _ => {
-                return Err(Error::value(format!(
-                    "no colour map {name:?}: there are {}",
-                    Self::NAMES.join(", ")
-                )));
-            }
-        };
-        let mut stops: Vec<Color> = stops.iter().copied().map(Color::hex).collect();
-        if turned {
-            stops.reverse();
+        if let Some(base) = name.strip_suffix("_r") {
+            return Ok(Self::named(base)?.reversed());
         }
-        Ok(Self { stops })
+        let key = match name {
+            "grey" => "gray",
+            "Grays" => "Greys",
+            _ => name,
+        };
+        let find = |set: &[(&str, &str)]| Some(parse(set.iter().find(|m| m.0 == key)?.1));
+        let own = OWN.iter().find(|m| m.0 == key).map(|(_, stops)| {
+            let t = |i| i as f64 / (STEPS - 1) as f64;
+            (0..STEPS).map(|i| oklch(at_stops(stops, t(i)))).collect()
+        });
+        let blend = |colors: Vec<Color>| between(&colors, STEPS);
+        own.or_else(|| find(tables::LISTED))
+            .or_else(|| find(tables::BREWER).map(blend))
+            .or_else(|| find(SIMPLE).map(blend))
+            .map(|stops| Self::from_stops(key, stops))
+            .ok_or_else(|| {
+                Error::value(format!(
+                    "no colour map {name:?}: there are {}, and each with _r at its end",
+                    Self::names().join(", ")
+                ))
+            })
     }
 
-    /// The colour at `t` from 0 to 1. What is beyond gets the colour at the end, and what is not a number none at all.
-    pub fn at(&self, t: f64) -> Color {
-        let (Some(&first), false) = (self.stops.first(), t.is_nan()) else {
-            return Color::hex(0).fade(0.0);
+    /// What [`named`](Self::named) knows.
+    pub fn names() -> Vec<&'static str> {
+        let own = OWN.iter().map(|m| m.0);
+        let rest = [tables::LISTED, tables::BREWER, SIMPLE];
+        own.chain(rest.into_iter().flatten().map(|m| m.0)).collect()
+    }
+
+    /// A map that blends evenly from each of these colours to the next.
+    pub fn blended(name: &str, colors: &[Color]) -> Result<Self> {
+        Self::listed(name, between(colors, STEPS))
+    }
+
+    /// A map of just these colours, with sharp steps between them.
+    pub fn listed(name: &str, colors: Vec<Color>) -> Result<Self> {
+        if colors.is_empty() {
+            return Err(Error::value("a colour map needs at least one colour"));
+        }
+        Ok(Self::from_stops(name, colors))
+    }
+
+    fn from_stops(name: &str, stops: Vec<Color>) -> Self {
+        Self {
+            name: name.into(),
+            stops,
+            under: None,
+            over: None,
+            bad: Color {
+                a: 0,
+                ..Color::hex(0)
+            },
+        }
+    }
+
+    /// The same map the other way round. The colours for values beyond change places too.
+    pub fn reversed(mut self) -> Self {
+        self.stops.reverse();
+        std::mem::swap(&mut self.under, &mut self.over);
+        self.name = match self.name.strip_suffix("_r") {
+            Some(base) => base.into(),
+            None => self.name + "_r",
         };
-        let place = t.clamp(0.0, 1.0) * (self.stops.len() - 1) as f64;
-        let i = place as usize;
-        let (a, b) = (
-            self.stops.get(i).copied().unwrap_or(first),
-            self.stops.get(i + 1),
-        );
-        let Some(&b) = b else { return a };
-        let part = place - i as f64;
-        let mix =
-            |a: u8, b: u8| (f64::from(a) + (f64::from(b) - f64::from(a)) * part).round() as u8;
+        self
+    }
+
+    /// The same map in `n` sharp steps.
+    pub fn resampled(mut self, n: usize) -> Self {
+        let last = n.saturating_sub(1).max(1) as f64;
+        self.stops = (0..n.max(1)).map(|i| self.at(i as f64 / last)).collect();
+        self
+    }
+
+    /// The colour at `t`, where the map goes from 0 to 1.
+    pub fn at(&self, t: f64) -> Color {
+        let n = self.stops.len();
+        let stop = |i: usize| self.stops.get(i).copied().unwrap_or(self.bad);
+        if t.is_nan() {
+            self.bad
+        } else if t < 0.0 {
+            self.under.unwrap_or(stop(0))
+        } else if t > 1.0 {
+            self.over.unwrap_or(stop(n.saturating_sub(1)))
+        } else {
+            stop(((t * n as f64) as usize).min(n.saturating_sub(1)))
+        }
+    }
+}
+
+impl Color {
+    /// Whether dark words read better on this colour than light ones.
+    pub fn is_light(self) -> bool {
+        to_oklab(self)[0] > 0.67
+    }
+
+    /// This colour, blended with `other` until its lightness is well away from that of `paper`.
+    pub(crate) fn apart_from(self, paper: Self, other: Self) -> Self {
+        let far = |c: Self| (to_oklab(c)[0] - to_oklab(paper)[0]).abs() > 0.3;
+        let blends = (0..=10).map(|k| other.fade(f64::from(k) / 10.0).over(self));
+        blends.into_iter().find(|c| far(*c)).unwrap_or(other)
+    }
+
+    /// What is seen where this lies on `below`, which is opaque.
+    pub(crate) fn over(self, below: Self) -> Self {
+        let part = f64::from(self.a) / 255.0;
+        let mix = |a: u8, b: u8| (f64::from(a) * part + f64::from(b) * (1.0 - part)).round() as u8;
+        Self {
+            r: mix(self.r, below.r),
+            g: mix(self.g, below.g),
+            b: mix(self.b, below.b),
+            a: 255,
+        }
+    }
+}
+
+fn parse(hex: &str) -> Vec<Color> {
+    let digit = |b: u8| char::from(b).to_digit(16).unwrap_or(0);
+    let (colors, _) = hex.as_bytes().as_chunks::<6>();
+    let number = |c: &[u8; 6]| c.iter().fold(0, |n, b| n << 4 | digit(*b));
+    colors.iter().map(|c| Color::hex(number(c))).collect()
+}
+
+/// `n` colours on straight lines through `colors`, or none through none.
+fn between(colors: &[Color], n: usize) -> Vec<Color> {
+    let Some(last) = colors.len().checked_sub(1) else {
+        return Vec::new();
+    };
+    let step = |i: usize| {
+        let at = i as f64 / (n.max(2) - 1) as f64 * last as f64;
+        let low = (at as usize).min(last.saturating_sub(1));
+        let (a, b, t) = (colors[low], colors[(low + 1).min(last)], at - low as f64);
+        let mix = |a: u8, b: u8| (f64::from(a) + (f64::from(b) - f64::from(a)) * t).round() as u8;
         Color {
             r: mix(a.r, b.r),
             g: mix(a.g, b.g),
             b: mix(a.b, b.b),
             a: mix(a.a, b.a),
         }
+    };
+    (0..n).map(step).collect()
+}
+
+/// Lightness, chroma and hue at `t`, on straight lines between stops.
+fn at_stops(stops: &[Stop], t: f64) -> [f64; 3] {
+    let i = stops
+        .windows(2)
+        .position(|w| t <= w[1].0 && w[1].0 > w[0].0)
+        .unwrap_or(stops.len() - 2);
+    let (a, b) = (stops[i], stops[i + 1]);
+    let u = (t - a.0) / (b.0 - a.0);
+    let mix = |x: f64, y: f64| x + (y - x) * u;
+    [mix(a.1, b.1), mix(a.2, b.2), mix(a.3, b.3)]
+}
+
+/// OKLCH to sRGB (B. Ottosson, <https://bottosson.github.io/posts/oklab/>), with less chroma where sRGB ends.
+fn oklch([l, mut c, h]: [f64; 3]) -> Color {
+    let (sin, cos) = h.to_radians().sin_cos();
+    loop {
+        let (a, b) = (c * cos, c * sin);
+        let lms = [
+            l + 0.396_337_777_4 * a + 0.215_803_757_3 * b,
+            l - 0.105_561_345_8 * a - 0.063_854_172_8 * b,
+            l - 0.089_484_177_5 * a - 1.291_485_548 * b,
+        ]
+        .map(|v| v * v * v);
+        let rgb = [
+            4.076_741_662_1 * lms[0] - 3.307_711_591_3 * lms[1] + 0.230_969_929_2 * lms[2],
+            -1.268_438_004_6 * lms[0] + 2.609_757_401_1 * lms[1] - 0.341_319_396_5 * lms[2],
+            -0.004_196_086_3 * lms[0] - 0.703_418_614_7 * lms[1] + 1.707_614_701 * lms[2],
+        ];
+        if c <= 0.0 || rgb.iter().all(|v| (-1e-4..=1.0001).contains(v)) {
+            let [r, g, b] = rgb.map(|v| {
+                let v = v.clamp(0.0, 1.0);
+                let v = if v <= 0.003_130_8 {
+                    12.92 * v
+                } else {
+                    1.055 * v.powf(1.0 / 2.4) - 0.055
+                };
+                (v * 255.0).round() as u8
+            });
+            return Color { r, g, b, a: 255 };
+        }
+        c = (c - 0.002).max(0.0);
     }
+}
+
+fn to_oklab(c: Color) -> [f64; 3] {
+    let [r, g, b] = [c.r, c.g, c.b].map(|v| {
+        let v = f64::from(v) / 255.0;
+        if v <= 0.040_45 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    });
+    let l = (0.412_221_470_8 * r + 0.536_332_536_3 * g + 0.051_445_992_9 * b).cbrt();
+    let m = (0.211_903_498_2 * r + 0.680_699_545_1 * g + 0.107_396_956_6 * b).cbrt();
+    let s = (0.088_302_461_9 * r + 0.281_718_837_6 * g + 0.629_978_700_5 * b).cbrt();
+    [
+        0.210_454_255_3 * l + 0.793_617_785 * m - 0.004_072_046_8 * s,
+        1.977_998_495_1 * l - 2.428_592_205 * m + 0.450_593_709_9 * s,
+        0.025_904_037_1 * l + 0.782_771_766_2 * m - 0.808_675_766 * s,
+    ]
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn lightness(name: &str) -> Vec<f64> {
+        let map = Colormap::named(name).unwrap();
+        map.stops.iter().map(|c| to_oklab(*c)[0]).collect()
+    }
+
     #[test]
-    fn maps_run_from_end_to_end() {
-        for name in Colormap::NAMES {
+    fn every_name_is_a_full_opaque_map() {
+        for name in Colormap::names() {
             let map = Colormap::named(name).unwrap();
-            assert_eq!(map.at(0.0), map.stops[0]);
-            assert_eq!(map.at(1.0), *map.stops.last().unwrap());
-            assert_eq!(
-                Colormap::named(&format!("{name}_r")).unwrap().at(0.0),
-                map.at(1.0)
-            );
+            assert_eq!(map.stops.len(), STEPS, "{name}");
+            assert!(map.stops.iter().all(|c| c.a == 255), "{name}");
+            let back = Colormap::named(&format!("{name}_r")).unwrap();
+            assert_eq!((back.at(0.0), back.at(1.0)), (map.at(1.0), map.at(0.0)));
+            assert_eq!(back.reversed(), map);
         }
+        let wrong = Colormap::named("jet").unwrap_err().to_string();
+        assert!(wrong.contains("azure"), "{wrong}");
+    }
+
+    #[test]
+    fn own_maps_of_one_hue_change_lightness_one_way() {
+        for (name, sign) in [("azure", -1.0), ("ink", -1.0), ("glow", 1.0)] {
+            let l = lightness(name);
+            // Rounding to whole bytes can undo a little.
+            let even = l.windows(2).all(|w| (w[1] - w[0]) * sign > -0.003);
+            assert!(even && (l[255] - l[0]) * sign > 0.6, "{name}");
+        }
+    }
+
+    #[test]
+    fn own_maps_of_two_hues_meet_in_grey() {
+        for name in ["balance", "balance_dark"] {
+            let c = Colormap::named(name).unwrap().at(0.5);
+            assert!(c.r.abs_diff(c.g) < 6 && c.g.abs_diff(c.b) < 6, "{c:?}");
+            let l = lightness(name);
+            let even = (0..128).all(|i| (l[i] - l[255 - i]).abs() < 0.08);
+            assert!(even, "{name}");
+        }
+    }
+
+    #[test]
+    fn values_beyond_have_their_own_colours() {
+        let mut map = Colormap::named("gray").unwrap();
+        let (black, white) = (Color::hex(0), Color::hex(0xffffff));
         assert_eq!(
-            Colormap::named("gray").unwrap().at(0.5),
-            Color::hex(0x808080)
+            [-1.0, 0.0, 1.0, 9.0].map(|t| map.at(t)),
+            [black, black, white, white]
         );
-        assert_eq!(Colormap::named("viridis").unwrap().at(f64::NAN).a, 0);
-        assert!(Colormap::named("jet").is_err());
+        assert_eq!(map.at(f64::NAN).a, 0);
+        let [low, high, bad] = [0x010203, 0x040506, 0x070809].map(Color::hex);
+        (map.under, map.over, map.bad) = (Some(low), Some(high), bad);
+        assert_eq!([-0.1, 1.1, f64::NAN].map(|t| map.at(t)), [low, high, bad]);
+        assert_eq!(map.reversed().at(-0.1), high);
+    }
+
+    #[test]
+    fn a_listed_map_has_only_its_colours() {
+        let colors = [10, 20, 30].map(Color::hex).to_vec();
+        let map = Colormap::listed("three", colors.clone()).unwrap();
+        let blue = [0.0, 0.33, 0.34, 0.66, 0.67, 1.0].map(|t| map.at(t).b);
+        assert_eq!(blue, [10, 10, 20, 20, 30, 30]);
+        assert!(
+            Colormap::listed("none", vec![]).is_err() && Colormap::blended("none", &[]).is_err()
+        );
+        assert_eq!(
+            Colormap::blended("one", &colors[..1]).unwrap().at(0.7),
+            colors[0]
+        );
+        let few = Colormap::named("viridis").unwrap().resampled(3);
+        assert_eq!(few.stops.len(), 3);
+    }
+
+    #[test]
+    fn words_turn_light_on_dark_colours() {
+        assert!(Color::hex(0xffffff).is_light() && !Color::hex(0x14285a).is_light());
     }
 }

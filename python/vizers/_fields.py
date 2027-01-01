@@ -1,0 +1,331 @@
+"""Matrices, contours and arrows: numbers as colours."""
+
+import math
+
+from ._artist import Artist, only, take
+from ._data import many, numbers, values
+from .colors import Colormap, Normalize, colormap_parts, norm_parts
+
+_SHADES = {"cmap": "map", "norm": "norm", "vmin": "vmin", "vmax": "vmax"}
+
+
+def _shades(given):
+    """Puts the map, the norm and its limits into the form of the core."""
+    norm = norm_parts(given.pop("norm", None), given.pop("vmin", None), given.pop("vmax", None))
+    if norm is not None:
+        given["norm"] = norm
+    if "map" in given:
+        given["map"] = colormap_parts(given["map"])
+    return given
+
+
+def _array(data):
+    """Numbers in two or more dimensions. What is `None` or hidden by a mask is a gap."""
+    if hasattr(data, "mask") and hasattr(data, "filled"):
+        return values(data.astype(float).filled(math.nan))
+    if isinstance(data, (list, tuple)):
+        data = [[math.nan if v is None else v for v in row] if isinstance(row, (list, tuple)) else row for row in data]
+    return values(data)
+
+
+def _matrix(data, name="the matrix"):
+    """Rows, columns, and all numbers."""
+    data = _array(data)
+    shape = getattr(data, "shape", ())
+    if len(shape) != 2 or not all(shape):
+        raise TypeError(f"{name} has rows and columns of numbers, and not the shape {tuple(shape)}")
+    return *shape, data.reshape(-1)
+
+
+class ScalarMappable(Artist):
+    """An artist that draws numbers as colours."""
+
+    _keys = Artist._keys | _SHADES
+    _norm = None
+
+    def _put_all(self, given):
+        super()._put_all(_shades(given))
+
+    def set_cmap(self, cmap):
+        self.set(cmap=cmap)
+
+    def set_norm(self, norm):
+        self.set(norm=Normalize() if norm is None else norm)
+
+    def set_clim(self, vmin=None, vmax=None):
+        if vmax is None and many(vmin):
+            vmin, vmax = vmin
+        low, high = self.get_clim()
+        self.set(vmin=low if vmin is None else vmin, vmax=high if vmax is None else vmax)
+
+    def get_clim(self):
+        return self.figure._core.color_limits(self.axes._index, self._index)
+
+
+class AxesImage(ScalarMappable):
+    """The picture of an `imshow`."""
+
+    _keys = ScalarMappable._keys | {"interpolation": "blend", "values": "values"}
+
+    def set_data(self, data):
+        self._put("data", _matrix(data))
+
+    set_array = set_data
+
+
+class QuadMesh(ScalarMappable):
+    """The cells of a `pcolormesh`."""
+
+    _keys = ScalarMappable._keys | {"edgecolor": "edge", "linewidth": "edge_width", "values": "values"}
+
+    def set_array(self, data):
+        self._put("data", _matrix(data))
+
+
+class QuadContourSet(ScalarMappable):
+    """The lines of a `contour`, or the bands of a `contourf`."""
+
+    _keys = ScalarMappable._keys | {
+        "levels": "levels",
+        "extend": "beyond",
+        "colors": "color",
+        "linewidth": "widths",
+        "linestyles": "dash",
+    }
+
+    @property
+    def levels(self):
+        return numbers(self.figure._core.contour_levels(self.axes._index, self._index))
+
+
+class Quiver(ScalarMappable):
+    """The arrows of a `quiver`."""
+
+    _keys = ScalarMappable._keys | {"color": "color", "width": "width", "pivot": "pivot", "numbers": "numbers"}
+
+    def set_UVC(self, U, V, C=None):
+        self._put("arrows", (numbers(U), numbers(V)))
+        if C is not None:
+            self._put("numbers", numbers(C))
+
+
+_EXTEND = {"neither": (False, False), "min": (True, False), "max": (False, True), "both": (True, True)}
+
+
+def _extend(extend):
+    if extend not in _EXTEND:
+        raise ValueError(f"extend is one of {', '.join(map(repr, _EXTEND))}, not {extend!r}")
+    return _EXTEND[extend]
+
+
+class Colorbar:
+    """The bar beside a chart that says which colour is which number."""
+
+    def __init__(self, mappable, label="", ticks=None, shrink=1.0, extend=None):
+        self.mappable = mappable
+        self._label, self._ticks, self._names = str(label), None if ticks is None else numbers(ticks), None
+        self._shrink, self._extend = float(shrink), None if extend is None else _extend(extend)
+        self._put()
+
+    def _put(self):
+        self.mappable._put("bar", (self._label, self._ticks, self._names, self._shrink, self._extend))
+
+    def set_label(self, label):
+        self._label = str(label)
+        self._put()
+
+    def set_ticks(self, ticks, *, labels=None):
+        """Where the numbers stand, and words in their place."""
+        self._ticks, self._names = numbers(ticks), None
+        if labels is not None:
+            self.set_ticklabels(labels)
+        self._put()
+
+    def set_ticklabels(self, labels):
+        if self._ticks is None or len(self._ticks) != len(labels):
+            raise ValueError("set as many ticks before their labels")
+        self._names = [str(v) for v in labels]
+        self._put()
+
+
+_FORMATS = "a format is '%.1f', '{:.1f}', a dict of words by level, or a function"
+
+
+def _words(fmt, levels):
+    """What stands on contour lines, or nothing for the plain numbers."""
+    if fmt is None:
+        return []
+    if isinstance(fmt, dict):
+        return [str(fmt.get(v, "")) for v in levels]
+    if callable(fmt):
+        return [str(fmt(v)) for v in levels]
+    if not isinstance(fmt, str):
+        raise TypeError(_FORMATS)
+    if "%" in fmt and "{" not in fmt:
+        return [fmt % v for v in levels]
+    return [fmt.format(v, x=v) for v in levels]
+
+
+class Fields:
+    """What `Axes` has for matrices, contours and arrows."""
+
+    def _last_mappable(self):
+        for artist in reversed(self._artists):
+            if isinstance(artist, ScalarMappable):
+                return artist
+        raise RuntimeError("there is nothing here that draws numbers as colours")
+
+    def imshow(self, X, cmap=None, norm=None, *, aspect=None, origin=None, extent=None, **given):
+        """A matrix as a picture, or a picture of given colours: `(rows, columns, 3 or 4)`.
+
+        `values=True` writes the numbers into the cells if they fit, which the style `minimal` does by itself.
+        """
+        look = take("imshow", given | {"cmap": cmap, "norm": norm}, AxesImage._keys)
+        if origin not in (None, "upper", "lower"):
+            raise ValueError("the origin is 'upper' or 'lower'")
+        if look.get("blend") in ("none", "antialiased", "auto"):
+            look["blend"] = "nearest"
+        place = None if extent is None else [float(v) for v in extent], origin != "lower"
+        data = _array(X)
+        if getattr(data, "ndim", 0) == 3 and data.shape[2] in (3, 4):
+            rows, cols, parts = data.shape
+            # Whole numbers go to 255, others to 1.
+            whole = getattr(getattr(X, "dtype", None), "kind", "f") in "iu"
+            byte = [min(max(v if whole else v * 255, 0), 255) for v in data.reshape(-1).tolist()]
+            if parts == 3:
+                byte = [v for i in range(0, len(byte), 3) for v in (*byte[i : i + 3], 255.0)]
+            for name in _SHADES.values():
+                look.pop(name, None)
+            index = self.figure._core.image_colors(self._index, rows, cols, numbers(byte), *place)
+        else:
+            index = self.figure._core.image(self._index, *_matrix(data), *place)
+        if aspect is not None:
+            self.set_aspect(aspect)
+        return self._add(AxesImage, index, look)
+
+    def matshow(self, Z, **given):
+        """`imshow` with the first row on top."""
+        return self.imshow(Z, **{"origin": "upper", **given})
+
+    def pcolormesh(self, *args, shading=None, **given):
+        """A matrix as coloured cells: `pcolormesh(C)`, or `pcolormesh(X, Y, C)` with edges or middles of the cells."""
+        if shading not in (None, "auto", "flat", "nearest"):
+            raise NotImplementedError(f"vizers does not have shading={shading!r}")
+        look = take("pcolormesh", given, QuadMesh._keys)
+        if look.get("edge") in ("none", "None", "face"):
+            del look["edge"]
+        if len(args) not in (1, 3):
+            raise TypeError("pcolormesh takes C, or X, Y and C")
+        rows, cols, z = _matrix(args[-1], "C")
+        x, y = args[:2] if len(args) == 3 else (range(cols + 1), range(rows + 1))
+        index = self.figure._core.mesh(self._index, numbers(x), numbers(y), rows, cols, z)
+        return self._add(QuadMesh, index, look)
+
+    pcolor = pcolormesh
+
+    def contour(self, *args, **given):
+        """Lines where a field has the same value: `contour(Z)`, `contour(X, Y, Z)`, and the levels after them."""
+        return self._contours("contour", args, given)
+
+    def contourf(self, *args, **given):
+        """The bands between the lines of `contour`."""
+        return self._contours("contourf", args, given)
+
+    def _contours(self, name, args, given):
+        filled = name == "contourf"
+        args = list(args)
+        if len(args) in (2, 4):
+            given = given | {"levels": args.pop()}
+        if len(args) not in (1, 3):
+            raise TypeError(f"{name} takes Z, or X, Y and Z, and then the levels")
+        keys = QuadContourSet._keys
+        if filled:
+            keys = {k: v for k, v in keys.items() if k not in ("linewidth", "linestyles")}
+        look = take(name, given, keys)
+        if "color" in look and ("map" in look or "norm" in look):
+            raise ValueError("give colours or a colour map, not both")
+        if "levels" in look and not isinstance(look["levels"], int):
+            look["levels"] = numbers(look["levels"])
+        if "beyond" in look:
+            look["beyond"] = _extend(look["beyond"])
+        if "widths" in look:
+            look["widths"] = numbers(look["widths"])
+        if "dash" in look and not isinstance(look["dash"], str):
+            raise NotImplementedError("vizers has one line style for all contours")
+        rows, cols, z = _matrix(args[-1], "Z")
+        x, y = args[:2] if len(args) == 3 else (range(cols), range(rows))
+        index = self.figure._core.contours(self._index, numbers(x), numbers(y), rows, cols, z, filled)
+        return self._add(QuadContourSet, index, look)
+
+    def clabel(self, CS, levels=None, *, fontsize=None, fmt=None, inline=True, **rest):
+        """Writes the numbers on contour lines, where a line is long enough and not too bent."""
+        only("clabel", rest)
+        if not inline:
+            raise NotImplementedError("vizers always breaks the line under its number")
+        shown = CS.levels if levels is None else numbers(levels)
+        size = None if fontsize is None else float(fontsize)
+        CS._put("line_labels", (size, [] if levels is None else shown.tolist(), _words(fmt, shown.tolist())))
+
+    def quiver(self, *args, scale=None, scale_units=None, angles="uv", **given):
+        """An arrow at each place: `quiver(U, V)`, `quiver(X, Y, U, V)`, and after them numbers that give the colours."""
+        if len(args) not in (2, 3, 4, 5):
+            raise TypeError("quiver takes U and V, or X, Y, U and V, and then C")
+        args = list(args)
+        look = take("quiver", given, {k: v for k, v in Quiver._keys.items() if k != "numbers"})
+        shade = args.pop() if len(args) in (3, 5) else None
+        u, v = (values(a) for a in args[-2:])
+        if len(args) == 4:
+            x, y = (values(a) for a in args[:2])
+        else:
+            x, y = range(u.shape[-1]), range(u.shape[0] if u.ndim == 2 else 1)
+        if getattr(u, "ndim", 1) == 2 and (len(x), len(y)) == u.shape[::-1] and getattr(x, "ndim", 1) == 1:
+            rows, cols = u.shape
+            x, y = [a for _ in range(rows) for a in x], [b for b in y for _ in range(cols)]
+        if angles not in ("uv", "xy"):
+            raise NotImplementedError("vizers has angles='uv' and angles='xy'")
+        u, v = numbers(u), numbers(v)
+        index = self.figure._core.arrows(
+            self._index, numbers(x), numbers(y), u, v, "color" in look or shade is not None
+        )
+        first = {} if shade is None else {"numbers": numbers(shade)}
+        first["along_axes"] = angles == "xy"
+        if scale is not None:
+            first["length"] = (scale_units or "width", float(scale))
+        elif scale_units is not None:
+            first["length"] = (scale_units, 1.0) if scale_units == "xy" else None
+        return self._add(Quiver, index, {k: v for k, v in first.items() if v is not None} | look)
+
+    def colorbar(self, mappable=None, **given):
+        """A bar of the colours of `mappable`, or of the last thing drawn here that has some."""
+        return _colorbar(mappable or self._last_mappable(), ax=None, **given)
+
+
+def _colorbar(mappable, ax, label="", ticks=None, shrink=1.0, extend=None, orientation=None, location=None, **rest):
+    # How far away and how wide the bar is belongs to the layout.
+    only("colorbar", [k for k in rest if k not in ("fraction", "pad", "aspect")])
+    if not isinstance(mappable, ScalarMappable):
+        raise TypeError("a colour bar is for what imshow, pcolormesh, contour, contourf or quiver gives")
+    if orientation not in (None, "vertical") or location not in (None, "right"):
+        raise NotImplementedError("vizers has colour bars at the right only")
+    if ax is not None and ax is not mappable.axes:
+        raise NotImplementedError("vizers puts a colour bar beside the chart that it belongs to, and no other")
+    return Colorbar(mappable, label, ticks, shrink, extend)
+
+
+class FigureFields:
+    """What `Figure` has for them."""
+
+    def colorbar(self, mappable, cax=None, ax=None, **given):
+        """A bar beside the chart of `mappable` that says which colour is which number.
+
+        `fraction`, `pad` and `aspect` change nothing: the bar is always as high as the chart, and close to it.
+        """
+        only("colorbar", [] if cax is None else ["cax"])
+        return _colorbar(mappable, ax, **given)
+
+
+MIXINS = [Fields]
+FIGURE_MIXINS = [FigureFields]
+PYPLOT = ["clabel", "colorbar", "contour", "contourf", "imshow", "matshow", "pcolor", "pcolormesh", "quiver"]
+
+__all__ = ["AxesImage", "Colorbar", "Colormap", "QuadContourSet", "QuadMesh", "Quiver", "ScalarMappable"]

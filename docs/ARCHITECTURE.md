@@ -25,12 +25,26 @@ Figure ──layout──▶ Scene ──backend──▶ PNG, SVG
 - An `Axes` has a `View`: `Flat`, or `Orbit(Camera)` with an azimuth, an elevation and a perspective.
 - Artists never compute a place on the page. They ask `Space::place([x, y, z])`, which answers with a point and a depth. So
   an artist written for two dimensions is drawn in three, and there is one code path for both.
-- A flat view is drawn by `zorder`. An orbit is drawn by what is in front: `order` compares everything that overlaps on the
-  page, cuts what passes through each other, and gives one list from the farthest to the nearest. So PNG and SVG show the same,
-  and no backend needs a depth buffer.
+- In a flat view things are sorted by `zorder`. In an orbit `Marks::face`, `line` and `marker` keep their corners, and `order`
+  finds what is in front.
 
-Works today in Rust: lines, points and single faces, with a grid, ticks and labels on the three back walls. Not yet: surfaces as
-a kind of chart, and any of it from Python.
+### What hides what
+
+Sorting faces by the distance of their middles goes wrong where a large face is beside a small one, and has no answer at all for
+faces that cross. `order::painter_order` compares on the page instead, where a projection that keeps planes flat makes the depth
+of every face an even slope:
+
+1. Pairs whose boxes overlap come from a grid of cells. For each pair the part is found where both are, and there their depths
+   are compared. What passes through each other is cut along the line where it meets.
+2. "Is behind" makes a graph, which is sorted so that everything is painted after what it hides.
+3. Things that hide each other in a ring have no order. They alone go through a tree of planes that cuts them until they have one.
+
+The backends get shapes in their order and know nothing of depth, so PNG and SVG show the same. Tests compare the result with a
+depth buffer. A surface of 100 by 100 cells takes about a tenth of a second.
+
+What is not exact: a cell with four corners out of one plane is two triangles; the thickness of a line and a marker has no depth
+of its own, so at the edge of a face up to half of the width can be on the wrong side; and faces that are transparent have no
+paint over the seams between them, so these can be seen as fine lines.
 
 ## Animation
 

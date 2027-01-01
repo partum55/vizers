@@ -4,16 +4,41 @@
 //! A new kind of chart is a file here: a struct that implements [`Artist`], its setters, and an `impl Axes` with the function
 //! that adds it. Nothing else in the core knows what kinds there are.
 
+mod areas;
+mod arrows;
 mod bars;
+mod bars3;
+mod boxes;
+mod contours;
+mod error_bars;
+mod group;
+mod heat;
 mod line;
+mod pie;
+mod scale;
 mod scatter;
+mod stems;
+mod surface;
+mod violins;
 
 use std::any::Any;
 use std::fmt::Debug;
 
+pub use areas::Area;
+pub use arrows::{Arrows, Length, Pivot};
 pub use bars::Bars;
+pub use bars3::Bars3;
+pub use boxes::Boxes;
+pub use contours::{Contours, Levels, LineLabels};
+pub use error_bars::ErrorBars;
+pub use heat::{Blend, Heat};
 pub use line::Line;
+pub use pie::{Pie, PieLabels, Wedge};
+pub use scale::{ColorBar, Shaded, Shades};
 pub use scatter::Scatter;
+pub use stems::Stems;
+pub use surface::{Sheet, Surface, Wires};
+pub use violins::{Side, Violins};
 
 use crate::axes::Axes;
 use crate::error::{Error, Result};
@@ -60,6 +85,11 @@ pub trait Artist: Object + Debug + Send + Sync {
     /// How far its words reach beyond the chart: left, above, right and below. `size` is that of the chart, both in points.
     fn room(&self, _limits: &Limits, _style: &Style, _size: (f64, f64)) -> [f64; 4] {
         [0.0; 4]
+    }
+
+    /// Whether it covers the chart like a picture, so that there is no grid and no line under it.
+    fn covers(&self) -> bool {
+        false
     }
 
     /// The room that it needs beside the chart, such as for a colour bar.

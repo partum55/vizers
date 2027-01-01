@@ -493,3 +493,24 @@ fn arrays_of_numers_are_data() {
         [1.0, 2.0, 3.0]
     );
 }
+
+#[test]
+fn names_shrink_before_they_are_turned() {
+    let names = ["Вік", "Стаж", "Дохід", "Сон", "Спорт", "Кава"];
+    let boxes = |width: f64| -> Vec<Rect> {
+        let mut figure = Figure::subplots(1, 1);
+        figure.size = (width, 3.0);
+        let ax = figure.ax(0);
+        ax.bar(names, [1.0; 6]).unwrap();
+        let scene = figure.scene();
+        let named = |s: &&Shape| s.text.as_deref().is_some_and(|t| names.contains(&t));
+        scene.shapes.iter().filter(named).map(bounds).collect()
+    };
+    let heights = |b: &[Rect]| b.iter().map(|b| b.h).fold(0.0, f64::max);
+    let (wide, close, narrow) = (boxes(6.0), boxes(3.3), boxes(2.0));
+    assert!(heights(&close) < heights(&wide) && heights(&close) > 0.75 * heights(&wide));
+    assert!(heights(&narrow) > 1.5 * heights(&wide));
+    for b in [&wide, &close] {
+        assert!(b.windows(2).all(|b| b[0].right() + 2.0 < b[1].x), "{b:?}");
+    }
+}

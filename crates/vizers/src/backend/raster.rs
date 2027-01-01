@@ -55,7 +55,7 @@ fn mask(clip: Rect, scale: f32, width: u32, height: u32) -> Option<Mask> {
     Some(mask)
 }
 
-fn draw_picture(pixels: &mut Pixmap, picture: &Picture, scale: f32) {
+fn draw_picture(pixels: &mut Pixmap, picture: &Picture, scale: f32, mask: Option<&Mask>) {
     let image = &picture.image;
     let Some(size) = IntSize::from_wh(image.width, image.height) else {
         return;
@@ -91,7 +91,7 @@ fn draw_picture(pixels: &mut Pixmap, picture: &Picture, scale: f32) {
         source.as_ref(),
         &paint,
         Transform::from_row(w, 0.0, 0.0, h, x, y),
-        None,
+        mask,
     );
 }
 
@@ -163,13 +163,6 @@ pub fn draw(scene: &Scene, dpi: f64) -> Result<Image> {
     }
     let mut last: Option<(Rect, Option<Mask>)> = None;
     for shape in &scene.shapes {
-        if let Some(picture) = &shape.picture {
-            draw_picture(&mut pixels, picture, scale);
-            continue;
-        }
-        let Some(path) = convert(&shape.path) else {
-            continue;
-        };
         if let Some(clip) = shape.clip
             && last.as_ref().is_none_or(|(rect, _)| *rect != clip)
         {
@@ -179,6 +172,13 @@ pub fn draw(scene: &Scene, dpi: f64) -> Result<Image> {
             .clip
             .and(last.as_ref())
             .and_then(|(_, mask)| mask.as_ref());
+        if let Some(picture) = &shape.picture {
+            draw_picture(&mut pixels, picture, scale, mask);
+            continue;
+        }
+        let Some(path) = convert(&shape.path) else {
+            continue;
+        };
         let stroke = shape.stroke.as_ref().map(|s| {
             let stroke = tiny_skia::Stroke {
                 width: s.width as f32,

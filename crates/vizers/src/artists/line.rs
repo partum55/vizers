@@ -6,6 +6,7 @@ use crate::error::Result;
 use crate::geom::{Path, Point, Rect, thin};
 use crate::layout::{Chart, Extent, MarkerLook, Marks, Place};
 use crate::scene::{Shape, Stroke};
+use crate::stat::Steps;
 use crate::style::{Dash, Marker, Style};
 use crate::tween;
 
@@ -21,6 +22,8 @@ pub struct Line {
     pub dash: Option<Dash>,
     pub marker: Option<Marker>,
     pub marker_size: Option<f64>,
+    /// Joins the points by steps in place of straight lines.
+    pub steps: Option<Steps>,
     pub common: Common,
 }
 
@@ -45,6 +48,12 @@ impl Line {
 
     pub fn marker(&mut self, marker: Marker) -> &mut Self {
         self.marker = Some(marker);
+        self
+    }
+
+    /// Where the line jumps from one value to the next, in place of going there straight.
+    pub fn steps(&mut self, at: Steps) -> &mut Self {
+        self.steps = Some(at);
         self
     }
 
@@ -80,7 +89,7 @@ impl Axes {
 
     fn add_line(&mut self, x: Vec<f64>, y: Vec<f64>, z: Option<Vec<f64>>) -> &mut Line {
         let common = self.common(2.0);
-        let (color, width, dash, marker, marker_size) = Default::default();
+        let (color, width, dash, marker, marker_size, steps) = Default::default();
         self.add(Line {
             x,
             y,
@@ -90,6 +99,7 @@ impl Axes {
             dash,
             marker,
             marker_size,
+            steps,
             common,
         })
     }
@@ -149,6 +159,13 @@ impl Artist for Line {
             .collect();
         if let Some(stroke) = self.stroke(chart) {
             if chart.space.is_flat() {
+                // The corners of the steps, if it goes by steps.
+                let corners = self.steps.map(|at| {
+                    let (x, y) = at.corners(&self.x, &self.y);
+                    let place = |(x, y)| chart.place([x, y, 0.0], self.common.zorder);
+                    x.into_iter().zip(y).map(place).collect::<Vec<_>>()
+                });
+                let places = corners.as_ref().unwrap_or(&places);
                 let mut path = Path::new();
                 for run in places.split(Option::is_none).filter(|run| run.len() > 1) {
                     let points: Vec<Point> = run.iter().flatten().map(|p| p.0).collect();
