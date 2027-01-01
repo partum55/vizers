@@ -40,7 +40,10 @@ OURS = {
 }
 
 # Ways to say things in Python that a Rust program does not need: it holds its figures itself, and sets one thing after another.
-ONLY_PYTHON = {"close", "gca", "gcf", "get_fignums", "sca", "set", "show", "subplots_adjust", "tight_layout"}
+ONLY_PYTHON = {
+    "close", "fignum_exists", "gca", "gcf", "gci", "get_adjustable", "get_figlabels", "get_fignums", "get_figure", "number",
+    "sca", "sci", "set", "set_adjustable", "show", "tight_layout",
+}  # fmt: skip
 
 
 def theirs():

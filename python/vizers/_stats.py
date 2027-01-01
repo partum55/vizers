@@ -2,6 +2,7 @@
 
 from ._artist import _ALIASES, Artist, BarContainer, Line2D, only, take
 from ._data import colors, flat, many, numbers, parse_format, values
+from ._settings import rcParams
 
 
 def _table(data):
@@ -283,6 +284,7 @@ class Statistics:
         **given,
     ):
         """A line, or points with `fmt="o"`, with the error of each. `fmt="none"` is only the errors."""
+        capsize = capsize if capsize is not None else rcParams["errorbar.capsize"] or None
         given = {"ecolor": ecolor, "elinewidth": elinewidth, "capsize": capsize} | given
         look = take("errorbar", given, ErrorbarContainer._keys)
         text = {"linestyle": "none"} if str(fmt).lower() == "none" else parse_format(fmt)

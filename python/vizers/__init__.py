@@ -2,7 +2,22 @@
 
 from . import animation, colors, pyplot, style
 from ._figure import Axes, Figure
+from ._settings import (
+    Cycler,
+    RcParams,
+    cycler,
+    rc,
+    rc_context,
+    rc_file,
+    rc_params_from_file,
+    rcdefaults,
+    rcParams,
+    rcParamsDefault,
+)  # fmt: skip
 from ._vizers import __version__
 from .colors import colormaps
 
-__all__ = ["Axes", "Figure", "__version__", "animation", "colormaps", "colors", "pyplot", "style"]
+__all__ = [
+    "Axes", "Cycler", "Figure", "RcParams", "__version__", "animation", "colormaps", "colors", "cycler", "pyplot", "rc",
+    "rcParams", "rcParamsDefault", "rc_context", "rc_file", "rc_params_from_file", "rcdefaults", "style",
+]  # fmt: skip

@@ -13,7 +13,8 @@ use crate::space::View;
 #[derive(Clone, Debug, Default)]
 pub struct Axes {
     pub title: String,
-    pub title_align: Align,
+    /// `None` leaves it to the style.
+    pub title_align: Option<Align>,
     pub title_font: Font,
     /// Points between the title and the chart or its legend.
     pub title_gap: Option<f64>,
@@ -25,8 +26,12 @@ pub struct Axes {
     pub legend: Option<Legend>,
     /// Whether the axes and the grid are drawn.
     pub hide_axes: bool,
+    /// Lines around the chart: left, right, at the top and at the bottom. `None` leaves them to the style.
+    pub frame: [Option<bool>; 4],
     /// How long one unit of `y` is, in units of `x`; `None` fills the room that there is. 1 makes circles round.
     pub aspect: Option<f64>,
+    /// How high the chart is, in widths of it, whatever its units are; it goes before [`aspect`](Self::aspect). 1 is a square.
+    pub box_aspect: Option<f64>,
     /// In the order they came.
     pub artists: Vec<Box<dyn Artist>>,
     /// The axes, by its place in the figure, whose limits these are too.

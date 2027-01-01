@@ -95,7 +95,7 @@ fn hard_cases() -> Vec<Figure> {
         |ax| {
             ax.plot([0.0, 1.0], [0.0, 1.0]).unwrap();
             ax.x.ticks = Ticks::Named(vec![0.0, 1.0], vec!["початок".into(), "кінець".into()]);
-            ax.title_align = Align::Right;
+            ax.title_align = Some(Align::Right);
             ax.title = "Кінець".into();
         },
         |ax| {

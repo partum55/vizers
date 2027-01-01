@@ -18,7 +18,7 @@ use crate::geom::{Path, Point, Rect};
 use crate::legend::Legend;
 use crate::scene::{Scene, Shape, Stroke};
 use crate::space::Space;
-use crate::style::{Marker, Style};
+use crate::style::{Dash, Marker, Style};
 use crate::text::{self, CAP, LINE, Weight};
 
 /// Everything within the edge of the page.
@@ -107,7 +107,7 @@ fn draw_head(head: &Head, figure: &Figure, charts: &[Chart], style: &Style, out:
         );
         out.push(Shape::filled(Path::rect(all), face));
     }
-    let words = head.words(figure);
+    let words = head.words(figure, style);
     let color = words.title_font.paint(style.ink, style);
     write_lines(out, &head.title, outer, outer.y, words.title_align, color);
     if let Some(label) = &head.labels[0] {
@@ -329,7 +329,7 @@ impl Chart<'_> {
 
     fn draw(&self, out: &mut Vec<Shape>) {
         let mut marks = Marks::default();
-        if let Some(face) = self.ax.face {
+        if let Some(face) = self.face() {
             out.push(Shape::filled(Path::rect(self.rect), face));
         }
         if !self.ax.hide_axes {
@@ -339,6 +339,7 @@ impl Chart<'_> {
                 self.walls(out)
             }
             self.axis_line(&mut marks);
+            self.frame(&mut marks);
         }
         let mut artists: Vec<_> = self
             .ax
@@ -370,6 +371,23 @@ impl Chart<'_> {
         self.words(out);
     }
 
+    /// The colour behind the data, if there is one.
+    fn face(&self) -> Option<Color> {
+        let usual = || {
+            self.style
+                .face
+                .filter(|_| self.space.is_flat() && !self.ax.hide_axes)
+        };
+        self.ax.face.or_else(usual)
+    }
+
+    /// The colour that the data is seen on.
+    pub(super) fn behind(&self) -> Color {
+        self.face()
+            .filter(|c| c.a == 255)
+            .unwrap_or(self.style.paper)
+    }
+
     /// Whether something covers the whole chart.
     fn covered(&self) -> bool {
         let mut shown = self.ax.artists.iter().filter(|a| a.common().visible);
@@ -397,9 +415,13 @@ impl Chart<'_> {
         let points = self.ax.artists.iter().any(|a| a.wants_full_grid());
         let sideways = self.ax.is_sideways();
         let free = !self.covered();
+        let usual = match self.style.grid_axes {
+            Some(axes) => axes.map(|wanted| free && wanted),
+            None => [free && (points || sideways), free && (points || !sideways)],
+        };
         let wanted = [
-            self.ax.x.grid.unwrap_or(free && (points || sideways)),
-            self.ax.y.grid.unwrap_or(free && (points || !sideways)),
+            self.ax.x.grid.unwrap_or(usual[0]),
+            self.ax.y.grid.unwrap_or(usual[1]),
         ];
         let forced = [self.ax.x.grid, self.ax.y.grid].map(|g| g == Some(true));
         for i in 0..2 {
@@ -421,14 +443,50 @@ impl Chart<'_> {
                     Path::segment(Point::new(r.x, y), Point::new(r.right(), y))
                 });
             }
-            if !path.is_empty() {
-                out.push(Shape::stroked(path, Stroke::solid(color, 1.0)));
+            let (width, dash) = (self.style.grid_width, &self.style.grid_dash);
+            if !path.is_empty() && width > 0.0 && *dash != Dash::None {
+                let line = Stroke {
+                    dash: dash.lengths(width),
+                    ..Stroke::solid(color, width)
+                };
+                out.push(Shape::stroked(path, line));
             }
         }
     }
 
+    /// The colour and width of the lines around the chart.
+    fn frame_line(&self) -> Stroke {
+        let frame = &self.style.frame;
+        Stroke::solid(frame.color.unwrap_or(self.style.muted), frame.width)
+    }
+
+    /// The sides that the chart or its style asks for.
+    fn frame(&self, marks: &mut Marks) {
+        if !self.space.is_flat() {
+            return;
+        }
+        let r = self.rect;
+        let ends = [
+            (r.x, r.bottom(), r.x, r.y),
+            (r.right(), r.bottom(), r.right(), r.y),
+            (r.x, r.y, r.right(), r.y),
+            (r.x, r.bottom(), r.right(), r.bottom()),
+        ];
+        let mut path = Path::new();
+        for (i, (x0, y0, x1, y1)) in ends.into_iter().enumerate() {
+            if self.ax.frame[i].unwrap_or(self.style.frame.sides[i]) {
+                path.extend(Path::segment(Point::new(x0, y0), Point::new(x1, y1)));
+            }
+        }
+        let line = self.frame_line();
+        if !path.is_empty() && line.width > 0.0 {
+            marks.push(2.5, Shape::stroked(path, line));
+        }
+    }
+
     fn axis_line(&self, marks: &mut Marks) {
-        if !self.style.axis_line || !self.space.is_flat() || self.covered() {
+        let hidden = self.ax.frame[3] == Some(false) || self.style.frame.width <= 0.0;
+        if !self.style.axis_line || hidden || !self.space.is_flat() || self.covered() {
             return;
         }
         let r = self.rect;
@@ -448,10 +506,7 @@ impl Chart<'_> {
             let y = r.bottom() - zero * r.h;
             Path::segment(Point::new(r.x, y), Point::new(r.right(), y))
         };
-        marks.push(
-            1.5,
-            Shape::stroked(path, Stroke::solid(self.style.muted, 1.0)),
-        );
+        marks.push(1.5, Shape::stroked(path, self.frame_line()));
     }
 
     /// The three walls behind the data of a 3D chart, with their grid and numbers.
@@ -550,7 +605,7 @@ impl Chart<'_> {
             };
         }
         let halo = Stroke::solid(
-            self.style.paper.fade(f64::from(color.a) / 255.0),
+            self.behind().fade(f64::from(color.a) / 255.0),
             self.style.halo,
         );
         MarkerLook {
@@ -597,7 +652,12 @@ impl Chart<'_> {
     fn words(&self, out: &mut Vec<Shape>) {
         let (r, m, style, size) = (self.rect, self.m, self.style, self.style.text_size);
         if self.space.is_flat() {
-            let color = self.ax.x.tick_font.paint(style.muted, style);
+            let color = self
+                .ax
+                .x
+                .tick_font
+                .over(&style.fonts.ticks[0])
+                .paint(style.muted, style);
             for t in &m.ticks[0] {
                 let x = r.x + t.unit * r.w;
                 let top = r.bottom() + m.drop;
@@ -622,7 +682,12 @@ impl Chart<'_> {
                     write_turned(out, &t.line, at, align, color, m.rotation);
                 }
             }
-            let color = self.ax.y.tick_font.paint(style.muted, style);
+            let color = self
+                .ax
+                .y
+                .tick_font
+                .over(&style.fonts.ticks[1])
+                .paint(style.muted, style);
             for t in &m.ticks[1] {
                 let y = r.bottom() - t.unit * r.h + t.line.middle();
                 write(out, &t.line, Point::new(r.x - TICK_GAP, y), 1.0, color);
@@ -634,7 +699,12 @@ impl Chart<'_> {
                     Align::Right => (r.right(), 1.0),
                 };
                 let at = Point::new(x, r.bottom() + m.margin[3] - 0.25 * size - label.fall);
-                let color = self.ax.x.label_font.paint(style.muted, style);
+                let color = self
+                    .ax
+                    .x
+                    .label_font
+                    .over(&style.fonts.label)
+                    .paint(style.muted, style);
                 write(out, label, at, align, color);
             }
             if let Some(label) = &m.label[1] {
@@ -650,7 +720,12 @@ impl Chart<'_> {
                 let middle = Point::new(r.x - m.beside + half, y);
                 let down = label.middle();
                 let at = Point::new(middle.x + down * sin, middle.y + down * cos);
-                let color = self.ax.y.label_font.paint(style.muted, style);
+                let color = self
+                    .ax
+                    .y
+                    .label_font
+                    .over(&style.fonts.label)
+                    .paint(style.muted, style);
                 let turn = self.ax.y.label_turn.unwrap_or(90.0);
                 write_turned(out, label, at, 0.5, color, turn);
             }
@@ -661,8 +736,13 @@ impl Chart<'_> {
             }
         }
 
-        let color = self.ax.title_font.paint(style.ink, style);
-        write_lines(out, &m.title, r, m.title_top, self.ax.title_align, color);
+        let color = self
+            .ax
+            .title_font
+            .over(&style.fonts.title)
+            .paint(style.ink, style);
+        let align = self.ax.title_align.unwrap_or(style.title_align);
+        write_lines(out, &m.title, r, m.title_top, align, color);
         let Some(legend) = &self.ax.legend else {
             return;
         };

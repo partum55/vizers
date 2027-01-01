@@ -1,12 +1,16 @@
 //! How a chart looks, apart from what it shows: plain data that is read while drawing.
 
+use crate::axes::Align;
 use crate::color::{Color, Paint};
 use crate::error::{Error, Result};
+use crate::font::Font;
 use crate::geom::{Path, Point};
+use crate::value::Value;
 
 /// The look of all charts in a figure.
 ///
-/// A style of your own starts from a built-in one: `Style { bar_width: 0.8, ..Style::simple() }`.
+/// A style of your own starts from a built-in one: `Style { bar_width: 0.8, ..Style::simple() }`. It can also be a file with a
+/// line for each thing that it changes, which Python reads too: see [`Style::named`] and [`Settings`](crate::Settings).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Style {
     pub name: String,
@@ -37,6 +41,71 @@ pub struct Style {
     /// The name of the [`Colormap`](crate::Colormap) for numbers, and of the one for numbers about a middle.
     pub colormap: String,
     pub diverging: String,
+    /// The letters, where they differ from what the sizes above give.
+    pub fonts: Fonts,
+    /// Where the titles of charts are, unless they say it themselves.
+    pub title_align: Align,
+    /// Points under the title of a chart.
+    pub title_gap: Option<f64>,
+    pub frame: Border,
+    /// Behind the data of each chart.
+    pub face: Option<Color>,
+    pub grid_width: f64,
+    pub grid_dash: Dash,
+    /// Whether lines go up from `x`, and across from `y`. `None` is where they help to read the chart.
+    pub grid_axes: Option<[bool; 2]>,
+    /// How all lines are broken, in place of what their looks say.
+    pub line_dash: Option<Dash>,
+    /// On the points of all lines.
+    pub line_marker: Option<Marker>,
+    /// Whether the markers of the looks are on lines too.
+    pub marked: bool,
+    pub legend: LegendLook,
+}
+
+/// The letters of a style. What is `None` in them is as the style has it, and a chart's own font goes before them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Fonts {
+    pub title: Font,
+    /// Names of axes.
+    pub label: Font,
+    /// Numbers and names along `x` and along `y`.
+    pub ticks: [Font; 2],
+    pub legend: Font,
+    pub legend_title: Font,
+    /// Of a whole figure: its title, and its names of axes.
+    pub figure_title: Font,
+    pub figure_label: Font,
+}
+
+/// The lines around a chart.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Border {
+    /// Left, right, at the top and at the bottom. The line under a chart that stands on zero is [`Style::axis_line`].
+    pub sides: [bool; 4],
+    /// Of all these lines; `None` is the colour of the axes.
+    pub color: Option<Color>,
+    pub width: f64,
+}
+
+impl Default for Border {
+    fn default() -> Self {
+        Self {
+            sides: [false; 4],
+            color: None,
+            width: 1.0,
+        }
+    }
+}
+
+/// What is behind a legend, as in [`Legend`](crate::Legend).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LegendLook {
+    pub fill: Option<Color>,
+    pub edge: Option<Color>,
+    pub opacity: Option<f64>,
+    /// Whether it has nothing behind it, also over the data.
+    pub bare: bool,
 }
 
 /// What tells one series from another.
@@ -49,6 +118,19 @@ pub struct Look {
     pub marker: Marker,
     /// Whether markers are outlines.
     pub hollow: bool,
+}
+
+impl Look {
+    /// Only a colour.
+    pub fn plain(color: Color) -> Self {
+        Self {
+            color,
+            area: color,
+            dash: Dash::Solid,
+            marker: Marker::Circle,
+            hollow: false,
+        }
+    }
 }
 
 /// How a line is broken.
@@ -80,6 +162,18 @@ impl Dash {
                 )));
             }
         })
+    }
+
+    /// As [`Value::dash`](crate::Value::dash) reads it.
+    pub(crate) fn value(&self) -> Value {
+        match self {
+            Self::Solid => "-".into(),
+            Self::Dashed => "--".into(),
+            Self::Dotted => ":".into(),
+            Self::DashDot => "-.".into(),
+            Self::Custom(lengths) => lengths.clone().into(),
+            Self::None => "None".into(),
+        }
     }
 
     /// In points for a line of this width; empty for a solid one.
@@ -186,6 +280,20 @@ impl Marker {
         })
     }
 
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Circle => "o",
+            Self::Dot => ".",
+            Self::Square => "s",
+            Self::Diamond => "D",
+            Self::TriangleUp => "^",
+            Self::TriangleDown => "v",
+            Self::Plus => "+",
+            Self::Cross => "x",
+            Self::Star => "*",
+        }
+    }
+
     /// Whether it is only strokes, with no inside.
     pub(crate) fn is_lines(self) -> bool {
         matches!(self, Self::Plus | Self::Cross)
@@ -255,13 +363,7 @@ fn colors(colors: [u32; 8]) -> Vec<Look> {
     colors
         .into_iter()
         .map(Color::hex)
-        .map(|color| Look {
-            color,
-            area: color,
-            dash: Dash::Solid,
-            marker: Marker::Circle,
-            hollow: false,
-        })
+        .map(Look::plain)
         .collect()
 }
 
@@ -288,6 +390,18 @@ impl Style {
             bar_width: 0.5,
             colormap: "azure".into(),
             diverging: "balance".into(),
+            fonts: Fonts::default(),
+            title_align: Align::Left,
+            title_gap: None,
+            frame: Border::default(),
+            face: None,
+            grid_width: 1.0,
+            grid_dash: Dash::Solid,
+            grid_axes: None,
+            line_dash: None,
+            line_marker: None,
+            marked: false,
+            legend: LegendLook::default(),
         }
     }
 
@@ -342,31 +456,11 @@ impl Style {
         }
     }
 
-    pub fn named(name: &str) -> Result<Self> {
-        match name {
-            "simple" | "default" => Ok(Self::simple()),
-            "dark" => Ok(Self::dark()),
-            "mono" => Ok(Self::mono()),
-            "minimal" => Ok(Self::minimal()),
-            _ => Err(Error::value(format!(
-                "no style {name:?}: there are {}",
-                Self::NAMES.join(", ")
-            ))),
-        }
-    }
-
     pub(crate) fn look(&self, i: usize) -> Look {
-        let fallback = || Look {
-            color: self.ink,
-            area: self.ink,
-            dash: Dash::Solid,
-            marker: Marker::Circle,
-            hollow: false,
-        };
         self.cycle
             .get(i % self.cycle.len().max(1))
             .cloned()
-            .unwrap_or_else(fallback)
+            .unwrap_or_else(|| Look::plain(self.ink))
     }
 }
 

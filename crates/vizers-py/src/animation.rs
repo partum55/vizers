@@ -17,15 +17,14 @@ fn in_style(
     figures: &[PyRef<'_, Figure>],
     look: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<Vec<vizers::Figure>> {
-    let look = look.map(style).transpose()?;
     let own = |f: &PyRef<'_, Figure>| {
         let mut figure = f.0.clone();
-        if let Some(look) = &look {
-            figure.style = look.clone();
+        if let Some(look) = look {
+            figure.style = style(look, &figure.style)?;
         }
-        figure
+        Ok(figure)
     };
-    Ok(figures.iter().map(own).collect())
+    figures.iter().map(own).collect()
 }
 
 #[pymethods]

@@ -112,7 +112,8 @@ impl Block {
         if legend.reversed {
             names.reverse();
         }
-        let size = legend.font.points(style.text_size, style);
+        let font = legend.font.over(&style.fonts.legend);
+        let size = font.points(style.text_size, style);
         let Spacing {
             rows,
             columns,
@@ -128,7 +129,7 @@ impl Block {
             .filter_map(|(label, of)| {
                 let usual = artist(&of, axes, all)?.sample_width(size);
                 Some(Entry {
-                    line: legend.font.line(&label, size, Weight::Regular, style),
+                    line: font.line(&label, size, Weight::Regular, style),
                     handle: sample.map_or(usual, |s| s * size),
                     sample: of,
                     at: Point::default(),
@@ -141,9 +142,12 @@ impl Block {
         let wide = |e: &Entry| e.handle + beside + e.line.width;
         let step = rows.map_or(1.45, |r| r + text::CAP + 0.1) * size;
         let title = (!legend.title.is_empty()).then(|| {
-            legend
-                .title_font
-                .line(&legend.title, size, Weight::SemiBold, style)
+            legend.title_font.over(&style.fonts.legend_title).line(
+                &legend.title,
+                size,
+                Weight::SemiBold,
+                style,
+            )
         });
         let flows = width.filter(|_| legend.columns.is_none());
         // Beside the names if they are in rows, and over them if they are in columns.
@@ -234,15 +238,19 @@ impl Block {
         out: &mut Vec<Shape>,
     ) {
         let style = chart.style;
-        let framed = legend.inside.is_some() && !legend.bare;
+        let usual = &style.legend;
+        let bare = legend.bare || usual.bare;
+        let framed = legend.inside.is_some() && !bare;
         if framed || legend.fill.is_some() || legend.edge.is_some() {
+            let (own, edge) = (legend.fill.or(usual.fill), legend.edge.or(usual.edge));
             // Lines under the names fade, so that both can be read.
-            let fill = legend.fill.unwrap_or(style.paper);
+            let fill = own.unwrap_or(chart.behind());
             let opacity = legend
                 .opacity
-                .unwrap_or(if legend.fill.is_some() { 1.0 } else { 0.85 });
+                .or(usual.opacity)
+                .unwrap_or(if own.is_some() { 1.0 } else { 0.85 });
             out.push(Shape {
-                stroke: legend.edge.map(|c| Stroke {
+                stroke: edge.map(|c| Stroke {
                     round: true,
                     ..Stroke::solid(c, 1.0)
                 }),
@@ -253,7 +261,10 @@ impl Block {
             });
         }
         if let Some((line, from)) = &self.title {
-            let color = legend.title_font.paint(style.ink, style);
+            let color = legend
+                .title_font
+                .over(&style.fonts.legend_title)
+                .paint(style.ink, style);
             write(
                 out,
                 line,
@@ -271,7 +282,10 @@ impl Block {
                 let area = Rect::new(p.x, middle - high / 2.0, entry.handle, high);
                 artist.sample(chart, area, out);
             }
-            let color = legend.font.paint(style.ink, style);
+            let color = legend
+                .font
+                .over(&style.fonts.legend)
+                .paint(style.ink, style);
             let from = Point::new(p.x + entry.handle + self.beside, p.y);
             write(out, &entry.line, from, 0.0, color);
         }

@@ -149,6 +149,69 @@ ax.bar3d(X, Y, np.zeros_like(X), 0.8, 0.8, X + Y + 1, shade=True, color='steelbl
 ax.set_xticks([0, 1, 2, 3], ['a', 'b', 'c', 'd'])
 ax.set_zticks([0, 2, 4])
 """,
+    "settings": """
+mpl = __import__(plt.__name__.partition('.')[0])
+mpl.rcParams['lines.linewidth'] = 2
+plt.rcParams.update({'font.size': 14, 'axes.grid': True})
+plt.rc('axes', prop_cycle=plt.cycler(color=['c', 'm']) + plt.cycler('linestyle', ['-', '--']), titlesize='x-large')
+with plt.rc_context({'lines.linewidth': 5}):
+    assert plt.rcParams['lines.linewidth'] == 5
+    plt.plot(x, x)
+with plt.style.context('grayscale'):
+    fig, ax = plt.subplots()
+    ax.plot(x, x)
+assert plt.rcParams['lines.linewidth'] == 2
+plt.rcdefaults()
+""",
+    "pdf": "plt.plot(x, x); plt.savefig(io.BytesIO(), format='pdf', bbox_inches='tight', dpi=300)",
+    "pages": """
+pages = importlib.import_module(plt.__name__.partition('.')[0] + '.backends.backend_pdf').PdfPages(io.BytesIO())
+with pages as pdf:
+    for i in range(2):
+        plt.figure(); plt.plot(x, x * i); pdf.savefig(); plt.close()
+    pdf.infodict()['Title'] = 'T'
+plt.figure()
+""",
+    "a mosaic": """
+fig, axd = plt.subplot_mosaic([['left', 'upper right'], ['left', 'lower right']], figsize=(5.5, 3.5), layout='constrained')
+for name, ax in axd.items():
+    ax.set_title(name)
+assert sorted(axd) == ['left', 'lower right', 'upper right']
+plt.subplot_mosaic('AB;CC', width_ratios=[1, 2], gridspec_kw={'wspace': .1}, sharex=True)
+""",
+    "a grid": """
+fig = plt.figure(constrained_layout=True)
+gs = fig.add_gridspec(3, 3, width_ratios=[2, 1, 1], hspace=.3)
+fig.add_subplot(gs[0, :]).plot(x, x)
+ax = fig.add_subplot(gs[1:, -1])
+ax.set_xlabel('x')
+inner = gs[1:, :2].subgridspec(2, 1)
+a, b = inner.subplots(sharex=True)
+assert ax.get_subplotspec().is_last_row() and len(fig.axes) == 4
+fig.supxlabel('x'); fig.supylabel('y'); fig.align_labels() if hasattr(fig, 'align_labels') else None
+""",
+    "figures in a figure": """
+fig = plt.figure(figsize=(10, 4))
+left, right = fig.subfigures(1, 2, wspace=0.07, width_ratios=[1.5, 1.])
+left.subplots(1, 2, sharey=True)[0].plot(x, x)
+left.set_facecolor('0.9'); left.suptitle('left', fontsize=None) if False else left.suptitle('left')
+right.subplots(3, 1)
+fig.add_axes([.8, .8, .1, .1]).plot(x)
+""",
+    "an inset": """
+fig, ax = plt.subplots()
+ax.plot(x, x)
+small = ax.inset_axes([0.5, 0.1, 0.4, 0.4], xlim=(1, 2), ylim=(1, 2))
+small.plot(x, x)
+ax.indicate_inset_zoom(small, edgecolor='black') if False else ax.indicate_inset_zoom(small)
+plt.subplot2grid((2, 2), (1, 0), colspan=2)
+""",
+    "colour maps": "plt.imshow(np.eye(3)); plt.hot(); plt.clim(0, 2); assert plt.gci() is not None; plt.set_cmap('bone')",
+    "a picture file": """
+f = io.BytesIO(); plt.imsave(f, np.eye(4), cmap='gray'); f.seek(0)
+assert plt.imread(f).shape == (4, 4, 4)
+plt.box(False); plt.gca().set_box_aspect(1)
+""",
 }  # fmt: skip
 
 NOT_YET = {
@@ -167,18 +230,24 @@ NOT_YET = {
     "colour map": "plt.scatter(x, x, c=x, cmap='viridis')",
     "polar": "plt.figure().add_subplot(projection='polar')",
     "contours in space": "plt.figure().add_subplot(projection='3d').contour(*np.meshgrid(x, x), np.eye(5))",
-    "rcParams": "plt.rcParams['font.size'] = 12",
+    "serifs": "plt.rcParams['font.family'] = 'serif'; plt.plot(x, x)",
     "font size": "plt.title('T', fontsize=20)",
     "error bars of bars": "plt.bar(x, x, yerr=.1)",
     "step histogram": "plt.hist(noise, histtype='step')",
-    "pdf": "plt.plot(x, x); plt.savefig(io.BytesIO(), format='pdf')",
 }
 
 
 def run(module, code):
     plt = importlib.import_module(module)
     plt.close("all")
-    names = {"plt": plt, "np": np, "io": io, "x": np.arange(5), "noise": np.random.default_rng(0).normal(size=300)}
+    names = {
+        "plt": plt,
+        "np": np,
+        "io": io,
+        "importlib": importlib,
+        "x": np.arange(5),
+        "noise": np.random.default_rng(0).normal(size=300),
+    }
     exec(code, names)
     out = io.BytesIO()
     plt.savefig(out)

@@ -25,12 +25,14 @@ mod norm;
 mod order;
 mod scene;
 mod setters;
+mod settings;
 mod space;
 mod stat;
 mod style;
 mod text;
 mod ticks;
 mod tween;
+mod value;
 
 pub use animation::{Animation, Film, Frame, Transition, frames};
 pub use artists::{
@@ -56,9 +58,11 @@ pub use legend::{Handle, Legend, Sample, Spacing};
 pub use matrix::Matrix;
 pub use norm::{FittedNorm, Norm, Spread};
 pub use scene::{Picture, Scene, Shape, Stroke};
+pub use settings::Settings;
 pub use space::{Camera, Placed, Space, View};
 pub use stat::{
     Bandwidth, Baseline, BoxStats, Steps, ViolinStats, Whiskers, box_stats, violin_stats,
 };
-pub use style::{Dash, LineFormat, Look, Marker, Style};
+pub use style::{Border, Dash, Fonts, LegendLook, LineFormat, Look, Marker, Style};
 pub use text::{Cut, Glyph, Letters, Spelled, Weight, check as check_words};
+pub use value::Value;

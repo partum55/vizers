@@ -135,6 +135,7 @@ impl Line {
         let dash = self
             .dash
             .clone()
+            .or_else(|| chart.style.line_dash.clone())
             .unwrap_or_else(|| chart.style.look(self.common.series).dash);
         (dash != Dash::None && width > 0.0).then(|| Stroke {
             color: chart.color(self.color, &self.common),
@@ -149,7 +150,10 @@ impl Line {
             .marker_size
             .unwrap_or(chart.style.marker_size)
             .min(most);
+        let look = || chart.style.look(self.common.series).marker;
         self.marker
+            .or(chart.style.line_marker)
+            .or_else(|| chart.style.marked.then(look))
             .map(|marker| chart.marker(marker, size, chart.color(self.color, &self.common)))
     }
 }

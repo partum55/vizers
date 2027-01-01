@@ -6,13 +6,19 @@ mod artists;
 mod convert;
 mod fields;
 mod layout;
+mod settings;
 mod space;
 mod stats;
+
+use std::path::PathBuf;
 
 use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
-use vizers::{Axes, Axis, Background, FileFormat, Legend, LineFormat, Output, Scene, Share, Style};
+use vizers::{
+    About, Axes, Axis, Background, Color, FileFormat, Image, Legend, LineFormat, Output, Scene,
+    Share, Style,
+};
 
 use crate::convert::{Floats, align, background, fixed, size, style, wrong};
 
@@ -36,23 +42,28 @@ impl Figure {
         })
     }
 
+    /// What a file has that the figure does not say itself.
+    fn output(
+        &self,
+        look: Option<&Bound<'_, PyAny>>,
+        behind: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Output> {
+        let look = look.map(|look| style(look, &self.0.style));
+        Ok(Output {
+            style: look.transpose()?,
+            background: behind.map_or(Ok(Background::Own), background)?,
+            ..Output::default()
+        })
+    }
+
     /// What is drawn, in another style and on another background if they are given.
     fn scene(
         &self,
         look: Option<&Bound<'_, PyAny>>,
         behind: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Scene> {
-        Ok(self.0.render(&output(look, behind)?))
+        Ok(self.0.render(&self.output(look, behind)?))
     }
-}
-
-/// What a file has that the figure does not say itself.
-fn output(look: Option<&Bound<'_, PyAny>>, behind: Option<&Bound<'_, PyAny>>) -> PyResult<Output> {
-    Ok(Output {
-        style: look.map(style).transpose()?,
-        background: behind.map_or(Ok(Background::Own), background)?,
-        ..Output::default()
-    })
 }
 
 /// The number of the last artist.
@@ -62,9 +73,18 @@ pub fn added(ax: &Axes) -> usize {
 
 #[pymethods]
 impl Figure {
+    /// An empty figure with these settings, in a style of its own if it is given.
     #[new]
-    fn new() -> Self {
-        Self(vizers::Figure::new())
+    #[pyo3(signature = (settings=None, style=None))]
+    fn new(
+        settings: Option<PyRef<'_, settings::Settings>>,
+        style: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Self> {
+        let mut settings = settings.map_or_else(Default::default, |s| s.0.clone());
+        if let Some(style) = style {
+            convert::take_style(&mut settings, style)?;
+        }
+        Ok(Self(settings.figure()))
     }
 
     /// Sets one thing of the figure.
@@ -78,7 +98,7 @@ impl Figure {
                 self.0.size = (w, h);
             }
             "dpi" => self.0.dpi = size(value)?,
-            "style" => self.0.style = style(value)?,
+            "style" => self.0.style = style(value, &self.0.style)?,
             _ => return Err(PyValueError::new_err(format!("a figure has no {key:?}"))),
         }
         Ok(())
@@ -92,6 +112,14 @@ impl Figure {
     #[getter]
     fn dpi(&self) -> f64 {
         self.0.dpi
+    }
+
+    /// Which lines the style draws around the charts: left, right, at the top and at the bottom.
+    #[getter]
+    fn frame(&self) -> [bool; 4] {
+        let style = &self.0.style;
+        let [left, right, top, bottom] = style.frame.sides;
+        [left, right, top, bottom || style.axis_line]
     }
 
     #[getter]
@@ -143,9 +171,16 @@ impl Figure {
         let ax = self.axes(ax)?;
         match key {
             "title" => ax.title = value.extract()?,
-            "title_align" => ax.title_align = align(&value.extract::<String>()?)?,
+            "title_align" => {
+                ax.title_align = match value.extract::<Option<String>>()? {
+                    Some(place) => Some(align(&place)?),
+                    None => None,
+                }
+            }
+            "frame" => ax.frame = value.extract()?,
             "hide_axes" => ax.hide_axes = value.extract()?,
             "aspect" => ax.aspect = value.extract()?,
+            "box_aspect" => ax.box_aspect = value.extract()?,
             "hidden" => ax.hidden = value.extract()?,
             "face" => {
                 ax.face = match value.is_none() {
@@ -224,7 +259,7 @@ impl Figure {
             dpi,
             quality,
             info,
-            ..output(style, background)?
+            ..self.output(style, background)?
         };
         let figure = &self.0;
         let bytes = py
@@ -256,16 +291,52 @@ fn pdf<'py>(
     Ok(PyBytes::new(py, &bytes))
 }
 
+/// Pixels as the bytes of a file.
+#[pyfunction]
+fn write_image<'py>(
+    py: Python<'py>,
+    size: (u32, u32),
+    pixels: Vec<u8>,
+    format: &str,
+    dpi: f64,
+    quality: Option<u8>,
+    info: Vec<(String, String)>,
+) -> PyResult<Bound<'py, PyBytes>> {
+    let format = FileFormat::named(format).map_err(wrong)?;
+    let image = Image {
+        width: size.0,
+        height: size.1,
+        pixels,
+    };
+    let bytes = image.to_bytes(format, dpi, Color::hex(0xffffff), &About { quality, info });
+    Ok(PyBytes::new(py, &bytes.map_err(wrong)?))
+}
+
+/// Width, height and pixels of a PNG or a WebP.
+#[pyfunction]
+fn read_image(data: &[u8]) -> PyResult<(u32, u32, Vec<f64>)> {
+    let image = Image::read(data).map_err(wrong)?;
+    let parts = image.pixels.iter().map(|v| f64::from(*v) / 255.0);
+    Ok((image.width, image.height, parts.collect()))
+}
+
 /// The colour, the line style and the marker of a format such as `"r--o"`, as they are written there.
 #[pyfunction]
 fn split_format(text: &str) -> PyResult<[Option<&str>; 3]> {
     LineFormat::split(text).map_err(wrong)
 }
 
-/// Raises if this is not a style.
+/// The names of the built-in styles and of your own.
 #[pyfunction]
-fn check_style(value: &Bound<'_, PyAny>) -> PyResult<()> {
-    style(value).map(|_| ())
+fn style_names() -> Vec<String> {
+    let built_in = Style::NAMES.iter().map(|name| name.to_string());
+    built_in.chain(Style::own_names()).collect()
+}
+
+/// Where your own styles are.
+#[pyfunction]
+fn style_folders() -> Vec<PathBuf> {
+    Style::folders()
 }
 
 #[pymodule]
@@ -276,14 +347,17 @@ fn _vizers(m: &Bound<'_, PyModule>) -> PyResult<()> {
         .replace("-beta.", "b")
         .replace("-rc.", "rc");
     m.add("__version__", version)?;
-    m.add("STYLES", Style::NAMES)?;
     m.add("FORMATS", FileFormat::NAMES)?;
     m.add_class::<Figure>()?;
+    m.add_class::<settings::Settings>()?;
     m.add_class::<animation::Film>()?;
     fields::register(m)?;
     m.add_function(wrap_pyfunction!(split_format, m)?)?;
-    m.add_function(wrap_pyfunction!(check_style, m)?)?;
     m.add_function(wrap_pyfunction!(pdf, m)?)?;
+    m.add_function(wrap_pyfunction!(write_image, m)?)?;
+    m.add_function(wrap_pyfunction!(read_image, m)?)?;
+    m.add_function(wrap_pyfunction!(style_names, m)?)?;
+    m.add_function(wrap_pyfunction!(style_folders, m)?)?;
     m.add_function(wrap_pyfunction!(layout::mosaic, m)?)?;
     m.add_function(wrap_pyfunction!(animation::check_easing, m)?)?;
     m.add_function(wrap_pyfunction!(space::mapped, m)?)?;

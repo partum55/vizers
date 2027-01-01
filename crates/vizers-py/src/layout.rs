@@ -190,9 +190,10 @@ impl Figure {
                 self.spacing(panel)?.around = around;
             }
             "face" => {
-                let face = match value.is_none() {
-                    true => None,
-                    false => Some(fixed(value)?).filter(|c| c.a > 0),
+                let face = match value.extract::<String>() {
+                    _ if value.is_none() => None,
+                    Ok(name) if name == "paper" => Some(self.0.style.paper),
+                    _ => Some(fixed(value)?).filter(|c| c.a > 0),
                 };
                 match panel {
                     Some(i) => self.panel(i)?.face = face,

@@ -1,6 +1,6 @@
 //! The files that a picture can be written to.
 
-use std::io::Write as _;
+use std::io::{Cursor, Write as _};
 use std::path::Path as FilePath;
 
 use flate2::Compression;
@@ -89,6 +89,23 @@ impl FileFormat {
         })
     }
 
+    /// What the names of its files end in.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Png => "png",
+            Self::Svg => "svg",
+            Self::Svgz => "svgz",
+            Self::Pdf => "pdf",
+            Self::Eps => "eps",
+            Self::Ps => "ps",
+            Self::Jpeg => "jpg",
+            Self::Tiff => "tiff",
+            Self::Webp => "webp",
+            Self::Gif => "gif",
+            Self::Raw => "raw",
+        }
+    }
+
     /// The format that the name of a file ends in.
     pub fn of(path: &FilePath) -> Result<Self> {
         Self::named(path.extension().and_then(|e| e.to_str()).unwrap_or(""))
@@ -108,9 +125,7 @@ impl Scene {
                 "only PDF, PNG and SVG files can say something of themselves",
             ));
         }
-        let image = || self.to_image(dpi);
         match format {
-            FileFormat::Png => write_png_about(&image()?, dpi, info),
             FileFormat::Svg => Ok(svg::draw(self, info)?.into_bytes()),
             FileFormat::Svgz => {
                 let mut out = GzEncoder::new(Vec::new(), Compression::default());
@@ -120,24 +135,96 @@ impl Scene {
             FileFormat::Pdf => pdf::pdf(std::slice::from_ref(self), info),
             FileFormat::Eps => Ok(postscript::draw(self, true).into_bytes()),
             FileFormat::Ps => Ok(postscript::draw(self, false).into_bytes()),
-            FileFormat::Jpeg => jpeg(&image()?, dpi, self.paper, about.quality.unwrap_or(QUALITY)),
-            FileFormat::Tiff => tiff(&image()?, dpi),
-            FileFormat::Webp => webp(&image()?),
+            _ => self.to_image(dpi)?.to_bytes(format, dpi, self.paper, about),
+        }
+    }
+}
+
+impl Image {
+    /// The pixels as the bytes of a file, so many to an inch. `paper` is what a format without transparency has under them.
+    pub fn to_bytes(
+        &self,
+        format: FileFormat,
+        dpi: f64,
+        paper: Color,
+        about: &About,
+    ) -> Result<Vec<u8>> {
+        if 4 * self.width as usize * self.height as usize != self.pixels.len() {
+            return Err(Error::value("a picture has four bytes for each pixel"));
+        }
+        match format {
+            FileFormat::Png => write_png_about(self, dpi, &about.info),
+            FileFormat::Jpeg => jpeg(self, dpi, paper, about.quality.unwrap_or(QUALITY)),
+            FileFormat::Tiff => tiff(self, dpi),
+            FileFormat::Webp => webp(self),
             FileFormat::Gif => {
-                let image = image()?;
                 let setup = Setup {
-                    size: (image.width, image.height),
+                    size: (self.width, self.height),
                     dpi,
                     fps: 1.0,
                     repeat: false,
-                    paper: self.paper,
+                    paper,
                 };
                 let mut film = super::Format::Gif.writer(setup)?;
-                film.push(&image, 1.0)?;
+                film.push(self, 1.0)?;
                 film.finish()
             }
-            FileFormat::Raw => Ok(image()?.pixels),
+            FileFormat::Raw => Ok(self.pixels.clone()),
+            _ => Err(Error::value(format!(
+                "a .{} is for shapes, and not for pixels",
+                format.name()
+            ))),
         }
+    }
+
+    /// The pixels of a PNG or a WebP.
+    pub fn read(bytes: &[u8]) -> Result<Self> {
+        let wrong = |e: &dyn std::fmt::Display| {
+            Error::value(format!("this is not a picture that can be read: {e}"))
+        };
+        if bytes.starts_with(b"RIFF") {
+            let mut reader =
+                image_webp::WebPDecoder::new(Cursor::new(bytes)).map_err(|e| wrong(&e))?;
+            let (width, height) = reader.dimensions();
+            let size = reader.output_buffer_size().unwrap_or(0);
+            let mut pixels = vec![0; size];
+            reader.read_image(&mut pixels).map_err(|e| wrong(&e))?;
+            if !reader.has_alpha() {
+                let (rgb, _) = pixels.as_chunks::<3>();
+                pixels = rgb.iter().flat_map(|[r, g, b]| [*r, *g, *b, 255]).collect();
+            }
+            return Ok(Self {
+                width,
+                height,
+                pixels,
+            });
+        }
+        let mut decoder = png::Decoder::new(Cursor::new(bytes));
+        decoder.set_transformations(png::Transformations::normalize_to_color8());
+        let mut reader = decoder.read_info().map_err(|e| wrong(&e))?;
+        let size = reader
+            .output_buffer_size()
+            .ok_or_else(|| wrong(&"it is too large"))?;
+        let mut pixels = vec![0; size];
+        let info = reader.next_frame(&mut pixels).map_err(|e| wrong(&e))?;
+        pixels.truncate(info.buffer_size());
+        let pixels = match info.color_type {
+            png::ColorType::Rgba => pixels,
+            png::ColorType::Rgb => {
+                let (rgb, _) = pixels.as_chunks::<3>();
+                rgb.iter().flat_map(|[r, g, b]| [*r, *g, *b, 255]).collect()
+            }
+            png::ColorType::GrayscaleAlpha => {
+                let (grey, _) = pixels.as_chunks::<2>();
+                grey.iter().flat_map(|[g, a]| [*g, *g, *g, *a]).collect()
+            }
+            _ => pixels.iter().flat_map(|g| [*g, *g, *g, 255]).collect(),
+        };
+        Ok(Self {
+            width: info.width,
+            height: info.height,
+            pixels,
+        })
     }
 }
 

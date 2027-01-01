@@ -84,10 +84,11 @@ fn axis_ticks(
 ) -> Vec<Tick> {
     let axis = ax.axis(i);
     let (lo, hi) = limits.ends[i];
-    let size = axis.tick_font.points(style.text_size, style);
+    let font = axis.tick_font.over(&style.fonts.ticks[i.min(1)]);
+    let size = font.points(style.text_size, style);
     let tick = |v: f64, words: &str| Tick {
         unit: limits.unit(i, v),
-        line: axis.tick_font.line(words, size, Weight::Regular, style),
+        line: font.line(words, size, Weight::Regular, style),
     };
     let named = |at: &[f64], words: &[String]| -> Vec<Tick> {
         at.iter()
@@ -293,8 +294,10 @@ struct Agreed {
 
 /// Between the title and what is under it.
 pub fn title_gap(ax: &Axes, style: &Style) -> f64 {
+    let font = ax.title_font.over(&style.fonts.title);
     ax.title_gap
-        .unwrap_or(0.35 * ax.title_font.points(style.title_size, style))
+        .or(style.title_gap)
+        .unwrap_or(0.35 * font.points(style.title_size, style))
 }
 
 /// How much room a name beside the chart takes across. It is turned to go up unless told otherwise.
@@ -371,14 +374,16 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64, agreed: Ag
         let axis = ax.axis(i);
         (!axis.label.is_empty() && !ax.hide_axes && (flat || i < 3)).then(|| {
             axis.label_font
+                .over(&style.fonts.label)
                 .line(&axis.label, size, Weight::Regular, style)
         })
     });
     let title = if ax.title.is_empty() {
         Vec::new()
     } else {
-        let size = ax.title_font.points(style.title_size, style);
-        wrap(&ax.title, size, ax.title_font.cut(Weight::SemiBold), w)
+        let font = ax.title_font.over(&style.fonts.title);
+        let size = font.points(style.title_size, style);
+        wrap(&ax.title, size, font.cut(Weight::SemiBold), w)
     };
 
     // At the ends of lines stand their names, so that a legend would say them twice.
@@ -623,11 +628,15 @@ impl Tracks {
 
 /// As large as fits into the room of a chart with the aspect that it has to have.
 fn shape(room: &Rect, ax: &Axes, limits: &Limits) -> (f64, f64) {
-    let Some(aspect) = ax.aspect.filter(|a| *a > 0.0 && ax.view == View::Flat) else {
+    let flat = |a: &f64| *a > 0.0 && ax.view == View::Flat;
+    let of_units = |aspect: f64| {
+        let [(x0, x1), (y0, y1), _] = limits.ends;
+        (y1 - y0).abs() * aspect / (x1 - x0).abs()
+    };
+    let own = ax.box_aspect.filter(flat);
+    let Some(wanted) = own.or_else(|| ax.aspect.filter(flat).map(of_units)) else {
         return (room.w, room.h);
     };
-    let [(x0, x1), (y0, y1), _] = limits.ends;
-    let wanted = (y1 - y0).abs() * aspect / (x1 - x0).abs();
     (room.w.min(room.h / wanted), room.h.min(room.w * wanted))
 }
 
@@ -708,11 +717,18 @@ fn measure_alike(pages: &[Page], i: usize, style: &Style, rects: &[Vec<Rect>]) -
 /// What is written around the charts of a figure or of a panel.
 pub struct Words<'a> {
     pub title: &'a str,
-    pub title_font: &'a Font,
+    pub title_font: Font,
     pub title_align: Align,
     pub labels: &'a [String; 2],
-    pub label_fonts: &'a [Font; 2],
+    pub label_fonts: [Font; 2],
     pub legend: Option<&'a Legend>,
+}
+
+fn legend_of(figure: &Figure, panel: Option<usize>) -> Option<&Legend> {
+    match panel {
+        None => figure.legend.as_ref(),
+        Some(i) => figure.panels.get(i)?.legend.as_ref(),
+    }
 }
 
 /// The same with the room that it takes.
@@ -733,15 +749,15 @@ pub struct Head {
 }
 
 impl Head {
-    fn words_of(figure: &Figure, panel: Option<usize>) -> Option<Words<'_>> {
+    fn words_of<'a>(figure: &'a Figure, panel: Option<usize>, style: &Style) -> Option<Words<'a>> {
         macro_rules! words {
             ($of:expr) => {
                 Words {
                     title: &$of.title,
-                    title_font: &$of.title_font,
+                    title_font: $of.title_font.over(&style.fonts.figure_title),
                     title_align: $of.title_align,
                     labels: &$of.labels,
-                    label_fonts: &$of.label_fonts,
+                    label_fonts: [0, 1].map(|i| $of.label_fonts[i].over(&style.fonts.figure_label)),
                     legend: $of.legend.as_ref(),
                 }
             };
@@ -752,12 +768,12 @@ impl Head {
         }
     }
 
-    pub fn words<'a>(&self, figure: &'a Figure) -> Words<'a> {
-        Self::words_of(figure, self.panel).expect("it was made from them")
+    pub fn words<'a>(&self, figure: &'a Figure, style: &Style) -> Words<'a> {
+        Self::words_of(figure, self.panel, style).expect("it was made from them")
     }
 
     fn new(figure: &Figure, panel: Option<usize>, style: &Style, outer: Rect) -> Option<Self> {
-        let words = Self::words_of(figure, panel)?;
+        let words = Self::words_of(figure, panel, style)?;
         let face = panel.and_then(|i| figure.panels[i].face);
         // What has a colour of its own behind it needs an edge.
         let pad = if face.is_some() { PAD } else { 0.0 };
@@ -770,7 +786,7 @@ impl Head {
         let title = match words.title {
             "" => Vec::new(),
             title => {
-                let font = words.title_font;
+                let font = &words.title_font;
                 let size = font.points(1.15 * style.title_size, style);
                 wrap(title, size, font.cut(Weight::SemiBold), outer.w)
             }
@@ -802,7 +818,7 @@ impl Head {
         if !self.title.is_empty() {
             room[0][1] = stacked(&self.title) + 0.4 * 1.15 * style.title_size;
         }
-        if let (Some((block, _)), Some(legend)) = (&self.legend, self.words(figure).legend) {
+        if let (Some((block, _)), Some(legend)) = (&self.legend, legend_of(figure, self.panel)) {
             room[1] = block.sides(legend, style.text_size);
         }
         for (label, side) in self.labels.iter().zip([3, 0]) {
@@ -832,10 +848,6 @@ impl Head {
         (self.under, self.beside) = (beside_legend.bottom(), beside_legend.x);
         self.inner = cut(beside_legend, &room[2]);
     }
-}
-
-fn legend_of(figure: &Figure, panel: Option<usize>) -> Option<&Legend> {
-    Head::words_of(figure, panel)?.legend
 }
 
 /// Where everything on a page is.

@@ -2,21 +2,17 @@
 
 import functools
 
-from . import _charts, style
+from . import _charts
+from . import style as style
+from ._fields import ScalarMappable
 from ._figure import Axes, Figure
-from .colors import colormaps as cm
+from ._settings import cycler, rc, rc_context, rcdefaults, rcParams, rcParamsDefault  # noqa: F401 (pyplot has them)
+from .colors import colormaps as cm  # noqa: F401
 from .colors import get_cmap
+from .image import imread, imsave  # noqa: F401
 
-__all__ = [
-    "axes", "axis", "bar", "cla", "clf", "close", "cm", "figure", "gca", "gcf", "get_cmap", "get_fignums", "grid", "hist", "legend",
-    "plot",
-    "savefig", "scatter", "show", "style", "subplot", "subplots", "subplots_adjust", "suptitle", "tick_params",
-    "tight_layout", "title", "xlabel", "xlim", "xticks", "ylabel", "ylim", "yticks",
-]  # fmt: skip
-
-# The open figures by number, in the order they were last used, and the axes that functions without one go to.
+# The open figures by number, in the order they were last used.
 _figures = {}
-_axes = {}
 
 
 def figure(num=None, figsize=None, dpi=None, style=None, clear=False, **rest):
@@ -46,20 +42,67 @@ def gcf():
 
 
 def gca():
-    fig = gcf()
-    axes = _axes.get(id(fig))
-    if axes is None or axes not in fig.axes:
-        axes = fig.axes[-1] if fig.axes else fig.add_subplot()
-        _axes[id(fig)] = axes
-    return axes
+    return gcf().gca()
 
 
 def sca(ax):
     """Makes this the axes that functions without one go to."""
     fig = ax.figure._root
-    if getattr(fig, "number", None) in _figures:
+    if fig.number in _figures:
         _figures[fig.number] = _figures.pop(fig.number)
-    _axes[id(fig)] = ax
+    fig.sca(ax)
+
+
+def gci():
+    """The last artist here that draws numbers as colours, or nothing."""
+    if not _figures:
+        return None
+    fig = gcf()
+    chosen = getattr(fig, "_mappable", None)
+    charts = [fig.gca(), *reversed(fig.axes)] if fig.axes else []
+    artists = [a for ax in charts for a in reversed(ax._artists) if isinstance(a, ScalarMappable)]
+    return chosen if chosen in artists else next(iter(artists), None)
+
+
+def sci(im):
+    """Makes this the artist that `clim`, `set_cmap` and `colorbar` are about."""
+    sca(im.axes)
+    im.figure._root._mappable = im
+
+
+def clim(vmin=None, vmax=None):
+    """Which numbers have the first and the last colour of the map."""
+    artist = gci()
+    if artist is None:
+        raise RuntimeError("there is nothing here that draws numbers as colours")
+    artist.set_clim(vmin, vmax)
+
+
+def set_cmap(cmap):
+    """Another colour map, for what is drawn from now on and for the last thing that has one."""
+    name = getattr(get_cmap(cmap), "name", cmap)
+    rcParams["image.cmap"] = name
+    if gci() is not None:
+        gci().set_cmap(cmap)
+
+
+def _setter(name):
+    def function():
+        set_cmap(name)
+
+    function.__name__, function.__doc__ = name, f"Takes the colour map `{name}`, as `set_cmap` does."
+    return function
+
+
+for _name in ("autumn", "bone", "cool", "copper", "gray", "hot", "inferno", "magma", "pink", "plasma", "spring", "summer",
+              "viridis", "winter"):  # fmt: skip
+    globals()[_name] = _setter(_name)
+
+
+def box(on=None):
+    """Draws the lines around the chart or hides them; without an argument, changes that."""
+    ax = gca()
+    ax.set_frame_on(not ax.get_frame_on() if on is None else on)
 
 
 def subplots(
@@ -142,11 +185,11 @@ def close(fig=None):
     """Forgets the figure in use, one by its number, or with "all" every one."""
     if fig == "all":
         _figures.clear()
-        _axes.clear()
     elif _figures:
         number = gcf().number if fig is None else getattr(fig, "number", fig)
-        gone = _figures.pop(number, None)
-        _axes.pop(id(gone), None)
+        if isinstance(number, str):
+            number = next((n for n, f in _figures.items() if f.get_label() == number), None)
+        _figures.pop(number, None)
 
 
 def get_fignums():
@@ -278,4 +321,5 @@ def _of_axes(name):
 
 for _name in _charts.PYPLOT:
     globals()[_name] = _of_axes(_name)
-__all__ += [*_charts.PYPLOT]  # noqa: PLE0604
+
+__all__ = [_name for _name in globals() if not _name.startswith("_") and _name not in ("annotations", "functools")]
