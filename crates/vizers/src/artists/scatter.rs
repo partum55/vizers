@@ -197,6 +197,12 @@ impl Artist for Scatter {
         }
     }
 
+    fn points(&self, chart: &Chart, out: &mut Vec<Point>) {
+        let at = |i: usize| [self.x[i], self.y[i], self.z.as_ref().map_or(0.0, |z| z[i])];
+        let shown = (0..self.x.len().min(5000)).filter(|&i| chart.holds(at(i)));
+        out.extend(shown.filter_map(|i| chart.place(at(i), 0.0)).map(|p| p.0));
+    }
+
     fn wants_full_grid(&self) -> bool {
         true
     }

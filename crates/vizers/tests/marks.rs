@@ -155,3 +155,41 @@ fn patterns_and_keys_are_drawn() {
     });
     assert!(words(&keyed).contains(&"2 м/с"));
 }
+
+#[test]
+fn names_stand_nearest_to_their_own_points() {
+    let places = [
+        [2.36, 1.03],
+        [3.96, 1.55],
+        [0.67, 4.02],
+        [9.18, 8.0],
+        [7.65, 2.22],
+        [5.37, 2.77],
+        [1.73, 1.06],
+        [2.14, 9.27],
+        [8.29, 8.07],
+        [8.0, 1.93],
+        [3.1, 6.27],
+        [7.32, 8.55],
+    ];
+    let name = |i: usize| format!("Місто {i}");
+    let scene = scene("simple", |ax| {
+        ax.scatter(places.map(|p| p[0]), places.map(|p| p[1]))
+            .unwrap();
+        for (i, place) in places.into_iter().enumerate() {
+            ax.annotate(name(i), place);
+        }
+    });
+    let markers = scene.shapes.iter().find(|s| s.at.len() == places.len());
+    let markers = &markers.unwrap().at;
+    for i in 0..places.len() {
+        let b = named(&scene, &name(i)).path.bounds().unwrap();
+        let off = |k: &usize| {
+            let p = markers[*k];
+            let x = (b.x - p.x).max(p.x - b.right()).max(0.0);
+            x.hypot((b.y - p.y).max(p.y - b.bottom()).max(0.0))
+        };
+        let nearest = (0..places.len()).min_by(|a, b| off(a).total_cmp(&off(b)));
+        assert_eq!(nearest, Some(i), "{}", name(i));
+    }
+}

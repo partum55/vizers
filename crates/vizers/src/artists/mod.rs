@@ -60,7 +60,7 @@ pub use violins::{Side, Violins};
 
 use crate::axes::Axes;
 use crate::error::{Error, Result};
-use crate::geom::Rect;
+use crate::geom::{Point, Rect};
 use crate::hatch::Hatch;
 use crate::layout::{Chart, Extent, Limits, Marks};
 use crate::scene::Shape;
@@ -159,6 +159,9 @@ pub trait Artist: Object + Debug + Send + Sync {
 
     /// What words that look for a place should not cover, as boxes on the page.
     fn obstacles(&self, _chart: &Chart, _out: &mut Vec<Rect>) {}
+
+    /// The middles of its markers on the page. Words beside one of them are read as its name.
+    fn points(&self, _chart: &Chart, _out: &mut Vec<Point>) {}
 
     /// Draws into that room.
     fn draw_side(&self, _chart: &Chart, _area: Rect, _out: &mut Vec<Shape>) {}
