@@ -64,12 +64,14 @@ All notable changes to this project will be documented in this file.
 - `spines`, colours behind a chart and a figure, `set_box_aspect`, `imread` and `imsave`.
 - 27 more colour maps, among them `tab10`, `Set2`, `coolwarm` and `twilight`, and names of colours in groups.
 - `docs/matplotlib.toml`: every public name of matplotlib, with what vizers has of it, checked by a test.
+- `data=`, with the names of columns of a table in place of the columns, in all functions that have it in matplotlib.
 
 ### Changed
 
 - Videos are encoded in Rust: building vizers needs no C++ compiler any more, and `.mp4` needs no feature in Rust.
 - An axis that is turned round with `invert_xaxis` goes on following the data.
 - A series with a colour for each of its marks takes no colour from the cycle, as in matplotlib.
+- An install from source takes half as long: 114 seconds in place of 206 on a machine with 4 processors. The library is 3 MB larger.
 - Norms can be called, and `vizers.colors.Colormap` is the map of the core.
 
 ### Fixed
@@ -79,3 +81,6 @@ All notable changes to this project will be documented in this file.
 - `linewidth` before `edgecolor` among the arguments of a bar is no longer lost.
 - The offset of `linestyle=(offset, (dash, gap))` is no longer ignored.
 - `plot(x, y, "steelblue")`: a format may be the name of a colour.
+- Masks of `numers.ma` and `numpy.ma`, and in Rust a `None` among `Option`s, are gaps in all charts. They were drawn before as if
+  nothing was hidden.
+- Columns of polars with names, dates and gaps.

@@ -10,8 +10,8 @@ license = "MIT"
 repository = "https://github.com/partum55/vizers"
 
 [profile.release]
-lto = "fat"
-codegen-units = 1
+# Whoever installs vizers from GitHub builds it. `fat` with one unit takes twice as long and draws no faster.
+lto = "thin"
 
 # Rasterizing and deflate are many times slower without it.
 [profile.dev.package."*"]

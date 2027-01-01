@@ -4,6 +4,7 @@ import math
 
 import numers as nm
 
+from . import _table
 from ._artist import Line2D, only, scatter_look, take
 from ._axis import Axis
 from ._bodies import (
@@ -25,6 +26,7 @@ from ._stats import StemContainer, error_rows, every_of, stem_look
 from .tri import triangulation
 
 
+@_table.takes_data_in_space
 class Axes3D:
     """A chart in space.
 

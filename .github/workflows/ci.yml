@@ -76,7 +76,7 @@ jobs:
       - name: Build
         run: |
           uv venv --python ${{ matrix.python }}
-          uv pip install maturin pytest pillow av "matplotlib==3.11.*" pandas ruff numers
+          uv pip install maturin pytest pillow av "matplotlib==3.11.*" pandas polars ruff numers
           uv run --no-sync maturin develop
       - name: Lints
         if: runner.os == 'Linux'

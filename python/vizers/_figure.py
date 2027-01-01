@@ -3,7 +3,7 @@
 import os
 import pathlib
 
-from . import _charts, _layout, _vizers
+from . import _charts, _layout, _table, _vizers
 from ._artist import BarContainer, Line2D, PathCollection, only, scatter_look, take
 from ._axis import Spines
 from ._data import flat, numbers, parse_format, values
@@ -11,6 +11,8 @@ from ._settings import rcParams
 from ._stats import _bar_errors
 
 
+@_table.lines_take_data
+@_table.takes_data
 class Axes(*_charts.MIXINS):
     """One chart of a figure."""
 
