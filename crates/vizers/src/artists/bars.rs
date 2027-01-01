@@ -1,12 +1,13 @@
-use super::{Artist, Common, Scope, common_setters, one_or_each, pick, same_length};
+use super::{Artist, BarLabels, Common, Scope, common_setters, one_or_each, pick, same_length};
 use crate::axes::Axes;
 use crate::color::{Color, Paint};
 use crate::data::{Bins, Data, Histogram, histogram};
 use crate::error::Result;
 use crate::geom::{Path, Point, Rect};
-use crate::layout::{Chart, Extent, Marks, Place};
+use crate::hatch::Hatch;
+use crate::layout::{Chart, Extent, Limits, Marks, Place};
 use crate::scene::{Shape, Stroke};
-use crate::style::Style;
+use crate::style::{Dash, Style};
 use crate::tween;
 
 /// Bars, each from `bottom` by `height`: upright, or `sideways`.
@@ -28,6 +29,13 @@ pub struct Bars {
     pub touching: bool,
     /// Whether the bars lie: `x` is then where they are on the `y` axis, and `height` how far they go across.
     pub sideways: bool,
+    /// Lines around the bars where each has its own: colour and width. They win over `edge`.
+    pub edges: Vec<(Color, f64)>,
+    /// Of the lines around the bars.
+    pub dash: Dash,
+    /// One for all bars, or one for each.
+    pub hatches: Vec<Option<Hatch>>,
+    pub labels: Vec<BarLabels>,
     pub common: Common,
 }
 
@@ -50,6 +58,44 @@ impl Bars {
     pub fn edge(&mut self, color: Color, width: f64) -> &mut Self {
         self.edge = Some((color, width));
         self
+    }
+
+    /// A line around each bar with its own colour and width.
+    pub fn edges(&mut self, edges: Vec<(Color, f64)>) -> Result<&mut Self> {
+        one_or_each("edges", edges.len(), self.x.len())?;
+        self.edges = edges;
+        Ok(self)
+    }
+
+    /// A pattern on all bars.
+    pub fn hatch(&mut self, hatch: Hatch) -> &mut Self {
+        self.hatches = vec![Some(hatch)];
+        self
+    }
+
+    /// A pattern for each bar.
+    pub fn hatches(&mut self, hatches: Vec<Option<Hatch>>) -> Result<&mut Self> {
+        one_or_each("hatches", hatches.len(), self.x.len())?;
+        self.hatches = hatches;
+        Ok(self)
+    }
+
+    /// The colour of a bar, the line around it, and the pattern on it.
+    fn look(&self, i: usize, chart: &Chart) -> (Color, Option<Stroke>, Option<&Hatch>) {
+        let color = chart.area_color(pick(&self.colors, i), &self.common);
+        let edge = pick(&self.edges, i)
+            .or(self.edge)
+            .filter(|e| e.1 > 0.0 && e.0.a > 0);
+        let edge = edge.map(|(color, width)| Stroke {
+            dash: self.dash.lengths(width),
+            ..Stroke::solid(color.fade(self.common.alpha), width)
+        });
+        let edge = edge.filter(|_| self.dash != Dash::None);
+        let hatch = match self.hatches.as_slice() {
+            [one] => one.as_ref(),
+            each => each.get(i).and_then(Option::as_ref),
+        };
+        (color, edge, hatch)
     }
 
     /// The width of all bars, in units of the axis.
@@ -151,6 +197,7 @@ impl Axes {
     fn add_bars(&mut self, x: Vec<f64>, height: Vec<f64>) -> &mut Bars {
         let common = self.common(1.0);
         let (bottom, width, colors, edge) = Default::default();
+        let (edges, dash, hatches, labels) = Default::default();
         self.add(Bars {
             x,
             height,
@@ -161,6 +208,10 @@ impl Axes {
             edge,
             touching: false,
             sideways: false,
+            edges,
+            dash,
+            hatches,
+            labels,
             common,
         })
     }
@@ -234,27 +285,39 @@ impl Artist for Bars {
                     p.x += if k == 0 || k == 3 { inset } else { -inset };
                 }
             }
-            let color = chart.area_color(pick(&self.colors, i), &self.common);
-            let edge = self
-                .edge
-                .map(|(color, width)| Stroke::solid(color.fade(self.common.alpha), width));
+            let (color, edge, hatch) = self.look(i, chart);
             let clip = chart.clip([[b[0], b[2]], [b[1], b[3]]].into_iter());
             let key = places.iter().map(|p| p.1).sum::<f64>() / 4.0;
-            marks.push(
+            marks.area(
                 key,
-                Shape {
-                    clip,
-                    stroke: edge,
-                    ..Shape::filled(Path::polygon(&points), color)
-                },
+                &Path::polygon(&points),
+                color,
+                edge,
+                hatch,
+                clip,
+                chart,
             );
         }
+        self.draw_labels(chart, marks);
     }
 
     fn sample(&self, chart: &Chart, area: Rect, out: &mut Vec<Shape>) {
-        let color = chart.area_color(self.colors.first().copied(), &self.common);
-        let square = Rect::new(area.x + (area.w - area.h) / 2.0, area.y, area.h, area.h);
-        out.push(Shape::filled(Path::rect(square), color));
+        let (color, edge, hatch) = self.look(0, chart);
+        chart.sample_area(area, color, edge, hatch, out);
+    }
+
+    fn room(&self, limits: &Limits, style: &Style, size: (f64, f64)) -> [f64; 4] {
+        self.labels_room(limits, style, size)
+    }
+
+    fn obstacles(&self, chart: &Chart, out: &mut Vec<Rect>) {
+        for i in 0..self.x.len() {
+            let b = self.bar(i, chart.style.bar_width);
+            let corner = |x, y| chart.place([x, y, 0.0], 0.0).map(|p| p.0);
+            if let (Some(a), Some(b)) = (corner(b[0], b[2]), corner(b[1], b[3])) {
+                out.push(Rect::from_corners(a, b));
+            }
+        }
     }
 
     fn between(

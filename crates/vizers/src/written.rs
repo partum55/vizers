@@ -1,6 +1,7 @@
 //! Numbers as words, by the formats that Python has: `%.1f` and `{:.1f}`.
 
 use crate::error::{Error, Result};
+use crate::ticks;
 
 /// How values are written. It is read from text such as `"%.1f %%"`, `"{:,.0f} грн"` or `"{share:.0%} of {all}"`.
 #[derive(Clone, Debug, PartialEq)]
@@ -54,6 +55,9 @@ impl Spec {
     }
 
     fn write(&self, v: f64) -> String {
+        if self.kind == '~' && v.is_finite() {
+            return ticks::value(v, v / 1000.0);
+        }
         let (v, percent) = if self.kind == '%' {
             (100.0 * v, "%")
         } else {
@@ -138,6 +142,15 @@ fn general(v: f64, digits: usize) -> String {
 }
 
 impl Written {
+    /// As the axes write numbers: six digits, no zeros at the end, and thin spaces between thousands.
+    pub fn plain() -> Self {
+        let spec = Spec {
+            kind: '~',
+            ..Spec::default()
+        };
+        Self(vec![Part::Value(String::new(), spec)])
+    }
+
     /// Reads `%` formats, and those with braces if there are any. The names in braces have to be among `names`; empty ones
     /// mean the first.
     pub fn parse(text: &str, names: &[&str]) -> Result<Self> {
@@ -211,6 +224,18 @@ mod tests {
 
     fn write(format: &str, v: f64) -> String {
         Written::parse(format, &["x"]).unwrap().write(v)
+    }
+
+    #[test]
+    fn plain_numbers_are_those_of_the_axes() {
+        for (v, text) in [
+            (0.1 + 0.2, "0.3"),
+            (1234567.0, "1\u{202f}234\u{202f}567"),
+            (-2.5, "−2.5"),
+            (0.0, "0"),
+        ] {
+            assert_eq!(Written::plain().write(v), text);
+        }
     }
 
     #[test]

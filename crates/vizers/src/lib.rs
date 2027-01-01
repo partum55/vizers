@@ -37,10 +37,10 @@ mod written;
 pub use animation::{Animation, Film, Frame, Transition, frames};
 pub use arrow::{Arrow, Body, Tip, Way};
 pub use artists::{
-    Across, Area, Arrows, Artist, Bars, Bars3, Blend, Boxes, ColorBar, Common, Contours, Endless,
-    ErrorBars, Ground, Guide, Heat, Length, Levels, Line, LineLabels, Object, Panel, PanelShape,
-    Patches, Pie, PieLabels, Pivot, Pointer, Scatter, Scope, Segments, Shaded, Shades, Sheet, Side,
-    Spot, Stems, Surface, Text, Toward, Up, Violins, Wedge, Wires,
+    Across, Area, Arrows, Artist, BarLabels, Bars, Bars3, Blend, Boxes, ColorBar, Common, Contours,
+    Endless, ErrorBars, Ground, Guide, Heat, Length, Levels, Line, LineLabels, Object, Panel,
+    PanelShape, Patches, Pie, PieLabels, Pivot, Pointer, Scatter, Scope, Segments, Shaded, Shades,
+    Sheet, Side, Spot, Stems, Surface, Text, Toward, Up, Violins, Wedge, Wires,
 };
 pub use axes::{Align, Axes, Cell, Corner, Places};
 pub use axis::{Axis, Ticks};

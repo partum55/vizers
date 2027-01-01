@@ -719,7 +719,7 @@ impl Chart<'_> {
     fn values_at_bars(&self, out: &mut Vec<Shape>) {
         let size = self.style.text_size;
         for artist in self.ax.artists.iter().filter(|a| a.common().visible) {
-            let Some(bars) = artist.get::<Bars>() else {
+            let Some(bars) = artist.get::<Bars>().filter(|b| b.labels.is_empty()) else {
                 continue;
             };
             for i in 0..bars.x.len() {

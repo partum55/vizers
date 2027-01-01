@@ -434,7 +434,8 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64, agreed: Ag
                 }
             }
             Direct::Bars if sideways => {
-                for bars in ax.artists.iter().filter_map(|a| a.get::<Bars>()) {
+                let bars = ax.artists.iter().filter_map(|a| a.get::<Bars>());
+                for bars in bars.filter(|b| b.labels.is_empty()) {
                     for i in (0..bars.x.len()).filter(|&i| bars.height[i].is_finite()) {
                         let beyond = (limits.unit(0, bars.height[i]) - 1.0) * w;
                         let label = bar_label(bars, i, limits, size).width + 0.45 * size;

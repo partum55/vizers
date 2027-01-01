@@ -6,6 +6,7 @@
 
 mod areas;
 mod arrows;
+mod bar_labels;
 mod bars;
 mod bars3;
 mod boxes;
@@ -30,6 +31,7 @@ use std::fmt::Debug;
 
 pub use areas::Area;
 pub use arrows::{Arrows, Length, Pivot};
+pub use bar_labels::BarLabels;
 pub use bars::Bars;
 pub use bars3::Bars3;
 pub use boxes::Boxes;
