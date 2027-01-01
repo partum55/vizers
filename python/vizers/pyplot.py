@@ -8,7 +8,7 @@ from .colors import colormaps as cm
 from .colors import get_cmap
 
 __all__ = [
-    "axes", "axis", "bar", "cla", "clf", "close", "cm", "figure", "gca", "gcf", "get_cmap", "get_fignums", "grid", "hist", "legend",
+    "axes", "axis", "bar", "cla", "clf", "close", "cm", "figure", "gca", "gcf", "get_cmap", "get_fignums", "grid", "legend",
     "plot",
     "savefig", "scatter", "show", "style", "subplot", "subplots", "subplots_adjust", "suptitle", "tick_params",
     "tight_layout", "title", "xlabel", "xlim", "xticks", "ylabel", "ylim", "yticks",
@@ -134,10 +134,6 @@ def scatter(x, y, s=None, c=None, marker=None, **kwargs):
 
 def bar(x, height, width=None, bottom=None, **kwargs):
     return gca().bar(x, height, width, bottom, **kwargs)
-
-
-def hist(x, bins=None, range=None, density=False, **kwargs):
-    return gca().hist(x, bins, range, density, **kwargs)
 
 
 def title(label, **kwargs):

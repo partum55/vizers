@@ -2,21 +2,9 @@
 
 import math
 
-from ._artist import Artist, only, take
-from ._data import many, numbers, values
-from .colors import Colormap, Normalize, colormap_parts, norm_parts
-
-_SHADES = {"cmap": "map", "norm": "norm", "vmin": "vmin", "vmax": "vmax"}
-
-
-def _shades(given):
-    """Puts the map, the norm and its limits into the form of the core."""
-    norm = norm_parts(given.pop("norm", None), given.pop("vmin", None), given.pop("vmax", None))
-    if norm is not None:
-        given["norm"] = norm
-    if "map" in given:
-        given["map"] = colormap_parts(given["map"])
-    return given
+from ._artist import _SHADES, ScalarMappable, only, take
+from ._data import numbers, values
+from .colors import Colormap
 
 
 def _array(data):
@@ -35,31 +23,6 @@ def _matrix(data, name="the matrix"):
     if len(shape) != 2 or not all(shape):
         raise TypeError(f"{name} has rows and columns of numbers, and not the shape {tuple(shape)}")
     return *shape, data.reshape(-1)
-
-
-class ScalarMappable(Artist):
-    """An artist that draws numbers as colours."""
-
-    _keys = Artist._keys | _SHADES
-    _norm = None
-
-    def _put_all(self, given):
-        super()._put_all(_shades(given))
-
-    def set_cmap(self, cmap):
-        self.set(cmap=cmap)
-
-    def set_norm(self, norm):
-        self.set(norm=Normalize() if norm is None else norm)
-
-    def set_clim(self, vmin=None, vmax=None):
-        if vmax is None and many(vmin):
-            vmin, vmax = vmin
-        low, high = self.get_clim()
-        self.set(vmin=low if vmin is None else vmin, vmax=high if vmax is None else vmax)
-
-    def get_clim(self):
-        return self.figure._core.color_limits(self.axes._index, self._index)
 
 
 class AxesImage(ScalarMappable):
@@ -100,6 +63,8 @@ class QuadContourSet(ScalarMappable):
 
 class Quiver(ScalarMappable):
     """The arrows of a `quiver`."""
+
+    _mapped = False
 
     _keys = ScalarMappable._keys | {"color": "color", "width": "width", "pivot": "pivot", "numbers": "numbers"}
 
@@ -171,7 +136,7 @@ class Fields:
 
     def _last_mappable(self):
         for artist in reversed(self._artists):
-            if isinstance(artist, ScalarMappable):
+            if isinstance(artist, ScalarMappable) and artist._mapped:
                 return artist
         raise RuntimeError("there is nothing here that draws numbers as colours")
 
@@ -266,12 +231,9 @@ class Fields:
         size = None if fontsize is None else float(fontsize)
         CS._put("line_labels", (size, [] if levels is None else shown.tolist(), _words(fmt, shown.tolist())))
 
-    def quiver(self, *args, scale=None, scale_units=None, angles="uv", **given):
-        """An arrow at each place: `quiver(U, V)`, `quiver(X, Y, U, V)`, and after them numbers that give the colours."""
-        if len(args) not in (2, 3, 4, 5):
-            raise TypeError("quiver takes U and V, or X, Y, U and V, and then C")
+    def _field_args(self, args):
+        """`U, V`, or `X, Y, U, V`, and numbers for the colours after them, all as flat rows."""
         args = list(args)
-        look = take("quiver", given, {k: v for k, v in Quiver._keys.items() if k != "numbers"})
         shade = args.pop() if len(args) in (3, 5) else None
         u, v = (values(a) for a in args[-2:])
         if len(args) == 4:
@@ -281,12 +243,19 @@ class Fields:
         if getattr(u, "ndim", 1) == 2 and (len(x), len(y)) == u.shape[::-1] and getattr(x, "ndim", 1) == 1:
             rows, cols = u.shape
             x, y = [a for _ in range(rows) for a in x], [b for b in y for _ in range(cols)]
+        elif len(args) == 2 and u.ndim == 1:
+            y = [0.0] * len(u)
+        return numbers(x), numbers(y), numbers(u), numbers(v), shade
+
+    def quiver(self, *args, scale=None, scale_units=None, angles="uv", **given):
+        """An arrow at each place: `quiver(U, V)`, `quiver(X, Y, U, V)`, and after them numbers that give the colours."""
+        if len(args) not in (2, 3, 4, 5):
+            raise TypeError("quiver takes U and V, or X, Y, U and V, and then C")
+        look = take("quiver", given, {k: v for k, v in Quiver._keys.items() if k != "numbers"})
+        x, y, u, v, shade = self._field_args(args)
         if angles not in ("uv", "xy"):
             raise NotImplementedError("vizers has angles='uv' and angles='xy'")
-        u, v = numbers(u), numbers(v)
-        index = self.figure._core.arrows(
-            self._index, numbers(x), numbers(y), u, v, "color" in look or shade is not None
-        )
+        index = self.figure._core.arrows(self._index, x, y, u, v, "color" in look or shade is not None)
         first = {} if shade is None else {"numbers": numbers(shade)}
         first["along_axes"] = angles == "xy"
         if scale is not None:
@@ -304,7 +273,9 @@ def _colorbar(mappable, ax, label="", ticks=None, shrink=1.0, extend=None, orien
     # How far away and how wide the bar is belongs to the layout.
     only("colorbar", [k for k in rest if k not in ("fraction", "pad", "aspect")])
     if not isinstance(mappable, ScalarMappable):
-        raise TypeError("a colour bar is for what imshow, pcolormesh, contour, contourf or quiver gives")
+        raise TypeError("a colour bar is for what draws numbers as colours, such as what imshow gives")
+    if not mappable._mapped:
+        raise ValueError("this has no numbers for a colour bar: give them, as in scatter(x, y, c=numbers)")
     if orientation not in (None, "vertical") or location not in (None, "right"):
         raise NotImplementedError("vizers has colour bars at the right only")
     if ax is not None and ax is not mappable.axes:

@@ -28,6 +28,9 @@ pub struct Bars {
     pub touching: bool,
     /// Whether the bars lie: `x` is then where they are on the `y` axis, and `height` how far they go across.
     pub sideways: bool,
+    /// The room that each bar has on its axis, where that is not the distance of two: bars of several series stand between
+    /// each other.
+    pub room: Option<f64>,
     pub common: Common,
 }
 
@@ -140,6 +143,7 @@ impl Axes {
             edge,
             touching: false,
             sideways: false,
+            room: None,
             common,
         })
     }
@@ -171,6 +175,7 @@ impl Artist for Bars {
             // Half a step beside the first and the last bar.
             let steps = self.x.windows(2).map(|w| (w[1] - w[0]).abs());
             let step = steps.filter(|d| *d > 0.0).fold(1.0, f64::min);
+            let step = self.room.unwrap_or(step);
             self.x.iter().for_each(|x| {
                 [x - step / 2.0, x + step / 2.0]
                     .into_iter()
@@ -201,10 +206,18 @@ impl Artist for Bars {
                 continue;
             }
             let mut points: Vec<Point> = places.iter().map(|p| p.0).collect();
-            let width = (points[1].x - points[0].x).abs();
-            if self.touching && !self.sideways && chart.space.is_flat() && width > 3.0 {
-                // A sliver of the slide between neighbours.
-                let inset = if points[0].x < points[1].x { 0.5 } else { -0.5 };
+            // A sliver of the slide between neighbours.
+            let inset = |from: f64, to: f64| match (to - from).abs() {
+                d if d > 3.0 => 0.5 * (to - from).signum(),
+                _ => 0.0,
+            };
+            if self.touching && chart.space.is_flat() && self.sideways {
+                let inset = inset(points[0].y, points[3].y);
+                for (k, p) in points.iter_mut().enumerate() {
+                    p.y += if k < 2 { inset } else { -inset };
+                }
+            } else if self.touching && chart.space.is_flat() {
+                let inset = inset(points[0].x, points[1].x);
                 for (k, p) in points.iter_mut().enumerate() {
                     p.x += if k == 0 || k == 3 { inset } else { -inset };
                 }

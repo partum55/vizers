@@ -1,10 +1,12 @@
+use super::scale::{Shaded, Shades};
 use super::{Artist, Common, Scope, common_setters, one_or_each, pick, same_length};
 use crate::axes::Axes;
 use crate::color::{Color, Paint};
 use crate::data::Data;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::geom::{Point, Rect};
 use crate::layout::{Chart, Extent, MarkerLook, Marks, Place};
+use crate::norm::Norm;
 use crate::scene::{Shape, Stroke};
 use crate::style::{Marker, Style};
 use crate::tween;
@@ -21,6 +23,9 @@ pub struct Scatter {
     /// Diameters in points: one for all, or one for each.
     pub sizes: Vec<f64>,
     pub marker: Option<Marker>,
+    /// A number for each point that decides its colour, in place of `colors`.
+    numbers: Option<Vec<f64>>,
+    shades: Shades,
     pub common: Common,
 }
 
@@ -37,6 +42,18 @@ impl Scatter {
         one_or_each("colours", colors.len(), self.x.len())?;
         self.colors = colors;
         Ok(self)
+    }
+
+    /// Colours each point by a number of its own. One whose number is missing is not drawn.
+    pub fn set_numbers(&mut self, numbers: Vec<f64>) -> Result<&mut Self> {
+        same_length(("x", self.x.len()), ("the numbers", numbers.len()))?;
+        self.shades.fit(self.shades.norm().clone(), &numbers)?;
+        self.numbers = Some(numbers);
+        Ok(self)
+    }
+
+    pub fn numbers(&self) -> Option<&[f64]> {
+        self.numbers.as_deref()
     }
 
     /// The diameter in points.
@@ -62,6 +79,9 @@ impl Scatter {
         same_length(("x", x.len()), ("y", y.len()))?;
         one_or_each("colours", self.colors.len(), x.len())?;
         one_or_each("sizes", self.sizes.len(), x.len())?;
+        if let Some(numbers) = &self.numbers {
+            same_length(("x", x.len()), ("the numbers", numbers.len()))?;
+        }
         if let Some(z) = &self.z {
             same_length(("x", x.len()), ("z", z.len()))?;
         }
@@ -91,7 +111,7 @@ impl Axes {
 
     fn add_scatter(&mut self, x: Vec<f64>, y: Vec<f64>, z: Option<Vec<f64>>) -> &mut Scatter {
         let common = self.common(3.0);
-        let (colors, sizes, edge, edge_width, marker) = Default::default();
+        let (colors, sizes, edge, edge_width, marker, numbers) = Default::default();
         self.add(Scatter {
             x,
             y,
@@ -101,6 +121,8 @@ impl Axes {
             edge_width,
             sizes,
             marker,
+            numbers,
+            shades: Shades::plain(),
             common,
         })
     }
@@ -121,6 +143,25 @@ impl Scatter {
     }
 }
 
+impl Shaded for Scatter {
+    fn shades(&self) -> &Shades {
+        &self.shades
+    }
+
+    fn shades_mut(&mut self) -> &mut Shades {
+        &mut self.shades
+    }
+
+    fn set_norm(&mut self, norm: Norm) -> Result<()> {
+        let Some(numbers) = &self.numbers else {
+            return Err(Error::value(
+                "these points have no numbers to colour them by",
+            ));
+        };
+        self.shades.fit(norm, numbers)
+    }
+}
+
 impl Artist for Scatter {
     fn common(&self) -> &Common {
         &self.common
@@ -128,6 +169,24 @@ impl Artist for Scatter {
 
     fn common_mut(&mut self) -> &mut Common {
         &mut self.common
+    }
+
+    fn shades_end(&self) -> Option<(f64, f64)> {
+        self.numbers.as_ref().and(self.shades.ends())
+    }
+
+    fn end_shades(&mut self, ends: (f64, f64)) {
+        self.shades.end_at(ends);
+    }
+
+    fn side(&self, style: &Style) -> f64 {
+        self.shades.side(&self.shades.filling(style, 1.0), style)
+    }
+
+    fn draw_side(&self, chart: &Chart, area: Rect, out: &mut Vec<Shape>) {
+        let filling = self.shades.filling(chart.style, self.common.alpha);
+        self.shades
+            .draw_side(&filling, self.common.alpha, chart, area, out);
     }
 
     fn extent(&self, axis: usize, _: Scope, extent: &mut Extent) {
@@ -141,6 +200,7 @@ impl Artist for Scatter {
     }
 
     fn draw(&self, chart: &Chart, marks: &mut Marks) {
+        let map = self.shades.map(chart.style);
         // All points of one look are one shape.
         let mut groups: Vec<((f64, Color), Vec<Place>)> = Vec::new();
         for i in 0..self.x.len() {
@@ -152,7 +212,15 @@ impl Artist for Scatter {
                 continue;
             };
             let size = pick(&self.sizes, i).unwrap_or(chart.style.marker_size);
-            let color = chart.color(pick(&self.colors, i), &self.common);
+            let color = match self.numbers.as_ref().and_then(|n| n.get(i)) {
+                Some(&v) => map
+                    .at(self.shades.fitted().apply(v))
+                    .fade(self.common.alpha),
+                None => chart.color(pick(&self.colors, i), &self.common),
+            };
+            if color.a == 0 && self.edge.is_none() {
+                continue;
+            }
             match groups.last_mut() {
                 Some(g) if g.0 == (size, color) => g.1.push(place),
                 _ => groups.push(((size, color), vec![place])),
@@ -167,7 +235,10 @@ impl Artist for Scatter {
         let size = pick(&self.sizes, 0)
             .unwrap_or(chart.style.marker_size)
             .clamp(4.0, chart.style.text_size);
-        let color = chart.color(self.colors.first().copied(), &self.common);
+        let color = match &self.numbers {
+            Some(_) => self.shades.map(chart.style).at(0.5).fade(self.common.alpha),
+            None => chart.color(self.colors.first().copied(), &self.common),
+        };
         let middle = Point::new(area.x + area.w / 2.0, area.y + area.h / 2.0);
         out.push(self.look(chart, size, color).at(vec![middle]));
     }

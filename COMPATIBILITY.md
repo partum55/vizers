@@ -10,9 +10,8 @@ What is not there raises an error that says so. vizers never ignores an argument
 | matplotlib | vizers |
 | --- | --- |
 | `plot` | `y`, `x, y`, formats such as `"r--o"`, several in one call, columns; `color`, `linewidth`, `linestyle`, `marker`, `markersize`, `alpha`, `label`, `zorder` and their short names |
-| `scatter` | `s`, `c` as colours, `marker`, `edgecolors`, `linewidths`, `alpha`, `label` |
+| `scatter` | `s`, `c` as colours or as numbers with `cmap`, `norm`, `vmin` and `vmax`, `marker`, `edgecolors`, `linewidths`, `alpha`, `label` |
 | `bar` | names or numbers, `width`, `bottom`, `align`, `color` for all or each, `edgecolor`, `linewidth` |
-| `hist` | `bins` as a number or edges, `range`, `density`; one data set at a time. Counts equal NumPy's |
 | `figure`, `subplots`, `subplot`, `add_subplot` | `figsize`, `dpi`, `sharex`, `sharey`, `squeeze`, charts over several cells |
 | `title`, `xlabel`, `ylabel`, `suptitle`, `legend`, `grid`, `axis` | without arguments for fonts |
 | `xlim`, `ylim`, `xticks`, `yticks`, `tick_params` | limits, places, names, `rotation` along `x` |
@@ -21,6 +20,28 @@ What is not there raises an error that says so. vizers never ignores an argument
 | `gca`, `gcf`, `close`, `clf`, `cla` | yes |
 
 Data are lists, and arrays of numers, NumPy and pandas. Names make an axis of names.
+
+## Counting, and rows of marks
+
+| Function | Works | Not yet |
+| --- | --- | --- |
+| `hist` | one data set or several, names too; `bins` as a number, edges or any rule of NumPy, `range`, `density`, `weights`, `cumulative`, `bottom`, all four of `histtype`, `align`, `orientation`, `rwidth`, `stacked`, `color`, `label`. Counts equal NumPy's | `log` waits for logarithmic axes; `hatch` |
+| `hist2d` | `bins` of every form, `range`, `density`, `weights`, `cmin`, `cmax`, and what `pcolormesh` takes | |
+| `hexbin` | `C`, `reduce_C_function`, `gridsize`, `bins` as `"log"`, a number or edges, `extent`, `mincnt`, `edgecolors`, `linewidths`, colours | `marginals`, `xscale`, `yscale` |
+| `stairs` | `edges`, `orientation`, `baseline` (one, one for each, or `None`), `fill`, colours, `linewidth`, `linestyle` | `hatch` |
+| `eventplot` | all arguments | |
+| `ecdf` | `weights`, `complementary`, `orientation`, `compress`, and what `plot` takes | |
+| `grouped_bar` | lists, a dict or a table; `positions`, `group_spacing`, `bar_spacing`, `tick_labels`, `labels`, `orientation`, `colors` | |
+| `spy` | `precision`, `marker`, `markersize`, `aspect`, `origin`, sparse matrices | |
+| `barbs` | `X`, `Y`, `C`, `length`, `pivot` as a word, `barbcolor`, `flagcolor`, `sizes`, `fill_empty`, `rounding`, `barb_increments`, `flip_barb`, colours | |
+
+What differs in them:
+
+- `hexbin` has 30 hexagons across in place of 100, and does not draw those without a point; `mincnt=0` is the same as 1.
+- `spy` takes the two ends of the style's map in place of white and black.
+- All rows of an `eventplot` have one colour. Bars in a group are a sliver apart (`bar_spacing=0.08`).
+- `ecdf(compress=True)` gives each value the share of all that are equal to it. matplotlib 3.11 gives it that of the first.
+- Rules such as `bins="auto"` have no bins narrower than 1 for whole numbers, also if they are given as floats.
 
 ## Statistical charts
 
@@ -62,8 +83,8 @@ Of its own, vizers has `values=True` for `imshow` and `pcolormesh`, which writes
 
 **Not there:** `shading="gouraud"`, `hatches`, `corner_mask=False`, `negative_linestyles`, `extent` and `origin` of contours, a
 line style for each contour, an `alpha` for each cell, other kinds of `interpolation`, `units`, `headwidth` and its like,
-`quiverkey`, `streamplot`, `tricontour`, `hexbin`, colour bars below a chart, in axes of their own (`cax`) or shared by
-several charts, and `scatter(c=numbers)`.
+`quiverkey`, `streamplot`, `tricontour`, and colour bars below a chart, in axes of their own (`cax`) or shared by several
+charts.
 
 **Different on purpose:**
 
@@ -125,11 +146,9 @@ not tried in the programs themselves:
 
 ## What is not there yet
 
-- **Kinds of charts:** `hexbin`, `hist2d`, `streamplot`, `tricontour`, `eventplot`, polar axes, and all else that is not named on
-  this page.
+- **Kinds of charts:** `streamplot`, `tricontour`, polar axes, and all else that is not named on this page.
 - **Things on a chart:** `text`, `annotate`, `axhline`, `axvline`, a second axis with `twinx`.
 - **Axes:** logarithmic ones, and dates: pass dates as strings.
-- **Colours for numbers** in a flat `scatter(c=numbers, cmap=...)`.
 - **Text:** `$x^2$` is drawn as it stands. There is one font, and its sizes belong to the style.
 - **`rcParams`**, and matplotlib's style sheets.
 - **PDF** and other formats.

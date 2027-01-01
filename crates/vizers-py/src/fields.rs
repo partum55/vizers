@@ -3,22 +3,25 @@
 use pyo3::exceptions::{PyIndexError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use vizers::{
-    Arrows, Artist, Blend, Color, ColorBar, Colormap, Contours, Heat, Length, Levels, LineLabels,
-    Matrix, Norm, Paint, Pivot, Shaded, Spread,
+    Arrows, Artist, Barbs, Blend, Color, ColorBar, Colormap, Contours, Heat, Hexes, Length, Levels,
+    LineLabels, Matrix, Norm, Paint, Pivot, Scatter, Shaded, Spread,
 };
 
 use crate::Figure;
 use crate::added;
 use crate::convert::{Floats, Painted, Values, dash, fixed, paints, size, wrong};
 
+/// The artist as one that draws numbers as colours, if its kind is in this list.
 fn shaded<'a>(artist: &'a mut (dyn Artist + 'static)) -> Option<&'a mut dyn Shaded> {
-    if artist.get::<Heat>().is_some() {
-        return artist.get_mut::<Heat>().map(|a| a as _);
+    macro_rules! first {
+        ($($kind:ty),*) => {$(
+            if artist.get::<$kind>().is_some() {
+                return artist.get_mut::<$kind>().map(|a| a as _);
+            }
+        )*};
     }
-    if artist.get::<Contours>().is_some() {
-        return artist.get_mut::<Contours>().map(|a| a as _);
-    }
-    artist.get_mut::<Arrows>().map(|a| a as _)
+    first!(Heat, Contours, Arrows, Scatter, Hexes, Barbs);
+    None
 }
 
 /// A name, or a name, all colours, and those for values under, over and missing.

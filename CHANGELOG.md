@@ -19,3 +19,6 @@ All notable changes to this project will be documented in this file.
 - `vizers.animation`: `FuncAnimation`, and `Transition` between states of a chart with easing.
 - Animations as transparent GIF, as MP4 and as animated PNG, with axes and colours that stand still and nothing to
   install.
+- Counting charts: `hexbin`, `hist2d`, `stairs`, `ecdf`, `grouped_bar`, `spy`, and `hist` of several data sets, stacked, weighted,
+  cumulative or as outlines, with NumPy's rules for bins.
+- `eventplot`, `barbs`, and points coloured by numbers with `scatter(c=..., cmap=...)`.

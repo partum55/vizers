@@ -1,6 +1,7 @@
 """What all kinds of artists share."""
 
-from ._data import colors, numbers
+from ._data import are_numbers, colors, many, numbers
+from .colors import Normalize, colormap_parts, norm_parts
 
 
 def only(name, rest):
@@ -17,7 +18,9 @@ _ALIASES = {
     "fc": "facecolor",
     "ec": "edgecolor",
     "edgecolors": "edgecolor",
+    "facecolors": "facecolor",
     "linewidths": "linewidth",
+    "linestyles": "linestyle",
 }
 
 
@@ -121,10 +124,64 @@ class Line2D(Artist):
         self.set(marker=marker)
 
 
-class PathCollection(Artist):
+_SHADES = {"cmap": "map", "norm": "norm", "vmin": "vmin", "vmax": "vmax"}
+
+
+def _shades(given):
+    """Puts the map, the norm and its limits into the form of the core."""
+    norm = norm_parts(given.pop("norm", None), given.pop("vmin", None), given.pop("vmax", None))
+    if norm is not None:
+        given["norm"] = norm
+    if "map" in given:
+        given["map"] = colormap_parts(given["map"])
+    return given
+
+
+class ScalarMappable(Artist):
+    """An artist that draws numbers as colours."""
+
+    _keys = Artist._keys | _SHADES
+    _mapped = True  # whether it has numbers, and not colours alone
+
+    def _put(self, key, value):
+        super()._put(key, value)
+        if key == "numbers":
+            self._mapped = True
+
+    def _put_all(self, given):
+        super()._put_all(_shades(given))
+
+    def set_cmap(self, cmap):
+        self.set(cmap=cmap)
+
+    def set_norm(self, norm):
+        self.set(norm=Normalize() if norm is None else norm)
+
+    def set_clim(self, vmin=None, vmax=None):
+        if vmax is None and many(vmin):
+            vmin, vmax = vmin
+        low, high = self.get_clim()
+        self.set(vmin=low if vmin is None else vmin, vmax=high if vmax is None else vmax)
+
+    def get_clim(self):
+        return self.figure._core.color_limits(self.axes._index, self._index)
+
+
+class PathCollection(ScalarMappable):
     """The points of a scatter."""
 
-    _keys = Artist._keys | {"color": "color", "edgecolor": "edge", "linewidth": "edge_width", "marker": "marker"}
+    _keys = ScalarMappable._keys | {
+        "color": "color",
+        "facecolor": "color",
+        "edgecolor": "edge",
+        "linewidth": "edge_width",
+        "marker": "marker",
+    }
+    _mapped = False
+
+    def set_array(self, data):
+        """A number for each point that gives its colour."""
+        self._put("numbers", numbers(data))
 
     def set_offsets(self, offsets):
         """Other points: a row of `x` and `y` for each."""
@@ -139,6 +196,25 @@ class PathCollection(Artist):
 
     def set_facecolor(self, color):
         self.set(color=color)
+
+
+def scatter_look(n, s, c, marker, given):
+    """The look of `n` points for the core, and whether they have one colour of their own."""
+    if are_numbers(c, n):
+        first, own = {"numbers": numbers(c)}, True
+        given = {k: v for k, v in given.items() if k != "plotnonfinite" or v}
+    else:
+        only("scatter with colours that are not numbers", [k for k in given if k in _SHADES and given[k] is not None])
+        first, own = {}, None
+        given = {"color": c} | given
+    look = first | take("scatter", {"marker": marker} | given, PathCollection._keys)
+    if look.get("edge") == "face":
+        del look["edge"]
+    if s is not None:
+        look["sizes"] = numbers(s) ** 0.5
+    if own is None:
+        own = "color" in look and colors(look["color"])[1] is None
+    return look, own
 
 
 class Rectangle:

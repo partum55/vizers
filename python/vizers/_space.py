@@ -4,9 +4,8 @@ import math
 
 import numers as nm
 
-from . import _vizers
-from ._artist import Artist, Line2D, PathCollection, only, take
-from ._data import colors, many, numbers, parse_format, values
+from ._artist import Artist, Line2D, PathCollection, only, scatter_look, take
+from ._data import colors, numbers, parse_format, values
 
 
 class Line3D(Line2D):
@@ -116,18 +115,8 @@ class Axes3D:
         """Points. `c` is a colour, one for each point, or numbers that `cmap` turns into colours."""
         _only_up("scatter", zdir)
         only("scatter", ["depthshade"] * bool(depthshade))
-        cmap, vmin, vmax = given.pop("cmap", None), given.pop("vmin", None), given.pop("vmax", None)
         x, y, z = _points(xs, ys, zs)
-        if _are_numbers(c, len(x)):
-            c = _vizers.mapped(numbers(c), _map_name(cmap or "viridis"), vmin, vmax)
-        else:
-            only("scatter with colours that are not numbers", _named(cmap=cmap, vmin=vmin, vmax=vmax))
-        look = take("scatter", {"color": c, "marker": marker} | given, PathCollection._keys)
-        if look.get("edge") == "face":
-            del look["edge"]
-        if s is not None:
-            look["sizes"] = numbers(s) ** 0.5
-        own = "color" in look and colors(look["color"])[1] is None
+        look, own = scatter_look(len(x), s, c, marker, given)
         return self._add(Path3DCollection, self.figure._core.scatter3(self._index, x, y, z, own), look)
 
     def plot_surface(self, X, Y, Z, *, cmap=None, vmin=None, vmax=None, antialiased=None, **given):
@@ -264,13 +253,6 @@ def _named(**given):
 
 def _map_name(cmap):
     return cmap if isinstance(cmap, str) else getattr(cmap, "name", cmap)
-
-
-def _are_numbers(c, n):
-    if c is None or isinstance(c, str) or not many(c):
-        return False
-    c = values(c)
-    return not isinstance(c, list) and c.ndim == 1 and len(c) == n
 
 
 MIXINS = []

@@ -1,3 +1,5 @@
+use crate::stat::BinRule;
+
 /// The values of an axis: numbers, or names that stand at 0, 1, 2, ...
 ///
 /// Made from vectors, slices and arrays of numbers or text, and with the feature `numers` from a `numers::Array`.
@@ -99,11 +101,60 @@ pub struct Histogram {
     pub edges: Vec<f64>,
 }
 
-/// The bins of a histogram: how many, or where they begin and the last one ends.
+/// The bins of a histogram: how many, where they begin and the last one ends, or a rule that finds them.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Bins {
     Count(usize),
     Edges(Vec<f64>),
+    Rule(BinRule),
+}
+
+/// Where the bins of `data` begin and the last one ends, as `numpy.histogram_bin_edges` has it.
+pub fn bin_edges(data: &[f64], bins: &Bins, range: Option<(f64, f64)>) -> crate::Result<Vec<f64>> {
+    let count = match bins {
+        Bins::Count(0) => return Err(crate::Error::value("a histogram needs at least one bin")),
+        Bins::Count(n) => *n,
+        Bins::Rule(_) => 0,
+        Bins::Edges(edges) => {
+            if edges.len() < 2 || !edges.iter().all(|e| e.is_finite()) || !edges.is_sorted() {
+                return Err(crate::Error::value(
+                    "the edges of bins must be at least two finite numbers in rising order",
+                ));
+            }
+            return Ok(edges.clone());
+        }
+    };
+    let finite = || data.iter().copied().filter(|v| v.is_finite());
+    let (mut lo, mut hi) = range.unwrap_or_else(|| match finite().next() {
+        Some(_) => (
+            finite().fold(f64::INFINITY, f64::min),
+            finite().fold(f64::NEG_INFINITY, f64::max),
+        ),
+        None => (0.0, 1.0),
+    });
+    if !(lo <= hi && lo.is_finite() && hi.is_finite()) {
+        return Err(crate::Error::value(
+            "the range of a histogram must be finite and not end before it begins",
+        ));
+    }
+    if lo == hi {
+        (lo, hi) = (lo - 0.5, hi + 0.5);
+    }
+    let count = match bins {
+        Bins::Rule(rule) => {
+            let inside: Vec<f64> = finite().filter(|v| (lo..=hi).contains(v)).collect();
+            rule.count(&inside, (lo, hi))
+        }
+        _ => count,
+    };
+    let edge = |i: usize| {
+        if i == count {
+            hi
+        } else {
+            lo + (hi - lo) * i as f64 / count as f64
+        }
+    };
+    Ok((0..=count).map(edge).collect())
 }
 
 /// Counts as `numpy.histogram` does: every bin has its left edge, and the last one both. What is not finite is left out.
@@ -113,44 +164,7 @@ pub fn histogram(
     range: Option<(f64, f64)>,
     density: bool,
 ) -> crate::Result<Histogram> {
-    let edges = match bins {
-        Bins::Count(0) => return Err(crate::Error::value("a histogram needs at least one bin")),
-        Bins::Count(n) => {
-            let finite = || data.iter().copied().filter(|v| v.is_finite());
-            let (mut lo, mut hi) = range.unwrap_or_else(|| match finite().next() {
-                Some(_) => (
-                    finite().fold(f64::INFINITY, f64::min),
-                    finite().fold(f64::NEG_INFINITY, f64::max),
-                ),
-                None => (0.0, 1.0),
-            });
-            if !(lo <= hi && lo.is_finite() && hi.is_finite()) {
-                return Err(crate::Error::value(
-                    "the range of a histogram must be finite and not end before it begins",
-                ));
-            }
-            if lo == hi {
-                (lo, hi) = (lo - 0.5, hi + 0.5);
-            }
-            (0..=*n)
-                .map(|i| {
-                    if i == *n {
-                        hi
-                    } else {
-                        lo + (hi - lo) * i as f64 / *n as f64
-                    }
-                })
-                .collect()
-        }
-        Bins::Edges(edges) => {
-            if edges.len() < 2 || !edges.iter().all(|e| e.is_finite()) || !edges.is_sorted() {
-                return Err(crate::Error::value(
-                    "the edges of bins must be at least two finite numbers in rising order",
-                ));
-            }
-            edges.clone()
-        }
-    };
+    let edges = bin_edges(data, bins, range)?;
     let last = edges.len() - 1;
     let mut counts = vec![0.0; last];
     for &v in data {

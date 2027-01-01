@@ -143,6 +143,21 @@ impl Shades {
         })
     }
 
+    /// For thin marks that have no numbers yet.
+    pub(super) fn plain() -> Self {
+        let norm = Norm::default();
+        let Ok(fitted) = norm.fit([]) else {
+            unreachable!("a norm without limits takes 0 and 1")
+        };
+        Self {
+            map: None,
+            bar: None,
+            norm,
+            fitted,
+            thin: true,
+        }
+    }
+
     /// The map in this style. Norms about a middle have one of two hues.
     pub(super) fn map(&self, style: &Style) -> Colormap {
         if let Some(map) = &self.map {

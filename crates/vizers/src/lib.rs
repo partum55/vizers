@@ -30,9 +30,10 @@ mod tween;
 
 pub use animation::{Animation, Film, Frame, Transition, frames};
 pub use artists::{
-    Area, Arrows, Artist, Bars, Bars3, Blend, Boxes, ColorBar, Common, Contours, ErrorBars, Heat,
-    Length, Levels, Line, LineLabels, Object, Pie, PieLabels, Pivot, Scatter, Scope, Shaded,
-    Shades, Sheet, Side, Stems, Surface, Violins, Wedge, Wires,
+    Area, Arrows, Artist, Barbs, Bars, Bars3, Blend, Boxes, ColorBar, Common, Contours, ErrorBars,
+    Events, Heat, Hexes, HistKind, HistLook, Length, Levels, Line, LineLabels, Object, Pie,
+    PieLabels, Pivot, Reduce, Scatter, Scope, Shaded, Shades, Sheet, Side, Stairs, Stems, Surface,
+    Violins, Wedge, Wires,
 };
 pub use axes::{Align, Axes, Cell, Corner, Legend};
 pub use axis::{Axis, Ticks};
@@ -40,7 +41,7 @@ pub use backend::{Format, Image};
 pub use color::{Color, Paint};
 pub use colormap::Colormap;
 pub use contour::{Curve, Grid};
-pub use data::{Bins, Data, Histogram, histogram};
+pub use data::{Bins, Data, Histogram, bin_edges, histogram};
 pub use easing::Easing;
 pub use error::{Error, Result};
 pub use figure::Figure;
@@ -51,6 +52,8 @@ pub use norm::{FittedNorm, Norm, Spread};
 pub use scene::{Picture, Scene, Shape, Stroke};
 pub use space::{Camera, Placed, Space, View};
 pub use stat::{
-    Bandwidth, Baseline, BoxStats, Steps, ViolinStats, Whiskers, box_stats, violin_stats,
+    Bandwidth, Baseline, BinRule, BoxStats, Counting, Cumulative, HexBins, Histogram2, Histograms,
+    Steps, ViolinStats, Whiskers, box_stats, hex_bins, histogram2, histograms, shares_up_to,
+    violin_stats,
 };
 pub use style::{Dash, Look, Marker, Style};

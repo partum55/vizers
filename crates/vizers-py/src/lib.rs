@@ -3,6 +3,7 @@
 
 mod animation;
 mod artists;
+mod bins;
 mod convert;
 mod fields;
 mod space;
@@ -11,7 +12,7 @@ mod stats;
 use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
-use vizers::{Axes, Axis, Bins, Cell, Legend, Scene, Style, Ticks};
+use vizers::{Axes, Axis, Cell, Legend, Scene, Style, Ticks};
 
 use crate::convert::{Floats, align, fixed, size, style, wrong};
 
@@ -204,22 +205,6 @@ impl Figure {
     }
 }
 
-/// Counts and edges, as `numpy.histogram` gives them.
-#[pyfunction]
-fn histogram(
-    data: Floats,
-    bins: &Bound<'_, PyAny>,
-    range: Option<(f64, f64)>,
-    density: bool,
-) -> PyResult<(Vec<f64>, Vec<f64>)> {
-    let bins = match bins.extract::<usize>() {
-        Ok(n) => Bins::Count(n),
-        Err(_) => Bins::Edges(bins.extract::<Floats>()?.0),
-    };
-    let h = vizers::histogram(&data.0, &bins, range, density).map_err(wrong)?;
-    Ok((h.counts, h.edges))
-}
-
 /// Raises if this is not a style.
 #[pyfunction]
 fn check_style(value: &Bound<'_, PyAny>) -> PyResult<()> {
@@ -238,9 +223,8 @@ fn _vizers(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Figure>()?;
     m.add_class::<animation::Film>()?;
     fields::register(m)?;
-    m.add_function(wrap_pyfunction!(histogram, m)?)?;
+    bins::register(m)?;
     m.add_function(wrap_pyfunction!(check_style, m)?)?;
     m.add_function(wrap_pyfunction!(animation::check_easing, m)?)?;
-    m.add_function(wrap_pyfunction!(space::mapped, m)?)?;
     Ok(())
 }

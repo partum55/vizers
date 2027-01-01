@@ -149,6 +149,44 @@ ax.bar3d(X, Y, np.zeros_like(X), 0.8, 0.8, X + Y + 1, shade=True, color='steelbl
 ax.set_xticks([0, 1, 2, 3], ['a', 'b', 'c', 'd'])
 ax.set_zticks([0, 2, 4])
 """,
+    "colours by numbers": """
+s = plt.scatter(x, x, c=x, cmap='viridis', s=20, vmin=0, vmax=4, edgecolors='none')
+plt.colorbar(s, label='n')
+plt.scatter(x, x, c=x + 1, norm='log')
+""",
+    "histograms": """
+n, bins, patches = plt.hist([noise, noise + 1], bins=8, label=['a', 'b'], color=['r', 'g'])
+assert len(n) == 2 and len(patches) == 2
+plt.hist(noise, bins='auto', histtype='step', cumulative=True, density=True, label='step', linewidth=2)
+plt.hist([noise, noise], stacked=True, histtype='stepfilled', orientation='vertical')
+plt.hist(noise, weights=np.ones_like(noise) / len(noise), rwidth=0.8, align='left')
+plt.hist(['a', 'b', 'a'])
+""",
+    "counts of pairs": """
+h, xs, ys, im = plt.hist2d(noise, noise[::-1], bins=(10, 12), cmin=1, cmap='Blues')
+assert np.asarray(h).shape == (10, 12)
+plt.colorbar(im)
+hb = plt.hexbin(noise, noise[::-1], gridsize=20, cmap='inferno', bins='log', mincnt=1)
+plt.hexbin(noise, noise, C=noise, reduce_C_function=np.std, gridsize=(5, 3), linewidths=0.2, extent=(-3, 3, -3, 3))
+plt.colorbar(hb, label='log10(N)')
+""",
+    "stairs": "plt.stairs([1, 3, 2]); plt.stairs([1, 2], [0, 2, 3], fill=True, baseline=[0.5, 1], color='r', label='s')",
+    "events": """
+plt.eventplot([[1, 2, 3], [2, 4]], colors=['C0', 'C1'], lineoffsets=[1, 3], linelengths=[1, 0.5], linewidths=2)
+plt.eventplot([1, 2, 4], orientation='vertical', lineoffsets=8)
+""",
+    "shares": "plt.ecdf(noise, label='a'); plt.ecdf(noise, complementary=True, orientation='horizontal', color='k')",
+    "bars in groups": """
+plt.gca().grouped_bar([[1, 2, 3], [3, 2, 1]], tick_labels=['a', 'b', 'c'], labels=['x', 'y'], colors=['r', 'b'])
+plt.legend()
+""",
+    "zeros": "plt.spy(np.eye(9)); plt.figure(); plt.spy(np.eye(9), marker='o', markersize=3)",
+    "wind": """
+X, Y = np.meshgrid(x, x)
+plt.barbs(X, Y, X * 10, Y * -9, length=6, pivot='middle')
+plt.barbs(x, x, x, x, x, cmap='viridis', flip_barb=True, sizes=dict(emptybarb=0.25, spacing=0.2, height=0.3))
+plt.barbs(x, x, flagcolor='r', barbcolor=['b', 'g'][0], barb_increments=dict(half=10, full=20, flag=100))
+""",
 }  # fmt: skip
 
 NOT_YET = {
@@ -164,13 +202,11 @@ NOT_YET = {
     "log scale": "plt.plot(x, x); plt.yscale('log')",
     "twinx": "fig, ax = plt.subplots(); ax.twinx()",
     "dates": "plt.plot(np.array(['2026-01-01', '2026-01-02'], dtype='datetime64[D]'), [1, 2])",
-    "colour map": "plt.scatter(x, x, c=x, cmap='viridis')",
     "polar": "plt.figure().add_subplot(projection='polar')",
     "contours in space": "plt.figure().add_subplot(projection='3d').contour(*np.meshgrid(x, x), np.eye(5))",
     "rcParams": "plt.rcParams['font.size'] = 12",
     "font size": "plt.title('T', fontsize=20)",
     "error bars of bars": "plt.bar(x, x, yerr=.1)",
-    "step histogram": "plt.hist(noise, histtype='step')",
     "pdf": "plt.plot(x, x); plt.savefig(io.BytesIO(), format='pdf')",
 }
 

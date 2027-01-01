@@ -3,7 +3,7 @@
 
 use pyo3::exceptions::PyIndexError;
 use pyo3::prelude::*;
-use vizers::{Artist, Bars, Histogram, Line, Marker, Scatter};
+use vizers::{Artist, Bars, Line, Marker, Scatter};
 
 use crate::convert::{Floats, Painted, Values, dash, fixed, paints, size, wrong};
 use crate::{Figure, added, fields, stats};
@@ -27,6 +27,10 @@ pub const SETTERS: &[Setter] = &[
     stats::stems,
     stats::wedge,
     crate::space::bodies,
+    crate::bins::hexes,
+    crate::bins::stairs,
+    crate::bins::events,
+    crate::bins::barbs,
 ];
 
 pub fn marker(value: &Bound<'_, PyAny>) -> PyResult<Marker> {
@@ -89,6 +93,7 @@ fn scatter(
     match key {
         "color" => a.colors = vec![value.extract::<Painted>()?.0],
         "colors" => drop_ref(a.colors(paints(value)?).map_err(wrong)?),
+        "numbers" => drop_ref(a.set_numbers(value.extract::<Floats>()?.0).map_err(wrong)?),
         "sizes" => drop_ref(a.sizes(value.extract::<Floats>()?.0).map_err(wrong)?),
         "marker" => a.marker = Some(marker(value)?),
         "edge" => a.edge = Some(fixed(value)?),
@@ -160,21 +165,6 @@ impl Figure {
     ) -> PyResult<usize> {
         let ax = self.axes(ax)?;
         ax.barh(y.0, width.0).map_err(wrong)?;
-        Ok(added(ax, own_color))
-    }
-
-    fn histogram(
-        &mut self,
-        ax: usize,
-        counts: Floats,
-        edges: Floats,
-        own_color: bool,
-    ) -> PyResult<usize> {
-        let ax = self.axes(ax)?;
-        ax.hist_bars(&Histogram {
-            counts: counts.0,
-            edges: edges.0,
-        });
         Ok(added(ax, own_color))
     }
 

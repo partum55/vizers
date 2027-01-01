@@ -144,23 +144,3 @@ impl Figure {
         Ok(added(ax, own_color))
     }
 }
-
-/// Numbers as the colours of a map, each as red, green, blue and alpha from 0 to 1.
-#[pyfunction]
-pub fn mapped(
-    values: Floats,
-    map: &str,
-    lo: Option<f64>,
-    hi: Option<f64>,
-) -> PyResult<Vec<[f64; 4]>> {
-    let map = Colormap::named(map).map_err(wrong)?;
-    let finite = || values.0.iter().copied().filter(|v| v.is_finite());
-    let lo = lo.unwrap_or_else(|| finite().fold(f64::INFINITY, f64::min));
-    let hi = hi.unwrap_or_else(|| finite().fold(f64::NEG_INFINITY, f64::max));
-    let part = |v: f64| if hi == lo { 0.5 } else { (v - lo) / (hi - lo) };
-    let colors = values.0.iter().map(|&v| {
-        let c = map.at(if v.is_finite() { part(v) } else { f64::NAN });
-        [c.r, c.g, c.b, c.a].map(|v| f64::from(v) / 255.0)
-    });
-    Ok(colors.collect())
-}

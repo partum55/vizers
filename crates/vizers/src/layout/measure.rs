@@ -239,12 +239,17 @@ fn direct(ax: &Axes, limits: &Limits, (w, h): (f64, f64), style: &Style) -> Dire
     if shown.is_empty() {
         return Direct::No;
     }
-    if shown.len() <= 6
-        && shown
-            .iter()
-            .all(|a| a.get().is_some_and(|l| line_ends(l, limits).is_some()))
-    {
-        return Direct::Lines;
+    let ends = shown
+        .iter()
+        .map(|a| a.get().and_then(|l| line_ends(l, limits)));
+    if let Some(ends) = ends.collect::<Option<Vec<_>>>() {
+        // Where all end at one value, as shares do, that value at each of them says nothing.
+        let alike = ends.len() > 1 && ends.iter().all(|e| e[1].1 == ends[0][1].1);
+        return if shown.len() <= 6 && !alike {
+            Direct::Lines
+        } else {
+            Direct::No
+        };
     }
     // Every number needs its own room beside those of the other bars.
     let mut labels = Vec::new();

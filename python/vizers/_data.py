@@ -58,8 +58,18 @@ def colors(value):
     if value and all(isinstance(v, (int, float)) for v in value):
         if len(value) in (3, 4):
             return tuple(float(v) for v in value), None
-        raise NotImplementedError("numbers do not become colours here yet: pass colours")
+        raise ValueError(f"{len(value)} numbers are not a colour, and not one number for each mark")
     return None, [v if isinstance(v, str) else tuple(float(p) for p in v) for v in value]
+
+
+def are_numbers(c, n):
+    """Whether these are `n` numbers, one for each mark, that stand for colours."""
+    if c is None or isinstance(c, str) or not many(c):
+        return False
+    if not hasattr(c, "dtype") and any(isinstance(v, str) or many(v) for v in c):
+        return False
+    c = values(c)
+    return not isinstance(c, list) and c.size == n and (c.ndim == 1 or n > 4)
 
 
 _STYLES = ("--", "-.", "-", ":")
