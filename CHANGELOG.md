@@ -21,6 +21,7 @@ All notable changes to this project will be documented in this file.
   install.
 - From Rust everything that Python has: shared axes of a grid, formats such as `"r--o"`, outputs in another style or on a
   background, norms and colour maps by name, names of boxes and violins, and matplotlib's setters.
+- A test that draws the same charts from Rust and from Python, and compares the files.
 - `docs/matplotlib.toml`: every public name of matplotlib, with what vizers has of it, checked by a test.
 
 ### Changed
