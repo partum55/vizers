@@ -3,7 +3,7 @@ use crate::axes::Axes;
 use crate::color::Paint;
 use crate::data::Data;
 use crate::error::Result;
-use crate::geom::{Path, Point, Rect};
+use crate::geom::{Path, Point, Rect, thin};
 use crate::layout::{Chart, Extent, MarkerLook, Marks, Place};
 use crate::scene::{Shape, Stroke};
 use crate::style::{Dash, Marker};
@@ -150,7 +150,9 @@ impl Artist for Line {
             if chart.space.is_flat() {
                 let mut path = Path::new();
                 for run in places.split(Option::is_none).filter(|run| run.len() > 1) {
-                    path.line_through(&run.iter().flatten().map(|p| p.0).collect::<Vec<_>>());
+                    let points: Vec<Point> = run.iter().flatten().map(|p| p.0).collect();
+                    // Half a pixel of a PNG of 200 pixels per inch.
+                    path.line_through(&thin(&points, 0.18));
                 }
                 let points = self.x.iter().zip(&self.y).map(|(&x, &y)| [x, y]);
                 marks.push(

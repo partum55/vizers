@@ -59,9 +59,9 @@ ax.plot([1, 2, 3, 4], [20, 24, 29, 41], label="Витрати")
 ax.set_title("Дохід обігнав витрати")
 ax.set_xlabel("Квартал")
 ax.legend()
-fig.savefig("chart.png")                     # transparent, 200 pixels per inch
-fig.savefig("chart.svg")                     # needs no fonts
-fig.savefig("dark.png", style="dark")        # the same chart for a dark slide
+fig.savefig("chart.png")  # transparent, 200 pixels per inch
+fig.savefig("chart.svg")  # needs no fonts
+fig.savefig("dark.png", style="dark")  # the same chart for a dark slide
 ```
 
 In Rust, `cargo add --git https://github.com/partum55/vizers vizers`:

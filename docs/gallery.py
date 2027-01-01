@@ -4,6 +4,7 @@ import pathlib
 import sys
 
 import numers as nm
+
 import vizers.pyplot as plt
 
 SERIES = {

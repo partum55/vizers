@@ -157,3 +157,55 @@ impl Path {
         corners.map(|(lo, hi)| Rect::from_corners(lo, hi))
     }
 }
+
+/// A line that goes one way along `x`, without the points that can't be told apart: of those within one `step`, the first, the
+/// last, the highest and the lowest stay. Other lines stay as they are.
+pub fn thin(points: &[Point], step: f64) -> Vec<Point> {
+    let wide = points
+        .first()
+        .zip(points.last())
+        .map_or(0.0, |(a, b)| (b.x - a.x).abs());
+    let one_way =
+        || points.is_sorted_by(|a, b| a.x <= b.x) || points.is_sorted_by(|a, b| a.x >= b.x);
+    if (points.len() as f64) < 8.0 * wide / step + 64.0 || !one_way() {
+        return points.to_vec();
+    }
+    let mut out = Vec::new();
+    for column in points.chunk_by(|a, b| (a.x / step).floor() == (b.x / step).floor()) {
+        let by = |f: fn(&f64, &f64) -> bool| {
+            (1..column.len()).fold(0, |m, i| if f(&column[i].y, &column[m].y) { i } else { m })
+        };
+        let mut keep = [0, by(f64::lt), by(f64::gt), column.len() - 1];
+        keep.sort_unstable();
+        out.extend(
+            keep.iter()
+                .enumerate()
+                .filter(|&(k, i)| k == 0 || keep[k - 1] != *i)
+                .map(|(_, &i)| column[i]),
+        );
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_thinned_line_keeps_its_peaks() {
+        let noisy = |i: usize| ((i * 7919) % 1000) as f64;
+        let mut points: Vec<Point> = (0..50_000)
+            .map(|i| Point::new(i as f64 / 500.0, noisy(i)))
+            .collect();
+        points[12_345].y = 5000.0;
+        let thinned = thin(&points, 0.2);
+        assert!(thinned.len() <= 4 * 501, "{}", thinned.len());
+        assert!(thinned.contains(&points[12_345]));
+        assert_eq!((thinned[0], thinned.last()), (points[0], points.last()));
+        assert!(thinned.is_sorted_by(|a, b| a.x <= b.x));
+        // Few points, and lines that turn back, are left alone.
+        assert_eq!(thin(&points[..50], 0.2).len(), 50);
+        points[30_000].x = 0.0;
+        assert_eq!(thin(&points, 0.2).len(), 50_000);
+    }
+}

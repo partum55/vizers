@@ -1,0 +1,136 @@
+"""Code written for matplotlib, run unchanged on both: only the import differs.
+
+`BOTH` is ordinary code of the kinds of charts that vizers has. `NOT_YET` is what people also write, and what vizers refuses:
+if one of these starts to work, move it up.
+"""
+
+import importlib
+import io
+
+import matplotlib
+import numpy as np
+import pytest
+
+matplotlib.use("Agg")
+
+BOTH = {
+    "a line": "plt.plot([1, 2, 3], [4, 5, 6])",
+    "only y": "plt.plot([4, 5, 6])",
+    "formats": "plt.plot(x, x, 'r--', x, x**2, 'bs', x, x**3, 'g^')",
+    "a look": "plt.plot(x, np.sin(x), color='tab:orange', linewidth=2, linestyle=':', marker='o', markersize=4, label='sin')",
+    "short names": "plt.plot(x, x, c='C2', lw=3, ls='-.', alpha=.5)",
+    "columns": "assert len(plt.plot(x, np.column_stack([x, 2 * x, 3 * x]))) == 3",
+    "labels": "plt.plot(x, x); plt.title('T'); plt.xlabel('x'); plt.ylabel('y'); plt.grid(True); plt.legend(['one'])",
+    "limits": "plt.plot(x, x); plt.xlim(0, 2); plt.ylim((0, 1)); assert tuple(plt.xlim()) == (0, 2)",
+    "ticks": "plt.plot(x, x); plt.xticks([0, 1, 2], ['a', 'b', 'c'], rotation=45); plt.yticks([0, 5])",
+    "scatter": "plt.scatter(x, x**2, s=40, c='red', marker='s', alpha=0.5, edgecolors='k', linewidths=0.5)",
+    "sizes and colours": "plt.scatter([1, 2, 3], [1, 2, 3], s=[10, 50, 100], c=['r', 'g', '#0000ff'])",
+    "bars": "plt.bar(['a', 'b', 'c'], [3, 1, 2], color=['C0', 'C1', 'C2'], width=0.6)",
+    "stacked": "plt.bar(x, x, label='low'); plt.bar(x, x, bottom=x, label='high'); plt.legend(loc='upper left')",
+    "grouped": """
+w = 0.35
+fig, ax = plt.subplots()
+ax.bar(x - w / 2, x, w, label='men')
+ax.bar(x + w / 2, x, w, label='women')
+ax.set_xticks(x)
+ax.set_xticklabels([str(v) for v in x])
+ax.legend()
+fig.tight_layout()
+""",
+    "histogram": """
+n, bins, patches = plt.hist(noise, bins=20, density=True, color='steelblue', edgecolor='white', alpha=0.7)
+assert np.allclose(np.asarray(n), np.histogram(noise, 20, density=True)[0])
+assert np.allclose(np.asarray(bins), np.histogram(noise, 20)[1])
+""",
+    "two histograms": "plt.hist(noise, bins=np.arange(-3, 3, .5), label='a'); plt.hist(noise + 1, 15, alpha=.5, label='b'); plt.legend()",
+    "subplots": """
+fig, axes = plt.subplots(2, 3, figsize=(9, 6), sharex=True, sharey='row')
+for i, ax in enumerate(axes.flat):
+    ax.plot(x, x * i)
+    ax.set_title(f'chart {i}')
+axes[1, 0].set_xlabel('x')
+axes[0][2].set(ylabel='y', ylim=(0, 3))
+assert axes.shape == (2, 3)
+for row in axes:
+    for ax in row:
+        ax.grid(alpha=None) if False else ax.grid(True)
+fig.suptitle('All')
+""",
+    "one row": "fig, (a, b) = plt.subplots(1, 2); a.plot(x, x); b.scatter(x, x)",
+    "subplot": "plt.subplot(2, 1, 1); plt.plot(x, x); plt.subplot(212); plt.plot(x, -x); plt.subplot(2, 1, 1); plt.title('first')",
+    "one object": """
+fig = plt.figure(figsize=(8, 4), dpi=100)
+ax = fig.add_subplot(1, 1, 1)
+line, = ax.plot(x, x, label='before')
+line.set_label('after')
+line.set_data(x, x + 1)
+line.set_color('k')
+ax.spines[['top', 'right']].set_visible(False)
+ax.spines['left'].set_visible(False)
+ax.invert_yaxis()
+ax.tick_params(axis='x', rotation=45)
+handles, labels = ax.get_legend_handles_labels()
+assert labels == ['after']
+ax.legend(handles, ['named'])
+""",
+    "no axes": "plt.plot(x, x); plt.axis('off')",
+    "axis": "plt.plot(x, x); plt.axis([0, 4, 0, 4]); plt.gca().set_aspect('equal')",
+    "gaps": "plt.plot([1, 2, None, 4], [1, float('nan'), 2, 3])",
+    "no data": "plt.plot([], []); plt.scatter([], [])",
+    "figures": "a = plt.figure(1); plt.figure(2); plt.figure(1); assert plt.gcf() is a; plt.close(2); assert plt.get_fignums() == [1]",
+    "pandas": """
+pd = __import__('pytest').importorskip('pandas')
+t = pd.DataFrame({'city': ['Львів', 'Київ'], 'n': [1, 2]})
+plt.bar(t['city'], t['n'])
+plt.plot(t.n)
+plt.scatter(t.index, t.n)
+""",
+}  # fmt: skip
+
+NOT_YET = {
+    "fill_between": "plt.fill_between(x, x, 2 * x)",
+    "barh": "plt.barh(['a'], [1])",
+    "axhline": "plt.axhline(1)",
+    "text": "plt.text(1, 1, 'here')",
+    "annotate": "plt.annotate('here', (1, 1))",
+    "errorbar": "plt.errorbar(x, x, yerr=.1)",
+    "imshow": "plt.imshow(np.eye(3))",
+    "pie": "plt.pie([1, 2])",
+    "boxplot": "plt.boxplot([x])",
+    "log scale": "plt.plot(x, x); plt.yscale('log')",
+    "twinx": "fig, ax = plt.subplots(); ax.twinx()",
+    "dates": "plt.plot(np.array(['2026-01-01', '2026-01-02'], dtype='datetime64[D]'), [1, 2])",
+    "colour map": "plt.scatter(x, x, c=x, cmap='viridis')",
+    "3D": "plt.figure().add_subplot(projection='3d')",
+    "rcParams": "plt.rcParams['font.size'] = 12",
+    "font size": "plt.title('T', fontsize=20)",
+    "error bars of bars": "plt.bar(x, x, yerr=.1)",
+    "step histogram": "plt.hist(noise, histtype='step')",
+    "pdf": "plt.plot(x, x); plt.savefig(io.BytesIO(), format='pdf')",
+}
+
+
+def run(module, code):
+    plt = importlib.import_module(module)
+    plt.close("all")
+    names = {"plt": plt, "np": np, "io": io, "x": np.arange(5), "noise": np.random.default_rng(0).normal(size=300)}
+    exec(code, names)
+    out = io.BytesIO()
+    plt.savefig(out)
+    plt.close("all")
+    return out.getvalue()
+
+
+@pytest.mark.parametrize("module", ["matplotlib.pyplot", "vizers.pyplot"])
+@pytest.mark.parametrize("name", BOTH)
+def test_runs_on_both(name, module):
+    if name == "pandas":
+        pytest.importorskip("pandas")
+    assert run(module, BOTH[name]).startswith(b"\x89PNG")
+
+
+@pytest.mark.parametrize("name", NOT_YET)
+def test_is_refused_and_not_drawn_wrong(name):
+    run("matplotlib.pyplot", NOT_YET[name])
+    with pytest.raises((AttributeError, TypeError, ValueError, NotImplementedError)):
+        run("vizers.pyplot", NOT_YET[name])

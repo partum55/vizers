@@ -39,3 +39,9 @@ line-length = 120
 
 [tool.ruff.lint]
 ignore = ["RUF012"] # the tables of names in classes are never changed
+
+[tool.ruff.lint.isort]
+known-first-party = ["vizers"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S"]

@@ -5,7 +5,7 @@ use tiny_skia::{
 
 use crate::color::Color;
 use crate::error::{Error, Result};
-use crate::geom::{Path, Rect, Step};
+use crate::geom::{Path, Point, Rect, Step};
 use crate::scene::{Picture, Scene};
 
 /// Pixels, row by row: red, green, blue and alpha, not multiplied with each other.
@@ -95,6 +95,57 @@ fn draw_picture(pixels: &mut Pixmap, picture: &Picture, scale: f32) {
     );
 }
 
+/// From how many copies on a marker is drawn once and stamped.
+const MANY: usize = 300;
+/// In how many places within a pixel a stamp is cut, in each direction. An eighth of a pixel can't be seen.
+const PHASES: usize = 8;
+
+/// Draws one thing at many places: once for each place within a pixel, and then as pixels.
+fn stamp(
+    pixels: &mut Pixmap,
+    at: &[Point],
+    scale: f32,
+    reach: f32,
+    draw: impl Fn(&mut Pixmap, f32, f32),
+) {
+    let middle = reach.ceil() + 1.0;
+    let side = 2 * middle as u32 + 1;
+    let mut stamps: Vec<Option<Pixmap>> = vec![None; PHASES * PHASES];
+    for p in at {
+        let split = |v: f64| {
+            let steps = (v * f64::from(scale) * PHASES as f64).round() as i64;
+            (
+                steps.div_euclid(PHASES as i64) as i32,
+                steps.rem_euclid(PHASES as i64) as usize,
+            )
+        };
+        let ((x, px), (y, py)) = (split(p.x), split(p.y));
+        let slot = &mut stamps[py * PHASES + px];
+        if slot.is_none() {
+            let Some(mut cut) = Pixmap::new(side, side) else {
+                return;
+            };
+            draw(
+                &mut cut,
+                middle + px as f32 / PHASES as f32,
+                middle + py as f32 / PHASES as f32,
+            );
+            *slot = Some(cut);
+        }
+        if let Some(cut) = slot {
+            let corner = middle as i32;
+            pixels.draw_pixmap(
+                x - corner,
+                y - corner,
+                cut.as_ref(),
+                &PixmapPaint::default(),
+                Transform::identity(),
+                None,
+            );
+        }
+    }
+}
+
 pub fn draw(scene: &Scene, dpi: f64) -> Result<Image> {
     let scale = dpi / 72.0;
     let (w, h) = (
@@ -147,15 +198,36 @@ pub fn draw(scene: &Scene, dpi: f64) -> Result<Image> {
             (stroke, paint(s.color))
         });
         let fill = shape.fill.filter(|c| c.a > 0).map(paint);
-        for at in &shape.at {
-            let place =
-                Transform::from_translate(at.x as f32, at.y as f32).post_scale(scale, scale);
+        let draw = |to: &mut Pixmap, place: Transform, mask: Option<&Mask>| {
             if let Some(fill) = &fill {
-                pixels.fill_path(&path, fill, FillRule::Winding, place, mask);
+                to.fill_path(&path, fill, FillRule::Winding, place, mask);
             }
             if let Some((stroke, paint)) = &stroke {
-                pixels.stroke_path(&path, paint, stroke, place, mask);
+                to.stroke_path(&path, paint, stroke, place, mask);
             }
+        };
+        let place = Transform::from_scale(scale, scale);
+        if shape.at.len() > MANY && shape.clip.is_none() {
+            let reach = path.bounds();
+            let half = shape.stroke.as_ref().map_or(0.0, |s| s.width as f32) + 1.0;
+            let most = [reach.left(), reach.top(), reach.right(), reach.bottom()]
+                .iter()
+                .fold(0.0, |m: f32, v| m.max(v.abs()));
+            stamp(
+                &mut pixels,
+                &shape.at,
+                scale,
+                (most + half) * scale,
+                |to, x, y| draw(to, place.post_translate(x, y), None),
+            );
+            continue;
+        }
+        for at in &shape.at {
+            draw(
+                &mut pixels,
+                Transform::from_translate(at.x as f32, at.y as f32).post_concat(place),
+                mask,
+            );
         }
     }
     Ok(Image {
@@ -196,4 +268,54 @@ pub(crate) fn write_png(images: &[Image], dpi: f64, seconds: Option<f64>) -> Res
     }
     writer.finish().map_err(wrong)?;
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scene::{Shape, Stroke};
+
+    #[test]
+    fn stamped_markers_look_like_drawn_ones() {
+        let at: Vec<Point> = (0..400)
+            .map(|i| Point::new(10.0 + f64::from(i * 37 % 173), 10.0 + f64::from(i) * 0.43))
+            .collect();
+        let page = |shapes| Scene {
+            width: 200.0,
+            height: 200.0,
+            background: None,
+            shapes,
+        };
+        let look = Shape {
+            stroke: Some(Stroke::solid(Color::hex(0xffffff), 1.0)),
+            ..Shape::filled(Path::circle(4.0), Color::hex(0x2a78d6).fade(0.7))
+        };
+        let stamped = page(vec![Shape {
+            at: at.clone(),
+            ..look.clone()
+        }])
+        .to_image(144.0)
+        .unwrap();
+        let drawn = page(
+            at.chunks(MANY / 2)
+                .map(|at| Shape {
+                    at: at.to_vec(),
+                    ..look.clone()
+                })
+                .collect(),
+        )
+        .to_image(144.0)
+        .unwrap();
+        let off = |(a, b): (&[u8; 4], &[u8; 4])| (i32::from(a[3]) - i32::from(b[3])).abs();
+        let all: Vec<i32> = stamped
+            .pixels
+            .as_chunks()
+            .0
+            .iter()
+            .zip(drawn.pixels.as_chunks().0)
+            .map(off)
+            .collect();
+        assert!(*all.iter().max().unwrap() < 40, "{:?}", all.iter().max());
+        assert!(f64::from(all.iter().sum::<i32>()) / (all.len() as f64) < 0.5);
+    }
 }

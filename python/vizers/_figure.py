@@ -141,8 +141,7 @@ class Axes(*_charts.MIXINS):
         bins = 10 if bins is None else bins
         if isinstance(bins, str):
             raise NotImplementedError("vizers takes a number of bins or their edges, not the name of a rule")
-        if not isinstance(bins, int):
-            bins = int(bins) if hasattr(bins, "__index__") else numbers(bins)
+        bins = numbers(bins) if many(bins) else int(bins)
         data = values(x)
         if isinstance(data, list) or data.ndim > 1:
             raise NotImplementedError("hist takes one row of numbers: call it once for each data set")
