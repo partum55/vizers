@@ -69,7 +69,7 @@ def imread(fname, format=None):
         try:
             Image.open(io.BytesIO(data)).save(out, "png")
         except OSError as e:
-            raise ValueError("this is no picture that vizers or Pillow reads") from e
+            raise ValueError("this is none of PNG, JPEG, WebP and GIF, and Pillow does not read it") from e
         data, png = out.getvalue(), False
     else:
         png = data.startswith(b"\x89PNG")
