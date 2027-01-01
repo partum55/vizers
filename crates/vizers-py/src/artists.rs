@@ -138,34 +138,28 @@ pub fn drop_ref<T>(_: &mut T) {}
 
 #[pymethods]
 impl Figure {
-    fn line(&mut self, ax: usize, x: Values, y: Values, own_color: bool) -> PyResult<usize> {
+    fn line(&mut self, ax: usize, x: Values, y: Values) -> PyResult<usize> {
         let ax = self.axes(ax)?;
         ax.plot(x.0, y.0).map_err(wrong)?;
-        Ok(added(ax, own_color))
+        Ok(added(ax))
     }
 
-    fn scatter(&mut self, ax: usize, x: Values, y: Values, own_color: bool) -> PyResult<usize> {
+    fn scatter(&mut self, ax: usize, x: Values, y: Values) -> PyResult<usize> {
         let ax = self.axes(ax)?;
         ax.scatter(x.0, y.0).map_err(wrong)?;
-        Ok(added(ax, own_color))
+        Ok(added(ax))
     }
 
-    fn bars(&mut self, ax: usize, x: Values, height: Values, own_color: bool) -> PyResult<usize> {
+    fn bars(&mut self, ax: usize, x: Values, height: Values) -> PyResult<usize> {
         let ax = self.axes(ax)?;
         ax.bar(x.0, height.0).map_err(wrong)?;
-        Ok(added(ax, own_color))
+        Ok(added(ax))
     }
 
-    fn bars_across(
-        &mut self,
-        ax: usize,
-        y: Values,
-        width: Values,
-        own_color: bool,
-    ) -> PyResult<usize> {
+    fn bars_across(&mut self, ax: usize, y: Values, width: Values) -> PyResult<usize> {
         let ax = self.axes(ax)?;
         ax.barh(y.0, width.0).map_err(wrong)?;
-        Ok(added(ax, own_color))
+        Ok(added(ax))
     }
 
     /// Sets one thing of an artist.

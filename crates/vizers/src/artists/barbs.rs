@@ -1,3 +1,4 @@
+use super::arrows::crossings;
 use super::scale::{Shaded, Shades};
 use super::{Artist, Common, Pivot, Scope, common_setters, same_length};
 use crate::axes::Axes;
@@ -6,6 +7,7 @@ use crate::data::Data;
 use crate::error::{Error, Result};
 use crate::geom::{Path, Point, Rect};
 use crate::layout::{Chart, Extent, Marks};
+use crate::matrix::Matrix;
 use crate::norm::Norm;
 use crate::scene::{Shape, Stroke};
 use crate::style::Style;
@@ -137,6 +139,12 @@ impl Barbs {
 }
 
 impl Axes {
+    /// The wind at each crossing of a grid, with an `x` for each column and a `y` for each row.
+    pub fn barbs_grid(&mut self, x: &[f64], y: &[f64], u: Matrix, v: Matrix) -> Result<&mut Barbs> {
+        let (xs, ys) = crossings(x, y, &u)?;
+        self.barbs(xs, ys, u.values, v.values)
+    }
+
     /// The wind at each place, `u` to the east and `v` to the north.
     pub fn barbs(
         &mut self,
@@ -206,6 +214,10 @@ impl Artist for Barbs {
 
     fn end_shades(&mut self, ends: (f64, f64)) {
         self.shades.end_at(ends);
+    }
+
+    fn has_own_color(&self) -> bool {
+        self.color.is_some() || self.numbers.is_some()
     }
 
     fn extent(&self, axis: usize, _: Scope, extent: &mut Extent) {

@@ -199,22 +199,20 @@ class PathCollection(ScalarMappable):
 
 
 def scatter_look(n, s, c, marker, given):
-    """The look of `n` points for the core, and whether they have one colour of their own."""
+    """The look of `n` points for the core. Numbers as `c` are those that a map makes colours of."""
+    first = {}
     if are_numbers(c, n):
-        first, own = {"numbers": numbers(c)}, True
+        first = {"numbers": numbers(c)}
         given = {k: v for k, v in given.items() if k != "plotnonfinite" or v}
     else:
         only("scatter with colours that are not numbers", [k for k in given if k in _SHADES and given[k] is not None])
-        first, own = {}, None
         given = {"color": c} | given
     look = first | take("scatter", {"marker": marker} | given, PathCollection._keys)
     if look.get("edge") == "face":
         del look["edge"]
     if s is not None:
         look["sizes"] = numbers(s) ** 0.5
-    if own is None:
-        own = "color" in look and colors(look["color"])[1] is None
-    return look, own
+    return look
 
 
 class Rectangle:

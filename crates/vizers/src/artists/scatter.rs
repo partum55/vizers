@@ -2,7 +2,7 @@ use super::scale::{Shaded, Shades};
 use super::{Artist, Common, Scope, common_setters, one_or_each, pick, same_length};
 use crate::axes::Axes;
 use crate::color::{Color, Paint};
-use crate::data::Data;
+use crate::data::{Data, alike};
 use crate::error::{Error, Result};
 use crate::geom::{Point, Rect};
 use crate::layout::{Chart, Extent, MarkerLook, Marks, Place};
@@ -97,15 +97,16 @@ impl Axes {
         Ok(self.add_scatter(x, y, None))
     }
 
-    /// Points in space. The axes become a 3D chart if they were flat.
+    /// Points in space, where one number does for all of them. The axes become a 3D chart if they were flat.
     pub fn scatter3(
         &mut self,
         x: impl Into<Data>,
         y: impl Into<Data>,
         z: impl Into<Data>,
     ) -> Result<&mut Scatter> {
-        let (x, y) = self.numbers(x.into(), y.into())?;
-        let z = self.heights(z.into(), x.len())?;
+        let [x, y, z] = alike([x.into(), y.into(), z.into()]);
+        let (x, y) = self.numbers(x, y)?;
+        let z = self.heights(z, x.len())?;
         Ok(self.add_scatter(x, y, Some(z)))
     }
 
@@ -187,6 +188,10 @@ impl Artist for Scatter {
         let filling = self.shades.filling(chart.style, self.common.alpha);
         self.shades
             .draw_side(&filling, self.common.alpha, chart, area, out);
+    }
+
+    fn has_own_color(&self) -> bool {
+        !self.colors.is_empty() || self.numbers.is_some()
     }
 
     fn extent(&self, axis: usize, _: Scope, extent: &mut Extent) {

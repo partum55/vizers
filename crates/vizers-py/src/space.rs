@@ -1,15 +1,22 @@
 //! Charts in space.
 
-use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use vizers::{Artist, Bars3, Camera, Colormap, Line, Surface, View, Wires};
+use vizers::{Artist, Bars3, Camera, Line, Sheet, Surface, Wires};
 
 use crate::artists::drop_ref;
 use crate::convert::{Floats, Painted, Values, fixed, paints, size, wrong};
+use crate::fields::colormap;
 use crate::{Figure, added};
 
 /// How many rows or columns each step takes; nothing for the step that the core finds.
 type Steps = [Option<usize>; 2];
+
+/// Steps for the most rows and columns that there may be, where that is said.
+fn most(sheet: &Sheet, steps: Steps, value: &Bound<'_, PyAny>) -> PyResult<Steps> {
+    let most: Steps = value.extract()?;
+    let found = sheet.steps(most[0].unwrap_or(0), most[1].unwrap_or(0));
+    Ok([0, 1].map(|i| most[i].and(found[i]).or(steps[i])))
+}
 
 pub fn bodies(
     artist: &mut (dyn Artist + 'static),
@@ -19,12 +26,13 @@ pub fn bodies(
     if let Some(a) = artist.get_mut::<Surface>() {
         match key {
             "color" => a.color = Some(value.extract::<Painted>()?.0),
-            "map" => a.map = Some(Colormap::named(&value.extract::<String>()?).map_err(wrong)?),
+            "map" => a.map = Some(colormap(value)?),
             "range" => a.range = value.extract()?,
             "edge" => a.edge = Some(fixed(value)?),
             "edge_width" => a.edge_width = size(value)?,
             "shade" => a.shade = value.extract()?,
             "steps" => a.steps = value.extract::<Steps>()?,
+            "most" => a.steps = most(&a.sheet, a.steps, value)?,
             _ => return Ok(false),
         }
     } else if let Some(a) = artist.get_mut::<Wires>() {
@@ -32,6 +40,7 @@ pub fn bodies(
             "color" => a.color = Some(value.extract::<Painted>()?.0),
             "width" => a.width = Some(size(value)?),
             "steps" => a.steps = value.extract::<Steps>()?,
+            "most" => a.steps = most(&a.sheet, a.steps, value)?,
             _ => return Ok(false),
         }
     } else if let Some(a) = artist.get_mut::<Bars3>() {
@@ -45,10 +54,7 @@ pub fn bodies(
         }
     } else if let (Some(a), "data3") = (artist.get_mut::<Line>(), key) {
         let (x, y, z): (Floats, Floats, Floats) = value.extract()?;
-        if x.0.len() != y.0.len() || x.0.len() != z.0.len() {
-            return Err(PyValueError::new_err("x, y and z have to be equally long"));
-        }
-        (a.x, a.y, a.z) = (x.0, y.0, Some(z.0));
+        a.set_data3(x.0, y.0, z.0).map_err(wrong)?;
     } else {
         return Ok(false);
     }
@@ -57,61 +63,51 @@ pub fn bodies(
 
 #[pymethods]
 impl Figure {
-    /// Makes an axes a 3D chart, seen from here.
-    fn view(
-        &mut self,
-        ax: usize,
-        elevation: f64,
-        azimuth: f64,
-        distance: f64,
-        sides: [f64; 3],
-    ) -> PyResult<()> {
-        if !elevation.is_finite() || !azimuth.is_finite() {
-            return Err(PyValueError::new_err(
-                "elev and azim are numbers of degrees",
-            ));
-        }
-        if !sides.iter().all(|s| s.is_finite() && *s > 0.0) {
-            return Err(PyValueError::new_err(
-                "the sides of the box are three numbers over zero",
-            ));
-        }
-        self.axes(ax)?.view = View::Orbit(Camera {
-            azimuth,
-            elevation,
-            distance,
-            sides,
-        });
+    /// Turns the camera of a chart, which becomes a 3D one.
+    fn view(&mut self, ax: usize, elevation: f64, azimuth: f64) -> PyResult<()> {
+        self.axes(ax)?
+            .view_init(elevation, azimuth)
+            .map_err(wrong)?;
         Ok(())
     }
 
-    fn line3(
-        &mut self,
-        ax: usize,
-        x: Values,
-        y: Values,
-        z: Values,
-        own_color: bool,
-    ) -> PyResult<usize> {
+    /// The degrees of the camera over the floor and around it.
+    fn angles(&mut self, ax: usize) -> PyResult<(f64, f64)> {
+        let camera = self.axes(ax)?.camera();
+        Ok((camera.elevation, camera.azimuth))
+    }
+
+    /// How far the camera is, in sizes of the data. Infinity is without perspective.
+    fn view_from(&mut self, ax: usize, distance: f64) -> PyResult<()> {
+        self.axes(ax)?.camera().distance = distance;
+        Ok(())
+    }
+
+    /// The sides of the box; `None` is as it was at first.
+    fn box_sides(&mut self, ax: usize, sides: Option<[f64; 3]>) -> PyResult<()> {
+        let sides = sides.unwrap_or(Camera::default().sides);
+        self.axes(ax)?.set_box_aspect(sides).map_err(wrong)?;
+        Ok(())
+    }
+
+    fn equal_box(&mut self, ax: usize) -> PyResult<()> {
+        self.axes(ax)?;
+        self.0.set_equal_box(ax).map_err(wrong)?;
+        Ok(())
+    }
+
+    fn line3(&mut self, ax: usize, x: Values, y: Values, z: Values) -> PyResult<usize> {
         let ax = self.axes(ax)?;
         ax.plot3(x.0, y.0, z.0).map_err(wrong)?;
-        Ok(added(ax, own_color))
+        Ok(added(ax))
     }
 
-    fn scatter3(
-        &mut self,
-        ax: usize,
-        x: Values,
-        y: Values,
-        z: Values,
-        own_color: bool,
-    ) -> PyResult<usize> {
+    fn scatter3(&mut self, ax: usize, x: Values, y: Values, z: Values) -> PyResult<usize> {
         let ax = self.axes(ax)?;
         ax.scatter3(x.0, y.0, z.0).map_err(wrong)?;
-        Ok(added(ax, own_color))
+        Ok(added(ax))
     }
 
-    #[expect(clippy::too_many_arguments)]
     fn surface(
         &mut self,
         ax: usize,
@@ -120,7 +116,6 @@ impl Figure {
         z: Floats,
         columns: usize,
         wires: bool,
-        own_color: bool,
     ) -> PyResult<usize> {
         let ax = self.axes(ax)?;
         if wires {
@@ -128,7 +123,7 @@ impl Figure {
         } else {
             ax.plot_surface(x.0, y.0, z.0, columns).map_err(wrong)?;
         }
-        Ok(added(ax, own_color))
+        Ok(added(ax))
     }
 
     fn bars3(
@@ -136,11 +131,10 @@ impl Figure {
         ax: usize,
         corner: (Values, Values, Values),
         sizes: [Floats; 3],
-        own_color: bool,
     ) -> PyResult<usize> {
         let ax = self.axes(ax)?;
         let (x, y, z) = corner;
         ax.bar3d(x.0, y.0, z.0, sizes.map(|s| s.0)).map_err(wrong)?;
-        Ok(added(ax, own_color))
+        Ok(added(ax))
     }
 }

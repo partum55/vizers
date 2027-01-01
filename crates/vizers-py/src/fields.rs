@@ -2,9 +2,10 @@
 
 use pyo3::exceptions::{PyIndexError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
+use pyo3::types::{PyInt, PyList};
 use vizers::{
     Arrows, Artist, Barbs, Blend, Color, ColorBar, Colormap, Contours, Heat, Hexes, Length, Levels,
-    LineLabels, Matrix, Norm, Paint, Pivot, Scatter, Shaded, Spread,
+    LineLabels, Matrix, Norm, Paint, Pivot, Scatter, Shaded,
 };
 
 use crate::Figure;
@@ -24,47 +25,154 @@ fn shaded<'a>(artist: &'a mut (dyn Artist + 'static)) -> Option<&'a mut dyn Shad
     None
 }
 
-/// A name, or a name, all colours, and those for values under, over and missing.
-fn colormap(value: &Bound<'_, PyAny>) -> PyResult<Colormap> {
-    if let Ok(name) = value.extract::<String>() {
-        return Colormap::named(&name).map_err(wrong);
+/// Colours from the lowest number to the highest. Called with numbers from 0 to 1, it gives their colours.
+#[pyclass(name = "Colormap", module = "vizers._vizers", frozen, subclass, eq)]
+#[derive(Clone, PartialEq)]
+pub struct Map(vizers::Colormap);
+
+fn parts(c: Color) -> (f64, f64, f64, f64) {
+    let part = |v: u8| f64::from(v) / 255.0;
+    (part(c.r), part(c.g), part(c.b), part(c.a))
+}
+
+#[pymethods]
+impl Map {
+    /// A map of just these colours, with sharp steps between them.
+    #[new]
+    #[pyo3(signature = (name, colors, under=None, over=None, bad=None))]
+    fn new(
+        name: &str,
+        colors: Vec<Bound<'_, PyAny>>,
+        under: Option<&Bound<'_, PyAny>>,
+        over: Option<&Bound<'_, PyAny>>,
+        bad: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Self> {
+        let colors = colors.iter().map(fixed).collect::<PyResult<Vec<_>>>()?;
+        let map = Colormap::listed(name, colors).map_err(wrong)?;
+        Self(map).with_extremes(bad, under, over)
     }
-    type Parts<'py> = (
-        String,
-        Vec<Bound<'py, PyAny>>,
-        [Option<Bound<'py, PyAny>>; 3],
-    );
-    let (name, colors, beyond): Parts = value.extract()?;
-    let colors = colors.iter().map(fixed).collect::<PyResult<Vec<_>>>()?;
-    let [under, over, bad] = beyond.map(|c| c.map(|c| fixed(&c)).transpose());
-    let mut map = Colormap::listed(&name, colors).map_err(wrong)?;
-    (map.under, map.over) = (under?, over?);
-    if let Some(bad) = bad? {
-        map.bad = bad;
+
+    /// A built-in map.
+    #[staticmethod]
+    fn named(name: &str) -> PyResult<Self> {
+        let mut map = Colormap::named(name).map_err(wrong)?;
+        map.name = name.into();
+        Ok(Self(map))
     }
-    Ok(map)
+
+    /// A map that blends from each colour to the next, each at its place from 0 to 1.
+    #[staticmethod]
+    fn through(name: &str, stops: Vec<(f64, Bound<'_, PyAny>)>, steps: usize) -> PyResult<Self> {
+        let stops = stops.iter().map(|(t, c)| Ok((*t, fixed(c)?)));
+        let stops = stops.collect::<PyResult<Vec<_>>>()?;
+        Colormap::through(name, &stops, steps)
+            .map(Self)
+            .map_err(wrong)
+    }
+
+    #[getter]
+    fn name(&self) -> &str {
+        &self.0.name
+    }
+
+    #[getter(N)]
+    fn len(&self) -> usize {
+        self.0.stops.len()
+    }
+
+    fn __call__<'py>(&self, x: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+        let py = x.py();
+        // A whole number counts the colours.
+        if let Ok(i) = x.cast::<PyInt>() {
+            let (i, n) = (i.extract::<i64>()?, self.0.stops.len() as i64);
+            let t = match i {
+                ..0 => -1.0,
+                i if i >= n => 2.0,
+                i => (i as f64 + 0.5) / n as f64,
+            };
+            return Ok(parts(self.0.at(t)).into_pyobject(py)?.into_any());
+        }
+        if let Ok(t) = x.extract::<f64>() {
+            return Ok(parts(self.0.at(t)).into_pyobject(py)?.into_any());
+        }
+        let x = match x.getattr("tolist") {
+            Ok(list) => list.call0()?,
+            Err(_) => x.clone(),
+        };
+        let all = x.try_iter()?.map(|v| self.__call__(&v?));
+        Ok(PyList::new(py, all.collect::<PyResult<Vec<_>>>()?)?.into_any())
+    }
+
+    #[pyo3(signature = (name=None))]
+    fn reversed(&self, name: Option<String>) -> Self {
+        let mut map = self.0.clone().reversed();
+        map.name = name.unwrap_or(map.name);
+        Self(map)
+    }
+
+    /// The same map in this many steps.
+    fn resampled(&self, lutsize: usize) -> Self {
+        Self(self.0.clone().resampled(lutsize))
+    }
+
+    /// The same map with other colours for gaps, and for values below and above the limits.
+    #[pyo3(signature = (*, bad=None, under=None, over=None))]
+    fn with_extremes(
+        &self,
+        bad: Option<&Bound<'_, PyAny>>,
+        under: Option<&Bound<'_, PyAny>>,
+        over: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Self> {
+        let [bad, under, over] = [bad, under, over].map(|c| c.map(fixed).transpose());
+        let mut map = self.0.clone();
+        map.bad = bad?.unwrap_or(map.bad);
+        (map.under, map.over) = (under?.or(map.under), over?.or(map.over));
+        Ok(Self(map))
+    }
+}
+
+/// A name, or a map.
+pub fn colormap(value: &Bound<'_, PyAny>) -> PyResult<Colormap> {
+    match value.cast::<Map>() {
+        Ok(map) => Ok(map.get().0.clone()),
+        Err(_) => Colormap::named(&value.extract::<String>()?).map_err(wrong),
+    }
 }
 
 /// A kind with its numbers, the limits, and whether values are kept inside them.
 fn norm(value: &Bound<'_, PyAny>) -> PyResult<Norm> {
     let (kind, numbers, min, max, clip): (String, Vec<f64>, Option<f64>, Option<f64>, bool) =
         value.extract()?;
-    let scale = match (kind.as_str(), numbers.as_slice()) {
-        ("linear", []) => Spread::Linear,
-        ("log", []) => Spread::Log,
-        ("symlog", &[threshold, linear]) => Spread::SymLog { threshold, linear },
-        ("power", &[gamma]) => Spread::Power(gamma),
-        ("two slopes", &[center]) => Spread::TwoSlope { center },
-        ("centered", &[center]) => Spread::Centered { center },
-        ("bands", _) => Spread::Bands(numbers),
+    let norm = match (kind.as_str(), numbers.as_slice()) {
+        ("linear", []) => Norm::default(),
+        ("log", []) => Norm::log(),
+        ("symlog", &[threshold, scale]) => Norm::symlog(threshold, scale),
+        ("power", &[gamma]) => Norm::power(gamma),
+        ("two slopes", &[center]) => Norm::two_slopes(center),
+        ("centered", &[center]) => Norm::centered(center),
+        ("bands", _) => Norm::bands(numbers),
         _ => return Err(PyValueError::new_err(format!("there is no norm {kind:?}"))),
     };
     Ok(Norm {
-        spread: scale,
-        min,
-        max,
         clip,
+        ..norm.between(min, max)
     })
+}
+
+/// Where numbers are between the limits of a norm, from 0 to 1, or with `back` the numbers that are there.
+#[pyfunction]
+fn normed(norm_: &Bound<'_, PyAny>, values: Floats, back: bool) -> PyResult<Vec<f64>> {
+    let norm = norm(norm_)?;
+    let data = if back { &[][..] } else { &values.0 };
+    let fitted = norm.fit(data.iter().copied()).map_err(wrong)?;
+    let one = |v: &f64| {
+        if back {
+            fitted.invert(*v)
+        } else {
+            fitted.apply(*v)
+        }
+    };
+    Ok(values.0.iter().map(one).collect())
 }
 
 /// Sets one thing of an artist that draws numbers as colours.
@@ -246,7 +354,7 @@ impl Figure {
         let ax = self.axes(ax)?;
         let z = Matrix::new(rows, cols, z.0).map_err(wrong)?;
         ax.imshow_in(z, None, extent, down).map_err(wrong)?;
-        Ok(ax.artists.len() - 1)
+        Ok(added(ax))
     }
 
     /// Red, green, blue and alpha of each cell, from 0 to 255.
@@ -270,7 +378,7 @@ impl Figure {
         let colors: Vec<Color> = colors.iter().map(color).collect();
         let z = Matrix::new(rows, cols, vec![0.0; colors.len()]).map_err(wrong)?;
         ax.imshow_in(z, Some(colors), extent, down).map_err(wrong)?;
-        Ok(ax.artists.len() - 1)
+        Ok(added(ax))
     }
 
     fn mesh(
@@ -285,7 +393,7 @@ impl Figure {
         let ax = self.axes(ax)?;
         let z = Matrix::new(rows, cols, z.0).map_err(wrong)?;
         ax.pcolormesh(&x.0, &y.0, z).map_err(wrong)?;
-        Ok(ax.artists.len() - 1)
+        Ok(added(ax))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -306,21 +414,31 @@ impl Figure {
         } else {
             ax.contour(&x.0, &y.0, z).map_err(wrong)?;
         }
-        Ok(ax.artists.len() - 1)
+        Ok(added(ax))
     }
 
-    fn arrows(
-        &mut self,
-        ax: usize,
-        x: Values,
-        y: Values,
-        u: Floats,
-        v: Floats,
-        own_color: bool,
-    ) -> PyResult<usize> {
+    fn arrows(&mut self, ax: usize, x: Values, y: Values, u: Floats, v: Floats) -> PyResult<usize> {
         let ax = self.axes(ax)?;
         ax.quiver(x.0, y.0, u.0, v.0).map_err(wrong)?;
-        Ok(added(ax, own_color))
+        Ok(added(ax))
+    }
+
+    /// Arrows at the crossings of a grid, with `x` for each column and `y` for each row.
+    #[allow(clippy::too_many_arguments)]
+    fn arrows_grid(
+        &mut self,
+        ax: usize,
+        x: Floats,
+        y: Floats,
+        rows: usize,
+        cols: usize,
+        u: Floats,
+        v: Floats,
+    ) -> PyResult<usize> {
+        let ax = self.axes(ax)?;
+        let [u, v] = [u, v].map(|m| Matrix::new(rows, cols, m.0).map_err(wrong));
+        ax.quiver_grid(&x.0, &y.0, u?, v?).map_err(wrong)?;
+        Ok(added(ax))
     }
 
     /// The limits of the norm of an artist, for the data that it has.
@@ -341,18 +459,11 @@ impl Figure {
     }
 }
 
-/// All colours of a built-in map, as red, green, blue and alpha from 0 to 255.
+/// A colour as red, green, blue and alpha from 0 to 1.
 #[pyfunction]
-fn map_colors(name: &str) -> PyResult<Vec<[u8; 4]>> {
-    let map = Colormap::named(name).map_err(wrong)?;
-    Ok(map.stops.iter().map(|c| [c.r, c.g, c.b, c.a]).collect())
-}
-
-/// One colour in the same form.
-#[pyfunction]
-fn color_parts(color: Painted) -> PyResult<[u8; 4]> {
+fn color_parts(color: Painted) -> PyResult<(f64, f64, f64, f64)> {
     match color.0 {
-        Paint::Fixed(c) => Ok([c.r, c.g, c.b, c.a]),
+        Paint::Fixed(c) => Ok(parts(c)),
         Paint::Cycle(_) => Err(PyValueError::new_err(
             "a colour map has colours of its own, not those of a style",
         )),
@@ -361,7 +472,8 @@ fn color_parts(color: Painted) -> PyResult<[u8; 4]> {
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("COLORMAPS", Colormap::names())?;
-    m.add_function(wrap_pyfunction!(map_colors, m)?)?;
+    m.add_class::<Map>()?;
+    m.add_function(wrap_pyfunction!(normed, m)?)?;
     m.add_function(wrap_pyfunction!(color_parts, m)?)?;
     Ok(())
 }

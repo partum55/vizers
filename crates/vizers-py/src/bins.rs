@@ -3,8 +3,8 @@
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use vizers::{
-    Artist, Barbs, BinRule, Bins, Counting, Cumulative, Events, Hexes, HistKind, HistLook, Pivot,
-    Reduce, Stairs, hex_bins, histogram2, histograms, shares_up_to,
+    Artist, Barbs, BinRule, Bins, Counting, Cumulative, Events, Hexes, HistKind, HistLook, Matrix,
+    Pivot, Reduce, Stairs, hex_bins, histogram2, histograms,
 };
 
 use crate::convert::{Floats, Painted, Values, dash, fixed, size, wrong};
@@ -157,7 +157,7 @@ fn drop<T>(_: &mut T) {}
 impl Figure {
     /// Counts data sets in the same bins and draws them. Gives the counts, the edges and the number of the first artist.
     #[expect(clippy::too_many_arguments)]
-    #[pyo3(signature = (ax, groups, bins, range, density, stacked, cumulative, weights, kind, width, align, sideways, base, own_color))]
+    #[pyo3(signature = (ax, groups, bins, range, density, stacked, cumulative, weights, kind, width, align, sideways, base))]
     fn hist(
         &mut self,
         ax: usize,
@@ -173,7 +173,6 @@ impl Figure {
         align: f64,
         sideways: bool,
         base: Floats,
-        own_color: bool,
     ) -> PyResult<(Vec<Vec<f64>>, Vec<f64>, usize)> {
         let how = Counting {
             range,
@@ -201,14 +200,10 @@ impl Figure {
         };
         let ax = self.axes(ax)?;
         let made = ax.hist_groups(&counted, &look).map_err(wrong)?;
-        if own_color {
-            ax.next_series -= made.len();
-        }
         Ok((counted.tops, counted.edges, made.start))
     }
 
     /// The number of the first series. The others follow.
-    #[expect(clippy::too_many_arguments)]
     fn grouped_bar(
         &mut self,
         ax: usize,
@@ -217,15 +212,11 @@ impl Figure {
         between: f64,
         gap: f64,
         sideways: bool,
-        own_color: bool,
     ) -> PyResult<usize> {
         let ax = self.axes(ax)?;
         let made = ax
             .grouped_bar(&places.0, &all(series), between, gap, sideways)
             .map_err(wrong)?;
-        if own_color {
-            ax.next_series -= made.len();
-        }
         Ok(made.start)
     }
 
@@ -270,16 +261,43 @@ impl Figure {
             .unzip())
     }
 
-    fn stairs(
-        &mut self,
-        ax: usize,
-        values: Floats,
-        edges: Floats,
-        own_color: bool,
-    ) -> PyResult<usize> {
+    fn stairs(&mut self, ax: usize, values: Floats, edges: Floats) -> PyResult<usize> {
         let ax = self.axes(ax)?;
         ax.stairs(values.0, edges.0).map_err(wrong)?;
-        Ok(added(ax, own_color))
+        Ok(added(ax))
+    }
+
+    /// The share of values that are not above each, as a line.
+    fn ecdf(
+        &mut self,
+        ax: usize,
+        data: Floats,
+        weights: Option<Floats>,
+        above: bool,
+        sideways: bool,
+        compress: bool,
+    ) -> PyResult<usize> {
+        let ax = self.axes(ax)?;
+        let weights = weights.as_ref().map(|w| w.0.as_slice());
+        ax.ecdf_in(&data.0, weights, above, sideways, compress)
+            .map_err(wrong)?;
+        Ok(added(ax))
+    }
+
+    /// The cells that are further from zero than `precision`.
+    fn spy(
+        &mut self,
+        ax: usize,
+        rows: usize,
+        cols: usize,
+        cells: Floats,
+        precision: f64,
+        down: bool,
+    ) -> PyResult<usize> {
+        let ax = self.axes(ax)?;
+        let matrix = Matrix::new(rows, cols, cells.0).map_err(wrong)?;
+        ax.spy_in(matrix, precision, down).map_err(wrong)?;
+        Ok(added(ax))
     }
 
     fn stairs_data(&mut self, ax: usize, artist: usize) -> PyResult<(Vec<f64>, Vec<f64>)> {
@@ -289,37 +307,41 @@ impl Figure {
         Ok((values.to_vec(), edges.to_vec()))
     }
 
-    /// A row that is `like_last` has the colour of the row before.
+    /// The number of the first row. The others follow.
     fn events(
         &mut self,
         ax: usize,
-        at: Floats,
-        offset: f64,
-        length: f64,
-        own_color: bool,
-        like_last: bool,
+        rows: Vec<Floats>,
+        offsets: Floats,
+        lengths: Floats,
     ) -> PyResult<usize> {
-        let ax = self.axes(ax)?;
-        let last = ax.artists.last().map(|a| a.common().series);
-        let row = ax.eventplot(at.0, offset, length).map_err(wrong)?;
-        if let Some(series) = last.filter(|_| like_last) {
-            row.common.series = series;
-        }
-        Ok(added(ax, own_color || like_last))
+        let made = self
+            .axes(ax)?
+            .eventplot_rows(all(rows), &offsets.0, &lengths.0);
+        Ok(made.map_err(wrong)?.start)
     }
 
-    fn barbs(
-        &mut self,
-        ax: usize,
-        x: Values,
-        y: Values,
-        u: Floats,
-        v: Floats,
-        own_color: bool,
-    ) -> PyResult<usize> {
+    fn barbs(&mut self, ax: usize, x: Values, y: Values, u: Floats, v: Floats) -> PyResult<usize> {
         let ax = self.axes(ax)?;
         ax.barbs(x.0, y.0, u.0, v.0).map_err(wrong)?;
-        Ok(added(ax, own_color))
+        Ok(added(ax))
+    }
+
+    #[expect(clippy::too_many_arguments)]
+    fn barbs_grid(
+        &mut self,
+        ax: usize,
+        x: Floats,
+        y: Floats,
+        rows: usize,
+        cols: usize,
+        u: Floats,
+        v: Floats,
+    ) -> PyResult<usize> {
+        let ax = self.axes(ax)?;
+        let [u, v] = [u, v].map(|m| Matrix::new(rows, cols, m.0).map_err(wrong));
+        ax.barbs_grid(&x.0, &y.0, u?, v?).map_err(wrong)?;
+        Ok(added(ax))
     }
 }
 
@@ -358,16 +380,8 @@ fn hexagon_points(
     Ok(hex_bins(&x.0, &y.0, count, extent).map_err(wrong)?.points)
 }
 
-/// Values in order, and the share of all that is not above each.
-#[pyfunction]
-fn shares(data: Floats, weights: Option<Floats>, compress: bool) -> PyResult<(Vec<f64>, Vec<f64>)> {
-    let weights = weights.as_ref().map(|w| w.0.as_slice());
-    shares_up_to(&data.0, weights, compress).map_err(wrong)
-}
-
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(histogram_2d, m)?)?;
     m.add_function(wrap_pyfunction!(hexagon_points, m)?)?;
-    m.add_function(wrap_pyfunction!(shares, m)?)?;
     Ok(())
 }

@@ -6,9 +6,9 @@ import numers as nm
 
 from . import _vizers
 from ._artist import Artist, BarContainer, Line2D, ScalarMappable, only, take
-from ._data import colors, many, numbers, values
-from ._fields import QuadMesh, _matrix
-from ._stats import _flat, _groups, _sideways, _table
+from ._data import colors, flat, many, numbers
+from ._fields import AxesImage, QuadMesh, _matrix
+from ._stats import _groups, _sideways, _table
 
 
 class PolyCollection(ScalarMappable):
@@ -185,7 +185,6 @@ class Bins:
             {"left": 0.0, "mid": 0.5, "right": 1.0}[align],
             sideways,
             [] if bottom is None else numbers(bottom),
-            color is not None,
         )
         made = []
         for i, (paint, name) in enumerate(zip(paints, labels)):
@@ -194,7 +193,8 @@ class Bins:
                 one["color"] = paint
             if name is not None:
                 one["label"] = name
-            made.append(self._add(kind, first + i, one))
+            made.append(self._add_one(kind, first + i, one))
+        self.figure._core.settle(self._index)
         if log:
             self._log_counts(sideways)
         counts = numbers(tops[0]) if not several else nm.asarray(tops, dtype=nm.float64)
@@ -258,7 +258,7 @@ class Bins:
         if look.get("edge") in ("none", "face"):
             del look["edge"]
         nx, ny = (int(v) for v in gridsize) if many(gridsize) else (int(gridsize), max(int(gridsize / math.sqrt(3)), 1))
-        x, y, extent = _flat(x), _flat(y), None if extent is None else [float(v) for v in extent]
+        x, y, extent = flat(x), flat(y), None if extent is None else [float(v) for v in extent]
         least = 1 if mincnt is None else max(int(mincnt), 1)
         how = _REDUCE.get(getattr(reduce_C_function, "__name__", "mean"), "own")
         C = None if C is None else numbers(C)
@@ -291,7 +291,7 @@ class Bins:
         look = take("stairs", given, StepPatch._keys)
         values = numbers(values)
         edges = numbers(range(len(values) + 1) if edges is None else edges)
-        index = self.figure._core.stairs(self._index, values, edges, "color" in look)
+        index = self.figure._core.stairs(self._index, values, edges)
         first = {"filled": bool(fill), "sideways": _sideways(orientation, None)}
         first["base"] = [] if baseline is None else numbers(baseline)
         artist = self._add(StepPatch, index, first | look)
@@ -316,13 +316,9 @@ class Bins:
             for k, v in given.items()
         }
         rows = (
-            [_flat(p) for p in positions] if many(positions) and any(many(p) for p in positions) else [_flat(positions)]
+            [flat(p) for p in positions] if many(positions) and any(many(p) for p in positions) else [flat(positions)]
         )
         n = len(rows)
-        offsets = [float(v) for v in numbers(lineoffsets)]
-        if len(offsets) == 1 and n != 1:
-            offsets = [i * offsets[0] for i in range(n)]
-        offsets, lengths = _each("offsets", offsets, n), _each("lengths", linelengths, n)
         looks = {"color": _one_look(given.pop("color"), n)}
         for key in ("linewidth", "alpha", "linestyle"):
             value = given.pop(key)
@@ -333,14 +329,14 @@ class Bins:
         upright = orientation == "vertical"
         if orientation not in ("vertical", "horizontal"):
             raise ValueError("orientation is 'vertical' or 'horizontal'")
+        first = self.figure._core.events(self._index, rows, numbers(lineoffsets), numbers(linelengths))
         made = []
-        for i, at in enumerate(rows):
+        for i in range(n):
             look = take(
                 "eventplot", given | {k: v[i] for k, v in looks.items()} | {"label": labels[i]}, EventCollection._keys
             )
-            # All rows are one series: what tells them apart is where they are.
-            index = self.figure._core.events(self._index, at, offsets[i], float(lengths[i]), "color" in look, i > 0)
-            made.append(self._add(EventCollection, index, look | {"upright": upright}))
+            made.append(self._add_one(EventCollection, first + i, look | {"upright": upright}))
+        self.figure._core.settle(self._index)
         return made
 
     def ecdf(self, x, weights=None, *, complementary=False, orientation="vertical", compress=False, **given):
@@ -348,14 +344,8 @@ class Bins:
         look = take("ecdf", given, Line2D._keys)
         sideways = _sideways(orientation, None)
         weights = None if weights is None else numbers(weights)
-        at, shares = _vizers.shares(numbers(x), weights, bool(compress))
-        if complementary:
-            at, shares = [*at, at[-1]], [1.0, *(1 - s for s in shares)]
-        else:
-            at, shares = [at[0], *at], [0.0, *shares]
-        pair = (shares, at) if sideways else (at, shares)
-        index = self.figure._core.line(self._index, *map(numbers, pair), "color" in look)
-        return self._add(Line2D, index, look | {"steps": "pre" if complementary != sideways else "post"})
+        index = self.figure._core.ecdf(self._index, numbers(x), weights, bool(complementary), sideways, bool(compress))
+        return self._add(Line2D, index, look)
 
     def grouped_bar(
         self,
@@ -386,9 +376,7 @@ class Bins:
         if labels is not None and len(labels) != len(rows):
             raise ValueError(f"{len(labels)} labels for {len(rows)} series")
         sideways = _sideways(orientation, None)
-        first = self.figure._core.grouped_bar(
-            self._index, at, rows, float(group_spacing), float(bar_spacing), sideways, colors is not None
-        )
+        first = self.figure._core.grouped_bar(self._index, at, rows, float(group_spacing), float(bar_spacing), sideways)
         made = []
         for i in range(len(rows)):
             one = dict(look)
@@ -396,7 +384,8 @@ class Bins:
                 one["label"] = labels[i]
             if colors is not None:
                 one["color"] = list(colors)[i % len(colors)]
-            made.append(self._add(BarContainer, first + i, one))
+            made.append(self._add_one(BarContainer, first + i, one))
+        self.figure._core.settle(self._index)
         if tick_labels is not None:
             self._set_ticks(1 if sideways else 0, at, list(tick_labels))
         return _GroupedBars(made)
@@ -412,17 +401,14 @@ class Bins:
             if precision != "present":
                 found = [f for f in found if abs(f[2]) > precision]
         else:
-            rows, cols, flat = _matrix(_table(Z))
-            found = [(i // cols, i % cols, v) for i, v in enumerate(flat.tolist()) if abs(v) > precision]
+            rows, cols, cells = _matrix(_table(Z))
+            found = [(i // cols, i % cols) for i, v in enumerate(cells.tolist()) if abs(v) > precision]
         if sparse is None and marker is None and markersize is None:
             only("spy", ["interpolation"] if "interpolation" in given else [])
-            cells = [0.0] * (rows * cols)
-            for r, c, _ in found:
-                cells[r * cols + c] = 1.0
-            given = {"vmin": 0, "vmax": 1} | given if "norm" not in given else given
-            return self.imshow(
-                numbers(cells).reshape(rows, cols), aspect=aspect, origin=origin, **{"values": False, **given}
-            )
+            look = take("spy", given, AxesImage._keys)
+            index = self.figure._core.spy(self._index, rows, cols, cells, float(precision), origin == "upper")
+            self.set_aspect(aspect)
+            return self._add(AxesImage, index, look)
         look = take("spy", given, Line2D._keys)
         line = self.plot([f[1] for f in found], [f[0] for f in found], linestyle="none", marker=marker or "s")[0]
         line._put_all(look | ({} if markersize is None else {"size": float(markersize)}))
@@ -436,7 +422,7 @@ class Bins:
         if len(args) not in (2, 3, 4, 5):
             raise TypeError("barbs takes U and V, or X, Y, U and V, and then C")
         look = take("barbs", given, Barbs._keys)
-        x, y, u, v, shade = self._field_args(args)
+        index, shade = self._vectors(args, self.figure._core.barbs, self.figure._core.barbs_grid)
         first = {} if shade is None else {"numbers": numbers(shade)}
         if barb_increments:
             steps = {"half": 5, "full": 10, "flag": 50} | barb_increments
@@ -449,7 +435,6 @@ class Bins:
         first["flip"] = [bool(f) for f in flip_barb] if many(flip_barb) else [bool(flip_barb)]
         if "length" in look:
             look["length"] = 3.5 * float(look["length"])  # matplotlib counts it in these units
-        index = self.figure._core.barbs(self._index, x, y, u, v, "color" in look or shade is not None)
         return self._add(Barbs, index, first | look)
 
 
@@ -468,4 +453,4 @@ MIXINS = [Bins]
 PYPLOT = [
     "barbs", "ecdf", "eventplot", "grouped_bar", "hexbin", "hist", "hist2d", "spy", "stairs",
 ]  # fmt: skip
-__all__ = ["Barbs", "EventCollection", "PolyCollection", "StepPatch", "values"]
+__all__ = ["Barbs", "EventCollection", "PolyCollection", "StepPatch"]

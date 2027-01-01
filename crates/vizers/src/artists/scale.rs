@@ -36,6 +36,18 @@ pub trait Shaded {
     /// Another norm. What it leaves open is taken from the data.
     fn set_norm(&mut self, norm: Norm) -> Result<()>;
 
+    /// Another colour map.
+    fn set_cmap(&mut self, map: Colormap) {
+        self.shades_mut().map = Some(map);
+    }
+
+    /// The numbers that have the first and the last colour. What is `None` stays as it was.
+    fn set_clim(&mut self, min: Option<f64>, max: Option<f64>) -> Result<()> {
+        let norm = self.shades().norm().clone();
+        let (min, max) = (min.or(norm.min), max.or(norm.max));
+        self.set_norm(norm.between(min, max))
+    }
+
     /// Adds the bar that says which colour is which number.
     fn colorbar(&mut self) -> &mut ColorBar {
         self.shades_mut().bar.get_or_insert_default()

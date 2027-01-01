@@ -231,31 +231,25 @@ class Fields:
         size = None if fontsize is None else float(fontsize)
         CS._put("line_labels", (size, [] if levels is None else shown.tolist(), _words(fmt, shown.tolist())))
 
-    def _field_args(self, args):
-        """`U, V`, or `X, Y, U, V`, and numbers for the colours after them, all as flat rows."""
+    def _vectors(self, args, scattered, gridded):
+        """Gives `U, V`, or `X, Y, U, V`, to the core. With the number of what it made come the numbers for the colours."""
         args = list(args)
         shade = args.pop() if len(args) in (3, 5) else None
         u, v = (values(a) for a in args[-2:])
-        if len(args) == 4:
-            x, y = (values(a) for a in args[:2])
-        else:
-            x, y = range(u.shape[-1]), range(u.shape[0] if u.ndim == 2 else 1)
-        if getattr(u, "ndim", 1) == 2 and (len(x), len(y)) == u.shape[::-1] and getattr(x, "ndim", 1) == 1:
-            rows, cols = u.shape
-            x, y = [a for _ in range(rows) for a in x], [b for b in y for _ in range(cols)]
-        elif len(args) == 2 and u.ndim == 1:
-            y = [0.0] * len(u)
-        return numbers(x), numbers(y), numbers(u), numbers(v), shade
+        rows, cols = u.shape if u.ndim == 2 else (1, u.shape[0])
+        x, y = (values(a) for a in args[:2]) if len(args) == 4 else (range(cols), range(rows))
+        if getattr(x, "ndim", 1) == 1 and u.ndim == 2 or len(args) == 2:
+            return gridded(self._index, numbers(x), numbers(y), rows, cols, numbers(u), numbers(v)), shade
+        return scattered(self._index, numbers(x), numbers(y), numbers(u), numbers(v)), shade
 
     def quiver(self, *args, scale=None, scale_units=None, angles="uv", **given):
         """An arrow at each place: `quiver(U, V)`, `quiver(X, Y, U, V)`, and after them numbers that give the colours."""
         if len(args) not in (2, 3, 4, 5):
             raise TypeError("quiver takes U and V, or X, Y, U and V, and then C")
         look = take("quiver", given, {k: v for k, v in Quiver._keys.items() if k != "numbers"})
-        x, y, u, v, shade = self._field_args(args)
         if angles not in ("uv", "xy"):
             raise NotImplementedError("vizers has angles='uv' and angles='xy'")
-        index = self.figure._core.arrows(self._index, x, y, u, v, "color" in look or shade is not None)
+        index, shade = self._vectors(args, self.figure._core.arrows, self.figure._core.arrows_grid)
         first = {} if shade is None else {"numbers": numbers(shade)}
         first["along_axes"] = angles == "xy"
         if scale is not None:

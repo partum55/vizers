@@ -4,6 +4,8 @@ pub struct Axis {
     pub label: String,
     /// The ends; what is `None` follows the data. The first may be the greater one, which turns the axis round.
     pub limits: (Option<f64>, Option<f64>),
+    /// Whether the two ends change places.
+    pub inverted: bool,
     pub ticks: Ticks,
     /// Degrees that the words at the ticks are turned by; `None` turns long names by themselves.
     pub rotation: Option<f64>,

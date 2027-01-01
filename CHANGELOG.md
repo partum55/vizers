@@ -22,3 +22,16 @@ All notable changes to this project will be documented in this file.
 - Counting charts: `hexbin`, `hist2d`, `stairs`, `ecdf`, `grouped_bar`, `spy`, and `hist` of several data sets, stacked, weighted,
   cumulative or as outlines, with NumPy's rules for bins.
 - `eventplot`, `barbs`, and points coloured by numbers with `scatter(c=..., cmap=...)`.
+- From Rust everything that Python has: shared axes of a grid, formats such as `"r--o"`, outputs in another style or on a
+  background, norms and colour maps by name, names of boxes and violins, and matplotlib's setters.
+- `docs/matplotlib.toml`: every public name of matplotlib, with what vizers has of it, checked by a test.
+
+### Changed
+
+- An axis that is turned round with `invert_xaxis` goes on following the data.
+- A series with a colour for each of its marks takes no colour from the cycle, as in matplotlib.
+- Norms can be called, and `vizers.colors.Colormap` is the map of the core.
+
+### Fixed
+
+- `plot(x, y, "steelblue")`: a format may be the name of a colour.

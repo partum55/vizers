@@ -1,4 +1,6 @@
-use super::{Artist, Common, Scope, common_setters};
+use std::ops::Range;
+
+use super::{Artist, Common, Scope, common_setters, one_or_each, pick};
 use crate::axes::Axes;
 use crate::color::Paint;
 use crate::data::Data;
@@ -20,6 +22,8 @@ pub struct Events {
     pub color: Option<Paint>,
     pub width: Option<f64>,
     pub dash: Dash,
+    /// Whether it is one series with the row before, in the same colour.
+    follows: bool,
     pub common: Common,
 }
 
@@ -41,6 +45,35 @@ impl Events {
 }
 
 impl Axes {
+    /// Several rows that are one series: what tells them apart is where they are. Offsets and lengths are one for all rows or one
+    /// for each, and a single offset is how far the rows are apart. Gives the numbers of the artists.
+    pub fn eventplot_rows(
+        &mut self,
+        rows: Vec<Vec<f64>>,
+        offsets: &[f64],
+        lengths: &[f64],
+    ) -> Result<Range<usize>> {
+        one_or_each("offsets", offsets.len(), rows.len())?;
+        one_or_each("lengths", lengths.len(), rows.len())?;
+        let (first, count) = (self.artists.len(), rows.len());
+        for (i, at) in rows.into_iter().enumerate() {
+            let length = pick(lengths, i).unwrap_or(1.0);
+            let offset = match offsets {
+                [] => i as f64,
+                [step] if count > 1 => i as f64 * step,
+                _ => offsets[i],
+            };
+            let series = self.artists.last().map(|a| a.common().series);
+            let common = self.common_of_more(2.0);
+            let row = self.add_events(at, offset, length, common);
+            if let Some(series) = series.filter(|_| i > 0) {
+                row.common.series = series;
+                row.follows = true;
+            }
+        }
+        Ok(first..first + count)
+    }
+
     /// A row of lines at these places along `x`, each from `offset - length / 2` to `offset + length / 2`.
     pub fn eventplot(
         &mut self,
@@ -52,8 +85,18 @@ impl Axes {
             return Err(Error::value("events are at numbers, not names"));
         };
         let common = self.common(2.0);
+        Ok(self.add_events(at, offset, length, common))
+    }
+
+    fn add_events(
+        &mut self,
+        at: Vec<f64>,
+        offset: f64,
+        length: f64,
+        common: Common,
+    ) -> &mut Events {
         let (color, width, dash) = Default::default();
-        Ok(self.add(Events {
+        self.add(Events {
             at,
             offset,
             length,
@@ -61,8 +104,9 @@ impl Axes {
             color,
             width,
             dash,
+            follows: false,
             common,
-        }))
+        })
     }
 }
 
@@ -73,6 +117,10 @@ impl Artist for Events {
 
     fn common_mut(&mut self) -> &mut Common {
         &mut self.common
+    }
+
+    fn has_own_color(&self) -> bool {
+        self.color.is_some() || self.follows
     }
 
     fn extent(&self, axis: usize, _: Scope, extent: &mut Extent) {
