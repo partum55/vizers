@@ -25,7 +25,7 @@ All notable changes to this project will be documented in this file.
 - Shapes in the numbers of the axes: `vizers.patches` with `Rectangle`, `Circle`, `Ellipse`, `Polygon`, `Wedge`, `Arc` and
   `RegularPolygon`, and `ax.add_patch`.
 - What charts and artists say of themselves: `get_color`, `get_linewidth`, `get_xlabel`, `get_xbound`, `ax.lines`, `plt.getp`,
-  `plt.findobj` and some 150 more, and `plt.setp`. `artist.remove()` takes one out.
+  `plt.findobj` and some hundred more, and `plt.setp`. `artist.remove()` takes one out.
 - Markers with a face and an edge of their own and only at some points (`markevery`), `drawstyle`, a cycle of looks for one
   chart (`set_prop_cycle`), a grid over the data (`set_axisbelow(False)`), and `sharex` and `sharey` between any two charts.
 - `AsinhNorm`, `FuncNorm`, `from_levels_and_colors`, and functions of `vizers.colors` such as `to_rgb`, `to_hex` and `rgb_to_hsv`.
