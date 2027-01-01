@@ -2,8 +2,7 @@
 
 import functools
 
-from . import _charts
-from . import style as style
+from . import _charts, style  # noqa: F401
 from ._fields import ScalarMappable
 from ._figure import Axes, Figure
 from ._settings import cycler, rc, rc_context, rcdefaults, rcParams, rcParamsDefault  # noqa: F401 (pyplot has them)
@@ -15,7 +14,7 @@ from .image import imread, imsave  # noqa: F401
 _figures = {}
 
 
-def figure(num=None, figsize=None, dpi=None, style=None, clear=False, **rest):
+def figure(num=None, figsize=None, dpi=None, style=None, clear=False, **rest):  # noqa: F811
     """Makes a figure, or goes back to the open one with this number or name."""
     if isinstance(num, Figure):
         num = getattr(num, "number", None)

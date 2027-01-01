@@ -4,6 +4,7 @@ use std::path::Path as FilePath;
 
 use super::apng::ApngWriter;
 use super::gif::GifWriter;
+use super::html::HtmlWriter;
 use super::mp4::Mp4Writer;
 use super::raster::Image;
 use crate::color::Color;
@@ -26,6 +27,8 @@ pub enum Format {
     Apng,
     /// A video, H.264: small and smooth, never transparent.
     Mp4,
+    /// A page that plays by itself, with buttons and a slider, and a picture for each frame inside. It can stand in another page.
+    Html,
 }
 
 /// What a file of moving pictures has to know besides them.
@@ -41,14 +44,15 @@ pub struct Setup {
 }
 
 impl Format {
-    /// `gif`, `png`, `apng` or `mp4`.
+    /// `gif`, `png`, `apng`, `mp4` or `html`.
     pub fn named(name: &str) -> Result<Self> {
         match name.to_ascii_lowercase().as_str() {
             "gif" => Ok(Self::Gif),
             "png" | "apng" => Ok(Self::Apng),
             "mp4" | "m4v" => Ok(Self::Mp4),
+            "html" | "htm" => Ok(Self::Html),
             _ => Err(Error::value(format!(
-                "vizers writes animations as .gif, .mp4 and .png, not {name:?}"
+                "vizers writes animations as .gif, .mp4, .png and .html, not {name:?}"
             ))),
         }
     }
@@ -69,6 +73,7 @@ impl Format {
             }
             Self::Gif => Box::new(GifWriter::new(w, h, paper, setup.repeat)?),
             Self::Apng => Box::new(ApngWriter::new(w, h, setup.dpi, setup.repeat)),
+            Self::Html => Box::new(HtmlWriter::new((w, h), setup.dpi, setup.repeat)),
             Self::Mp4 => Box::new(Mp4Writer::new(w, h, paper, setup.fps)?),
         })
     }

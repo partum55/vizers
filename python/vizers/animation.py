@@ -1,7 +1,8 @@
-"""Charts that move: matplotlib's `FuncAnimation`, and `Transition` between states of a chart.
+"""Charts that move: matplotlib's `FuncAnimation` and `ArtistAnimation`, and `Transition` between states of a chart.
 
 A `.gif` plays in PowerPoint, Keynote and Google Slides, and may be transparent. An `.mp4` is smoother and never transparent.
-An animated `.png` is for web pages: PowerPoint shows it as a still picture. vizers writes all three itself.
+An animated `.png` is for web pages: PowerPoint shows it as a still picture. An `.html` plays by itself and has a slider.
+vizers writes all of them itself.
 """
 
 import os
@@ -10,34 +11,225 @@ import pathlib
 from . import _vizers
 from ._artist import only
 from ._figure import Figure
+from ._settings import rcParams
 
-__all__ = ["FuncAnimation", "Transition"]
+__all__ = [
+    "ArtistAnimation", "FFMpegWriter", "FuncAnimation", "HTMLWriter", "ImageMagickWriter", "PillowWriter", "Transition", "writers",
+]  # fmt: skip
 
-# Names of matplotlib's writers. vizers needs none of them, so that they change nothing.
-_WRITERS = (None, "pillow", "ffmpeg", "imagemagick", "ffmpeg_file", "imagemagick_file")
+
+class _Writer:
+    """What matplotlib has a program for, and vizers does itself: only `fps` changes something.
+
+    It also takes frames one by one:
+
+        with PillowWriter(fps=10).saving(fig, "file.gif") as writer:
+            for i in range(5):
+                line.set_ydata(x * i)
+                writer.grab_frame()
+    """
+
+    _kind = None
+
+    def __init__(self, fps=5, codec=None, bitrate=None, extra_args=None, metadata=None, **rest):
+        only(type(self).__name__, [k for k in rest if k not in ("embed_frames", "default_mode", "embed_limit")])
+        if extra_args:
+            raise NotImplementedError(
+                "there is no other program that could take extra_args: vizers writes the file itself"
+            )
+        self.fps, self._frames = fps, None
+
+    @classmethod
+    def isAvailable(cls):
+        return True
+
+    def setup(self, fig, outfile, dpi=None):
+        self._fig, self._file, self._dpi, self._frames = fig, outfile, dpi, []
+
+    def grab_frame(self, **how):
+        """Adds the figure as it is now."""
+        only("grab_frame", [k for k in how if k not in ("facecolor", "transparent")])
+        self._how = how
+        self._frames.append(self._fig._core.snapshot())
+
+    def finish(self):
+        frames, self._frames = self._frames, None
+        if frames:
+            animation = Animation()
+            film = _vizers.Film.of_frames(frames, float(self.fps), 0.0, None)
+            animation._save(film, self._file, self, self._dpi, **{"transparent": None, "facecolor": None} | self._how)
+
+    def saving(self, fig, outfile, dpi=None, *_, **__):
+        self.setup(fig, outfile, dpi)
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, kind, *_):
+        if kind is None:
+            self.finish()
 
 
-class _Animation:
+class PillowWriter(_Writer):
+    _kind = "gif"
+
+
+class ImageMagickWriter(_Writer):
+    _kind = "gif"
+
+
+class FFMpegWriter(_Writer):
+    _kind = "mp4"
+
+
+class HTMLWriter(_Writer):
+    _kind = "html"
+
+
+class _Writers(dict):
+    """The writers by their names. All of them are there, since none needs a program."""
+
+    def is_available(self, name):
+        return name in self
+
+    def list(self):
+        return [*self]
+
+
+writers = _Writers(
+    pillow=PillowWriter,
+    ffmpeg=FFMpegWriter,
+    ffmpeg_file=FFMpegWriter,
+    imagemagick=ImageMagickWriter,
+    imagemagick_file=ImageMagickWriter,
+    html=HTMLWriter,
+)
+
+
+class Animation:
+    """What all animations have."""
+
     _repeat = True
 
-    def _save(self, film, filename, writer, dpi, transparent, facecolor, format):
-        if not (writer is None or isinstance(writer, str) and writer in _WRITERS):
-            raise TypeError("vizers writes animations itself: leave `writer` out")
+    def _film(self, style=None, fps=None):
+        raise NotImplementedError
+
+    def _save(self, film, filename, writer, dpi, transparent, facecolor, format=None):
+        if isinstance(writer, str) and writer not in writers:
+            raise ValueError(f"no writer {writer!r}: leave it out, since vizers writes the file itself")
+        kind = getattr(writers.get(writer) if isinstance(writer, str) else writer, "_kind", None)
+        if writer is not None and kind is None:
+            raise TypeError(
+                "a writer is one of vizers.animation.writers: leave it out, since vizers writes the file itself"
+            )
         named = isinstance(filename, (str, os.PathLike))
         suffix = pathlib.PurePath(filename).suffix if named else ""
-        kind = (format or suffix.lstrip(".") or "gif").lower()
+        kind = (format or suffix.lstrip(".") or kind or "gif").lower()
         background = facecolor if facecolor is not None else "paper" if transparent is False else None
         if kind in ("mp4", "m4v") and transparent:
             raise ValueError("an .mp4 can't be transparent: take a .gif, or leave `transparent` out")
-        data = film().write(kind, self._repeat, None if dpi in (None, "figure") else float(dpi), background)
+        data = film.write(kind, self._repeat, None if dpi in (None, "figure") else float(dpi), background)
         if not named:
             filename.write(data)
             return
         path = pathlib.Path(filename)
         (path if path.suffix else path.with_suffix("." + kind)).write_bytes(data)
 
+    def _page(self, kind, repeat, limit, fps=None):
+        """The HTML that goes into a notebook. It brings its own slide, since notebooks are light or dark."""
+        data = self._film(fps=fps).write(kind, repeat, None, "paper")
+        limit = float(rcParams["animation.embed_limit"] if limit is None else limit)
+        if len(data) > limit * 1e6:
+            raise ValueError(
+                f"the animation takes {len(data) / 1e6:.0f} MB, and rcParams['animation.embed_limit'] is {limit:.0f}: "
+                "take a lower dpi or fewer frames, or save it to a file"
+            )
+        return data.decode()
 
-class FuncAnimation(_Animation):
+    def to_jshtml(self, fps=None, embed_frames=True, default_mode=None):
+        """A piece of HTML that plays by itself, with a button and a slider. `default_mode` is `"loop"` or `"once"`."""
+        if not embed_frames:
+            raise NotImplementedError(
+                "vizers keeps the frames inside the page: save a .gif or an .mp4 for a file beside it"
+            )
+        if default_mode not in (None, "loop", "once"):
+            raise NotImplementedError("the mode is 'loop' or 'once'")
+        return self._page("html", self._repeat if default_mode is None else default_mode == "loop", None, fps)
+
+    def to_html5_video(self, embed_limit=None):
+        """A piece of HTML with a video in it, that has the buttons of the browser."""
+        return self._page("html5", self._repeat, embed_limit)
+
+    def _repr_html_(self):
+        kind = rcParams["animation.html"]
+        return {"html5": self.to_html5_video, "jshtml": self.to_jshtml}.get(kind, lambda: None)()
+
+    def pause(self):
+        """There is nothing to stop: a file plays as its player lets it."""
+
+    resume = pause
+
+
+class _Frames(Animation):
+    """An animation of figures that follow each other."""
+
+    def __init__(self, fig, interval, repeat_delay, repeat):
+        if not interval > 0:
+            raise ValueError("the interval is a number of milliseconds over zero")
+        self._fig, self._interval = fig, interval
+        self._repeat, self._rest = bool(repeat), (repeat_delay or 0) / 1000
+        self._drawn = None
+
+    def _film(self, style=None, fps=None):
+        # Each frame is made once, however many files are saved: `func` may count on that.
+        if self._drawn is None:
+            self._drawn = self._draw()
+            if not self._drawn:
+                raise ValueError("an animation needs at least one frame")
+        fps = 1000 / self._interval if fps is None else float(fps)
+        return _vizers.Film.of_frames(self._drawn, fps, self._rest, style)
+
+    def save(
+        self,
+        filename,
+        writer=None,
+        fps=None,
+        dpi=None,
+        codec=None,
+        bitrate=None,
+        extra_args=None,
+        metadata=None,
+        *,
+        style=None,
+        transparent=None,
+        facecolor=None,
+        format=None,
+        savefig_kwargs=None,
+        progress_callback=None,
+        **rest,
+    ):
+        """Writes a `.gif`, an `.mp4`, an animated `.png` or an `.html`.
+
+        It is transparent unless `facecolor` is given, `transparent=False`, or it is a video. `fps` is that of the writer, or
+        1000 / `interval`, unless given. `style` draws this one file in another style. Of `writer` only its `fps` counts, and
+        `codec`, `bitrate` and `metadata` change nothing: vizers writes the file itself.
+        """
+        only("save", rest)
+        if extra_args:
+            raise NotImplementedError(
+                "there is no other program that could take extra_args: vizers writes the file itself"
+            )
+        how = {"transparent": transparent, "facecolor": facecolor} | dict(savefig_kwargs or {})
+        only("savefig_kwargs", [k for k in how if k not in ("transparent", "facecolor")])
+        film = self._film(style, getattr(writer, "fps", None) if fps is None else fps)
+        if progress_callback is not None:
+            for i in range(len(film)):
+                progress_callback(i, len(film))
+        self._save(film, filename, writer, dpi, how["transparent"], how["facecolor"], format)
+
+
+class FuncAnimation(_Frames):
     """Calls `func` for each frame, which changes the figure, and keeps what it looks like.
 
     `frames` is a number of frames, the values that `func` gets one after another, or a function that yields them; `save_count`
@@ -61,64 +253,67 @@ class FuncAnimation(_Animation):
         blit=False,
         cache_frame_data=True,
     ):
-        if frames is None and save_count is None:
-            raise ValueError("say how many frames there are: frames=100")
-        if not interval > 0:
-            raise ValueError("the interval is a number of milliseconds over zero")
-        self._fig, self._func, self._frames, self._init = fig, func, frames, init_func
-        self._args, self._count, self._interval = tuple(fargs or ()), save_count, interval
-        self._repeat, self._rest = bool(repeat), (repeat_delay or 0) / 1000
-        self._drawn = None
+        super().__init__(fig, interval, repeat_delay, repeat)
+        self._func, self._frames, self._init = func, frames, init_func
+        self._args, self._count = tuple(fargs or ()), save_count
 
     def _values(self):
         frames = self._frames
         if frames is None:
-            return range(self._count)
+            return range(100 if self._count is None else self._count)
         if callable(frames):
             frames = frames()
         return range(int(frames)) if hasattr(frames, "__index__") else frames
 
     def _draw(self):
-        # `func` is called once for each frame, however many files are saved: it may count on that.
-        if self._drawn is None:
-            if self._init is not None:
-                self._init()
-            drawn = []
-            for value in self._values():
-                if self._count is not None and len(drawn) >= self._count:
-                    break
-                self._func(value, *self._args)
-                drawn.append(self._fig._core.snapshot())
-            if not drawn:
-                raise ValueError("an animation needs at least one frame")
-            self._drawn = drawn
-        return self._drawn
+        if self._init is not None:
+            self._init()
+        drawn = []
+        for value in self._values():
+            if self._count is not None and len(drawn) >= self._count:
+                break
+            self._func(value, *self._args)
+            drawn.append(self._fig._core.snapshot())
+        return drawn
 
-    def save(
-        self,
-        filename,
-        writer=None,
-        fps=None,
-        dpi=None,
-        *,
-        style=None,
-        transparent=None,
-        facecolor=None,
-        format=None,
-        **rest,
-    ):
-        """Writes a `.gif`, an `.mp4` or an animated `.png`.
-
-        It is transparent unless `facecolor` is given, `transparent=False`, or it is a video. `fps` is 1000 / `interval` unless
-        given. `style` draws this one file in another style. `writer` changes nothing: vizers writes the file itself.
-        """
-        only("save", rest)
-        fps = 1000 / self._interval if fps is None else float(fps)
-        film = lambda: _vizers.Film.of_frames(self._draw(), fps, self._rest, style)
-        self._save(film, filename, writer, dpi, transparent, facecolor, format)
+    def new_frame_seq(self):
+        return iter(self._values())
 
 
-class Transition(_Animation):
+def _artists(frame):
+    """All artists of a frame, which may be one, or lists of them in each other."""
+    if hasattr(frame, "set_visible"):
+        yield frame
+    else:
+        for part in frame:
+            yield from _artists(part)
+
+
+class ArtistAnimation(_Frames):
+    """Shows only some artists in each frame: `artists` is a list with those of each. What is in no frame is always there."""
+
+    def __init__(self, fig, artists, *, interval=200, repeat_delay=0, repeat=True, blit=False):
+        super().__init__(fig, interval, repeat_delay, repeat)
+        self._each = [list(_artists(frame)) for frame in artists]
+
+    def _draw(self):
+        every = {id(a): a for frame in self._each for a in frame}
+        for artist in every.values():
+            artist.set_visible(False)
+        drawn = []
+        for frame in self._each:
+            for artist in frame:
+                artist.set_visible(True)
+            drawn.append(self._fig._core.snapshot())
+            for artist in frame:
+                artist.set_visible(False)
+        # The figure stays as the first frame.
+        for artist in self._each[0] if self._each else ():
+            artist.set_visible(True)
+        return drawn
+
+
+class Transition(Animation):
     """States of a chart that go over into each other: bars grow, lines bend, points fly, and colours, limits and alpha change.
 
     The first state is the figure as it is. Each of `changes` is a function without arguments that changes the figure into its
@@ -149,10 +344,13 @@ class Transition(_Animation):
         self._timing = float(seconds), float(hold), easing, float(fps)
         self._repeat = bool(repeat)
 
+    def _film(self, style=None, fps=None):
+        seconds, hold, easing, usual = self._timing
+        return _vizers.Film.of_states(self._states, seconds, hold, easing, usual if fps is None else float(fps), style)
+
     def save(
         self, filename, writer=None, dpi=None, *, style=None, transparent=None, facecolor=None, format=None, **rest
     ):
-        """Writes a `.gif`, an `.mp4` or an animated `.png`, with the arguments of `FuncAnimation.save`."""
+        """Writes a `.gif`, an `.mp4`, an animated `.png` or an `.html`, with the arguments of `FuncAnimation.save`."""
         only("save", rest)
-        film = lambda: _vizers.Film.of_states(self._states, *self._timing, style)
-        self._save(film, filename, writer, dpi, transparent, facecolor, format)
+        self._save(self._film(style), filename, writer, dpi, transparent, facecolor, format)

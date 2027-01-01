@@ -2,11 +2,13 @@
 //! after another: see [`film`].
 
 mod apng;
+mod base64;
 mod delta;
 mod file;
 pub(crate) mod film;
 mod gif;
 mod h264;
+mod html;
 mod mp4;
 mod mux;
 mod palette;
@@ -17,6 +19,7 @@ mod svg;
 
 use std::path::Path as FilePath;
 
+pub(crate) use base64::base64;
 pub use file::{About, FileFormat};
 pub use film::Format;
 pub use pdf::pdf;

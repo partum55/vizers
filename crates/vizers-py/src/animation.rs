@@ -78,7 +78,7 @@ impl Film {
         self.0.shots.iter().map(|s| s.1).sum()
     }
 
-    /// The bytes of a file: `gif`, `mp4` or `png`.
+    /// The bytes of a file: `gif`, `mp4`, `png` or `html`, or an `mp4` inside the HTML of a page: `html5`.
     #[pyo3(signature = (format, repeat, dpi=None, background=None))]
     fn write<'py>(
         &self,
@@ -88,6 +88,8 @@ impl Film {
         dpi: Option<f64>,
         background: Option<&Bound<'py, PyAny>>,
     ) -> PyResult<Bound<'py, PyBytes>> {
+        let video = format == "html5";
+        let format = if video { "mp4" } else { format };
         let format = Format::named(format).map_err(wrong)?;
         let mut film = self.0.clone();
         film.repeat = repeat;
@@ -100,7 +102,11 @@ impl Film {
                 film.shots.iter_mut().for_each(|s| s.0.background = None);
             }
         }
-        let bytes = py.detach(|| film.to_bytes(format)).map_err(wrong)?;
+        let bytes = py.detach(|| match video {
+            true => film.to_html5_video().map(String::into_bytes),
+            false => film.to_bytes(format),
+        });
+        let bytes = bytes.map_err(wrong)?;
         Ok(PyBytes::new(py, &bytes))
     }
 }
