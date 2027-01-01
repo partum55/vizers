@@ -512,6 +512,30 @@ impl Figure {
         Ok(added(ax))
     }
 
+    /// The numbers that an artist draws as colours, and how many there are in a row if they are a table.
+    fn color_numbers(
+        &mut self,
+        ax: usize,
+        artist: usize,
+    ) -> PyResult<(Option<Vec<f64>>, Option<usize>)> {
+        let Some(artist) = self.axes(ax)?.artists.get_mut(artist) else {
+            return Ok((None, None));
+        };
+        let columns = artist.get::<Heat>().map(|a| a.matrix().cols());
+        let found = shaded(&mut **artist).and_then(|a| a.numbers().map(<[f64]>::to_vec));
+        Ok((found, columns))
+    }
+
+    /// The map that an artist has, or that of the style.
+    fn color_map(&mut self, ax: usize, artist: usize) -> PyResult<Map> {
+        let style = self.0.style.clone();
+        let artist = self.axes(ax)?.artists.get_mut(artist);
+        let shaded = artist.and_then(|a| shaded(&mut **a));
+        shaded
+            .map(|a| Map(a.shades().map(&style)))
+            .ok_or_else(|| PyTypeError::new_err("this does not draw numbers as colours"))
+    }
+
     /// The limits of the norm of an artist, for the data that it has.
     fn color_limits(&mut self, ax: usize, artist: usize) -> PyResult<(f64, f64)> {
         let artist = self.axes(ax)?.artists.get_mut(artist);
@@ -541,10 +565,23 @@ fn color_parts(color: Painted) -> PyResult<(f64, f64, f64, f64)> {
     }
 }
 
+/// Round numbers between two, about so many, and how they are written.
+#[pyfunction]
+fn round_numbers(low: f64, high: f64, count: usize) -> (Vec<f64>, Vec<String>) {
+    let inside = |v: &f64| (low..=high).contains(v);
+    let found: Vec<f64> = vizers::round_ticks(low, high, count as f64, false)
+        .into_iter()
+        .filter(inside)
+        .collect();
+    let words = vizers::tick_labels(&found);
+    (found, words)
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("COLORMAPS", Colormap::names())?;
     m.add_class::<Map>()?;
     m.add_function(wrap_pyfunction!(normed, m)?)?;
+    m.add_function(wrap_pyfunction!(round_numbers, m)?)?;
     m.add_function(wrap_pyfunction!(color_parts, m)?)?;
     Ok(())
 }

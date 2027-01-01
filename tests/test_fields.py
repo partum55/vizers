@@ -504,3 +504,68 @@ def test_maps_of_matplotlib_are_taken():
     wanted = np.array(mpl.colormaps["jet"](0.5)) * 255
     assert abs(inside(fig)[50, 50] - wanted).max() <= 1
     assert vizers.colormaps["azure"].N == 256
+
+
+# ---------------------------------------------------------------------------------------- what is drawn as colours, asked
+
+
+def test_numbers_and_norms_can_be_asked_for():
+    _, ax = plt.subplots()
+    image = ax.imshow([[0, 1, 2], [3, 4, 5]], cmap="magma")
+    assert image.get_array().tolist() == [[0, 1, 2], [3, 4, 5]]
+    assert image.get_cmap().name == image.cmap.name == "magma"
+    assert image.get_clim() == (0, 5) and (image.norm.vmin, image.norm.vmax) == (0, 5)
+    image.norm.vmax = 10
+    assert image.get_clim() == (0, 10)
+    image.set_clim(2)
+    assert image.get_clim() == (2, 10)
+    image.autoscale()
+    assert image.get_clim() == (0, 5)
+    assert image.to_rgba(0) == image.cmap(0.0)
+    bar = ax.figure.colorbar(image)
+    assert image.colorbar is bar
+    mesh = ax.pcolormesh([[1, 2], [3, 4]])
+    mesh.set_array([[5, 6], [7, 8]])
+    assert mesh.get_clim() == (5, 8)
+    points = ax.scatter([1, 2], [1, 2], c="red")
+    assert points.get_array() is None
+    plt.close("all")
+
+
+def test_one_norm_is_the_same_for_all_that_have_it():
+    """As in matplotlib, the first image gives the limits, and a change is one of all."""
+    _, axs = plt.subplots(1, 2)
+    norm = colors.Normalize()
+    first, second = axs[0].imshow([[0, 1]], norm=norm), axs[1].imshow([[0, 9]], norm=norm)
+    assert first.get_clim() == second.get_clim() == (0, 1)
+    assert first.norm is norm
+    norm.vmax = 4
+    assert first.get_clim() == second.get_clim() == (0, 4)
+    second.set_norm(colors.LogNorm(1, 9))
+    norm.vmax = 5
+    assert first.get_clim() == (0, 5) and second.get_clim() == (1, 9)
+    plt.close("all")
+
+
+def test_points_make_a_legend_of_their_numbers():
+    real = pytest.importorskip("matplotlib")
+    real.use("agg")
+    import matplotlib.pyplot as theirs
+
+    rng = np.random.default_rng(6)
+    few, many_ = np.array([1, 2, 3, 2, 1]), rng.random(50) * 90
+    for c, given in ((few, {}), (many_, {"num": 5}), (few, {"num": [1, 2.5]})):
+        x = np.arange(len(c))
+        ours, other = plt.subplots()[1].scatter(x, x, c=c, cmap="viridis"), theirs.subplots()[1].scatter(x, x, c=c)
+        handles, words = ours.legend_elements(**given)
+        found, names = other.legend_elements(**given)
+        assert [float(w) for w in words] == [float(n.replace("$\\mathdefault{", "").replace("}$", "")) for n in names]
+        for a, b in zip(handles, found, strict=True):
+            np.testing.assert_allclose(a._waiting["color"][:3], b.get_color()[:3], atol=1 / 150)
+    sized = plt.subplots()[1].scatter(x, x, s=few * 30)
+    handles, words = sized.legend_elements("sizes", num=None, func=lambda s: s / 30, fmt="{x:.0f} кг")
+    assert words == ["1 кг", "2 кг", "3 кг"]
+    with pytest.raises(ValueError, match="no numbers"):
+        sized.legend_elements()
+    plt.close("all")
+    theirs.close("all")

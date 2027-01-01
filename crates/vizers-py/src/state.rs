@@ -299,6 +299,12 @@ impl Figure {
             };
             return sizes.to_vec().into_bound_py_any(py);
         }
+        if let Some(a) = artist.get::<Scatter>()
+            && key == "marker"
+        {
+            let usual = ax.look(style, a.common.series).marker;
+            return a.marker.unwrap_or(usual).name().into_bound_py_any(py);
+        }
         if let Some(a) = artist.get::<Bars>()
             && key == "sides"
         {

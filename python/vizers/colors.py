@@ -226,10 +226,34 @@ def colormap_parts(cmap):
 class Normalize:
     """Evenly from `vmin` to `vmax`, which follow the data where they are `None`."""
 
-    _kind, _numbers = "linear", ()
+    _kind, _numbers, _users = "linear", (), ()
 
     def __init__(self, vmin=None, vmax=None, clip=False):
         self.vmin, self.vmax, self.clip = vmin, vmax, clip
+
+    def __setattr__(self, name, value):
+        """What is drawn with a norm follows it: `image.norm.vmax = 3`."""
+        if name in ("vmin", "vmax", "clip") and self._users:
+            self._change(**{name: value})
+        else:
+            object.__setattr__(self, name, value)
+
+    def _change(self, **given):
+        """Sets several things at once, or none if they do not go together."""
+        before = {name: getattr(self, name) for name in given}
+        vars(self).update(given)
+        try:
+            for artist in self._users:
+                artist._follow(self)
+        except ValueError:
+            vars(self).update(before)
+            raise
+
+    def _fill(self, low, high):
+        """Takes limits that are open from the data of the first that is drawn with it, as matplotlib does."""
+        for name, value in (("vmin", low), ("vmax", high)):
+            if getattr(self, name) is None and self._kind != "bands":  # those have their ends already
+                object.__setattr__(self, name, value)
 
     def _parts(self):
         low, high = (None if v is None else float(v) for v in (self.vmin, self.vmax))
@@ -249,15 +273,15 @@ class Normalize:
 
     def autoscale(self, A):
         """Takes both limits from numbers."""
-        self.vmin = self.vmax = None
+        self._change(vmin=None, vmax=None)
         self.autoscale_None(A)
 
     def autoscale_None(self, A):
         """Takes the limits that are open from numbers."""
         data = [v for v in values(A).reshape(-1).tolist() if math.isfinite(v)]
         if data:
-            self.vmin = min(data) if self.vmin is None else self.vmin
-            self.vmax = max(data) if self.vmax is None else self.vmax
+            low, high = (f(data) if v is None else v for f, v in ((min, self.vmin), (max, self.vmax)))
+            self._change(vmin=low, vmax=high)
 
     def _map(self, value, back):
         data = values(value)

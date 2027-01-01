@@ -70,4 +70,5 @@ pub use stat::{
 };
 pub use style::{Dash, LineFormat, Look, Marker, Style, Turn};
 pub use text::{Cut, Glyph, Letters, Spelled, Weight, check as check_words};
+pub use ticks::{labels as tick_labels, round_ticks};
 pub use triangles::Triangles;

@@ -726,6 +726,10 @@ impl Shaded for Contours {
         &mut self.shades
     }
 
+    fn numbers(&self) -> Option<&[f64]> {
+        Some(&self.levels)
+    }
+
     fn set_norm(&mut self, norm: Norm) -> Result<()> {
         self.settle(norm)
     }

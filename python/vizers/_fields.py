@@ -40,7 +40,7 @@ class QuadMesh(ScalarMappable):
 
     _keys = ScalarMappable._keys | {"edgecolor": "edge", "linewidth": "edge_width", "values": "values"}
 
-    def setrows_of_numbers(self, data):
+    def set_array(self, data):
         self._put("data", matrix(data))
 
 
@@ -78,7 +78,7 @@ class TriMesh(ScalarMappable):
 
     _keys = ScalarMappable._keys | {"edgecolor": "edge", "linewidth": "edge_width"}
 
-    def setrows_of_numbers(self, data):
+    def set_array(self, data):
         self._put("values", numbers(data))
 
 

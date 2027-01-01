@@ -159,7 +159,8 @@ def colorbar(
         raise ValueError("this belongs to no chart: say beside which the bar is, with ax=")
     charts = [] if ax is None else _charts(ax)
     if cax is None and not free and (not charts or charts == [mappable.axes]):
-        return Colorbar(mappable, lambda parts: mappable._put("bar", parts), side, None, look)
+        mappable._bar = Colorbar(mappable, lambda parts: mappable._put("bar", parts), side, None, look)
+        return mappable._bar
     place = {"beside": [c._index for c in charts]} if cax is None else {"inside": cax._index}
     if free:
         place["shades"] = (
@@ -169,4 +170,5 @@ def colorbar(
     else:
         place["artist"] = (mappable.axes._index, mappable._index)
     index = figure._core.add_bar(**place)
-    return Colorbar(mappable, lambda parts: figure._core.set_bar(index, parts), side, cax, look)
+    mappable._bar = Colorbar(mappable, lambda parts: figure._core.set_bar(index, parts), side, cax, look)
+    return mappable._bar

@@ -34,6 +34,9 @@ pub trait Shaded {
     /// Another norm. What it leaves open is taken from the data.
     fn set_norm(&mut self, norm: Norm) -> Result<()>;
 
+    /// The numbers that it has colours of, if it has some now.
+    fn numbers(&self) -> Option<&[f64]>;
+
     /// Another colour map.
     fn set_cmap(&mut self, map: Colormap) {
         self.shades_mut().map = Some(map);
@@ -135,8 +138,8 @@ impl Shades {
         }
     }
 
-    /// The map in this style. Norms about a middle have one of two hues.
-    pub(super) fn map(&self, style: &Style) -> Colormap {
+    /// The map that it has, or that of the style. Norms about a middle have one of two hues.
+    pub fn map(&self, style: &Style) -> Colormap {
         if let Some(map) = &self.map {
             return map.clone();
         }

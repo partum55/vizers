@@ -147,6 +147,10 @@ impl Shaded for Hexes {
         &mut self.shades
     }
 
+    fn numbers(&self) -> Option<&[f64]> {
+        Some(&self.values)
+    }
+
     fn set_norm(&mut self, norm: Norm) -> Result<()> {
         self.shades.fit(norm, &self.values)
     }

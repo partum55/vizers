@@ -9,7 +9,12 @@ class ScalarMappable:
     def __init__(self, norm=None, cmap=None):
         self.norm = norm if isinstance(norm, Normalize) or norm is None else named_norm(norm)
         self.cmap = None if cmap is None else get_cmap(cmap)
-        self._numbers = None
+        self._numbers = self._bar = None
+
+    @property
+    def colorbar(self):
+        """The last colour bar that was made for it."""
+        return self._bar
 
     def set_array(self, A):
         """Numbers that decide the ends of a norm which has none."""

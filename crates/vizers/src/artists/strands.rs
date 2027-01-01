@@ -236,6 +236,10 @@ impl Shaded for Strands {
         &mut self.shades
     }
 
+    fn numbers(&self) -> Option<&[f64]> {
+        self.numbers.as_deref()
+    }
+
     fn set_norm(&mut self, norm: Norm) -> Result<()> {
         let Some(numbers) = &self.numbers else {
             return Err(Error::value(

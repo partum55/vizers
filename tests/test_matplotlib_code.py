@@ -244,6 +244,94 @@ fig = plt.figure()
 surf = fig.add_subplot(projection='3d').plot_surface(X, Y, X * Y, cmap='coolwarm', linewidth=0, antialiased=False)
 fig.colorbar(surf, shrink=0.5, aspect=5)
 """,
+    "triangles in space": """
+r, angles = np.linspace(0.125, 1.0, 8), np.linspace(0, 2 * np.pi, 36, endpoint=False)[..., np.newaxis]
+px, py = np.append(0, (r * np.cos(angles)).flatten()), np.append(0, (r * np.sin(angles)).flatten())
+ax = plt.figure().add_subplot(projection='3d')
+ax.plot_trisurf(px, py, np.sin(-px * py), linewidth=0.2, antialiased=True)
+ax.tricontour(px, py, np.sin(-px * py), cmap='coolwarm')
+ax.view_init(elev=45.0)
+""",
+    "contours in space": """
+X, Y = np.meshgrid(np.linspace(-30, 30, 30), np.linspace(-30, 30, 30))
+Z = 90 * np.exp(-((X / 12) ** 2) - (Y / 12) ** 2)
+ax = plt.figure().add_subplot(projection='3d')
+ax.plot_surface(X, Y, Z, edgecolor='royalblue', lw=0.5, rstride=8, cstride=8, alpha=0.3)
+ax.contourf(X, Y, Z, zdir='z', offset=-100, cmap='coolwarm')
+ax.contour(X, Y, Z, zdir='x', offset=-40, cmap='coolwarm')
+ax.contour(X, Y, Z, zdir='y', offset=40, cmap='coolwarm')
+ax.contour(X, Y, Z, extend3d=True, cmap='coolwarm')
+ax.set(xlim=(-40, 40), ylim=(-40, 40), zlim=(-100, 100), xlabel='X', ylabel='Y', zlabel='Z')
+""",
+    "arrows in space": """
+X, Y, Z = np.meshgrid(np.arange(-0.8, 1, 0.4), np.arange(-0.8, 1, 0.4), np.arange(-0.8, 1, 0.8))
+ax = plt.figure().add_subplot(projection='3d')
+ax.quiver(X, Y, Z, np.sin(X), np.cos(Y), Z, length=0.1, normalize=True, arrow_length_ratio=0.5, color='r')
+""",
+    "voxels": """
+i, j, k = np.indices((8, 8, 8))
+cube1, cube2 = (i < 3) & (j < 3) & (k < 3), (i >= 5) & (j >= 5) & (k >= 5)
+link = abs(i - j) + abs(j - k) + abs(k - i) <= 2
+colors = np.empty(link.shape, dtype=object)
+colors[link], colors[cube1], colors[cube2] = 'red', 'blue', 'green'
+ax = plt.figure().add_subplot(projection='3d')
+ax.voxels(cube1 | cube2 | link, facecolors=colors, edgecolor='k')
+""",
+    "stems and bars in space": """
+theta = np.linspace(0, 2 * np.pi, 20)
+fig, (ax, bx) = plt.subplots(1, 2, subplot_kw=dict(projection='3d'))
+ax.stem(np.cos(theta), np.sin(theta), theta, linefmt='grey', markerfmt='D', bottom=np.pi, orientation='x')
+for c, z in zip(['r', 'g'], [1, 0]):
+    bx.bar(x, x + 1, zs=z, zdir='y', color=c, alpha=0.8)
+bx.errorbar(x, x, x, zerr=0.2, yerr=0.1, errorevery=2, fmt='o', capsize=2)
+bx.plot(x, x, zs=0, zdir='z', label='curve in (x, y)')
+bx.scatter(x, x, zs=0, zdir='y', c='k', depthshade=False)
+bx.legend()
+bx.view_init(elev=20.0, azim=-35, roll=0)
+""",
+    "polygons in space": """
+cols, art = lib('collections'), lib('mpl_toolkits.mplot3d.art3d', 'art3d')
+ax = plt.figure().add_subplot(projection='3d')
+verts = [[(0, 0), *zip(x, np.sin(x + k) + 2), (4, 0)] for k in range(4)]
+ax.add_collection3d(cols.PolyCollection(verts, facecolors=['r', 'g', 'b', 'y'], alpha=0.7), zs=range(4), zdir='y')
+ax.add_collection3d(art.Poly3DCollection([[(0, 0, 0), (1, 0, 0), (0, 1, 1)]], edgecolors='k', facecolors='c'))
+ax.add_collection3d(art.Line3DCollection([[(0, 0, 0), (1, 0, 2)], [(0, 1, 0), (1, 1, 2)]], colors=['r', 'b']))
+ax.fill_between(x, 0, np.sin(x), x, 1, np.cos(x), alpha=0.5, edgecolor='k')
+ax.set(xlim=(0, 4), ylim=(0, 4), zlim=(0, 4))
+""",
+    "a line of many colours": """
+t = np.linspace(0, 3 * np.pi, 200)
+points = np.array([t, np.sin(t)]).T.reshape(-1, 1, 2)
+segments = np.concatenate([points[:-1], points[1:]], axis=1)
+fig, ax = plt.subplots()
+lc = lib('collections').LineCollection(segments, cmap='viridis', norm=lib('colors').Normalize(-1, 1))
+lc.set_array(np.cos(t[:-1]))
+lc.set_linewidth(2)
+line = ax.add_collection(lc)
+fig.colorbar(line, ax=ax)
+ax.set_xlim(t.min(), t.max())
+ax.set_ylim(-1.1, 1.1)
+""",
+    "light on a map": """
+Z = np.add.outer(np.sin(np.linspace(0, 6, 40)), np.cos(np.linspace(0, 6, 50)))
+ls = lib('colors').LightSource(azdeg=315, altdeg=45)
+fig, axs = plt.subplots(1, 2)
+axs[0].imshow(ls.hillshade(Z, vert_exag=10), cmap='gray')
+axs[1].imshow(ls.shade(Z, cmap=plt.get_cmap('gist_earth'), vert_exag=10, blend_mode='soft'))
+X, Y = np.meshgrid(np.arange(50), np.arange(40))
+ax = plt.figure().add_subplot(projection='3d')
+rgb = ls.shade(Z, cmap=plt.get_cmap('gist_earth'), vert_exag=0.1, blend_mode='soft')
+ax.plot_surface(X, Y, Z, rstride=1, cstride=1, facecolors=rgb, linewidth=0, antialiased=False, shade=False)
+""",
+    "a legend of numbers": """
+fig, ax = plt.subplots()
+scatter = ax.scatter(noise[:45], noise[45:90], c=np.arange(45) % 4, s=np.arange(45) * 5, alpha=0.6)
+ax.legend(*scatter.legend_elements(), loc='lower left')
+scatter.legend_elements(prop='sizes', num=5, fmt='$ {x:.2f}', func=lambda s: np.sqrt(s / 0.3) / 3, color=scatter.cmap(0.7))
+assert scatter.norm.vmax == 3
+scatter.norm.vmax = 5
+assert scatter.get_clim() == (0, 5)
+""",
 }  # fmt: skip
 
 NOT_YET = {
@@ -255,7 +343,6 @@ NOT_YET = {
     "twinx": "fig, ax = plt.subplots(); ax.twinx()",
     "dates": "plt.plot(np.array(['2026-01-01', '2026-01-02'], dtype='datetime64[D]'), [1, 2])",
     "polar": "plt.figure().add_subplot(projection='polar')",
-    "contours in space": "plt.figure().add_subplot(projection='3d').contour(*np.meshgrid(x, x), np.eye(5))",
     "rcParams": "plt.rcParams['font.size'] = 12",
     "font size": "plt.title('T', fontsize=20)",
     "error bars of bars": "plt.bar(x, x, yerr=.1)",
@@ -267,6 +354,13 @@ def run(module, code):
     plt = importlib.import_module(module)
     plt.close("all")
     names = {"plt": plt, "np": np, "io": io, "x": np.arange(5), "noise": np.random.default_rng(0).normal(size=300)}
+
+    def lib(name, ours=None):
+        """A module beside pyplot."""
+        full = name if "." in name else f"matplotlib.{name}"
+        return importlib.import_module(full if "matplotlib" in module else f"vizers.{ours or name}")
+
+    names["lib"] = lib
     exec(code, names)
     out = io.BytesIO()
     plt.savefig(out)

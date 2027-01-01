@@ -132,6 +132,9 @@ def test_points_have_the_colours_of_their_numbers():
     for i in (1, 2, 4):
         np.testing.assert_allclose(found[i][:3], np.array(mpl.colormaps["viridis"](norm(values[i])))[:3] * 255, atol=1)
     points.set_array([1, 1, 1, 1, 1])
+    with pytest.raises(ValueError, match="logarithmic"):
+        points.set_clim(0, 1)
+    points.set_norm(None)
     points.set_clim(0, 1)
     with pytest.raises(ValueError, match="no numbers"):
         fig.colorbar(ax.scatter([1], [1]))

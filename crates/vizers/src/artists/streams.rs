@@ -131,6 +131,10 @@ impl Shaded for Streams {
         &mut self.shades
     }
 
+    fn numbers(&self) -> Option<&[f64]> {
+        self.numbers.as_ref().map(|m| m.values.as_slice())
+    }
+
     fn set_norm(&mut self, norm: Norm) -> Result<()> {
         let Some(numbers) = &self.numbers else {
             return Err(Error::value(

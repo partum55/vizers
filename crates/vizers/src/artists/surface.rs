@@ -265,6 +265,10 @@ impl Shaded for Surface {
         &mut self.shades
     }
 
+    fn numbers(&self) -> Option<&[f64]> {
+        Some(&self.sheet.z)
+    }
+
     fn set_norm(&mut self, norm: Norm) -> Result<()> {
         self.shades.fit(norm, &self.sheet.z)
     }

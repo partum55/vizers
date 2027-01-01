@@ -561,6 +561,10 @@ impl Shaded for Heat {
         &mut self.shades
     }
 
+    fn numbers(&self) -> Option<&[f64]> {
+        self.colors.is_none().then_some(&self.z.values)
+    }
+
     fn set_norm(&mut self, norm: Norm) -> Result<()> {
         self.shades.fit(norm, &self.z.values)
     }
