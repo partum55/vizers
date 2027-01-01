@@ -186,4 +186,4 @@ def _of_axes(name):
 
 for _name in _charts.PYPLOT:
     globals()[_name] = _of_axes(_name)
-__all__ += [*_charts.PYPLOT]
+__all__ += [*_charts.PYPLOT]  # noqa: PLE0604
