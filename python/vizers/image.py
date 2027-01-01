@@ -1,5 +1,6 @@
 """Pictures as numbers: reading them, writing them, and putting them behind the charts of a figure."""
 
+import io
 import os
 import pathlib
 
@@ -8,6 +9,7 @@ import numers as nm
 from . import _vizers
 from ._artist import only
 from ._data import values
+from ._settings import rcParams
 from .colors import colormap_parts, norm_parts
 
 
@@ -48,7 +50,7 @@ def imread(fname, format=None):
     """The numbers of a picture in a PNG, JPEG, WebP or GIF: rows, columns, and red, green, blue and alpha.
 
     Those of a PNG go from 0 to 1, and those of the others are whole and go to 255, as in matplotlib. The file itself says
-    what it is, so `format` changes nothing. `fname` is a path, or an open file.
+    what it is, so `format` changes nothing. Others, such as TIFF, are read with Pillow if that is there. `fname` is a path, or an open file.
     """
     if hasattr(fname, "read"):
         data = fname.read()
@@ -56,7 +58,22 @@ def imread(fname, format=None):
         if isinstance(fname, str) and "://" in fname:
             raise ValueError("open the address for reading, and give what that gives to imread")
         data = pathlib.Path(fname).read_bytes()
-    rows, cols, parts, found, fine, png = _vizers.read_image(data)
+    if not data.startswith((b"\x89PNG", b"\xff\xd8", b"RIFF", b"GIF8")):
+        try:
+            from PIL import Image
+        except ImportError:
+            raise NotImplementedError(
+                "vizers reads PNG, JPEG, WebP and GIF: for other pictures install Pillow"
+            ) from None
+        out = io.BytesIO()
+        try:
+            Image.open(io.BytesIO(data)).save(out, "png")
+        except OSError as e:
+            raise ValueError("this is no picture that vizers or Pillow reads") from e
+        data, png = out.getvalue(), False
+    else:
+        png = data.startswith(b"\x89PNG")
+    rows, cols, parts, found, fine, _ = _vizers.read_image(data)
     found = nm.frombuffer(found, dtype=nm.uint16 if fine else nm.uint8).copy()
     if png:
         found = found.astype(nm.float32) / (65535 if fine else 255)
@@ -84,7 +101,7 @@ def imsave(
     if info and kind != "png":
         raise ValueError("only a PNG of pixels can say something of itself")
     parts = picture_parts(arr, cmap, None, vmin, vmax, origin)
-    data = _vizers.write_image(parts, _figure._style, kind, float(dpi), info, (pil_kwargs or {}).get("quality"))
+    data = _vizers.write_image(parts, rcParams._core, kind, float(dpi), info, (pil_kwargs or {}).get("quality"))
     if named:
         pathlib.Path(fname).write_bytes(data)
     else:

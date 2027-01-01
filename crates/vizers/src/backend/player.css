@@ -1,0 +1,6 @@
+.vizers-player{font:14px system-ui,sans-serif;color:inherit}
+.vizers-player img{width:100%;height:auto;display:block}
+.vizers-player>div{display:flex;align-items:center;gap:.6em;padding:.4em 0}
+.vizers-player button{font:inherit;color:inherit;background:none;border:1px solid currentColor;border-radius:.4em;width:2.6em;
+height:2em;cursor:pointer}
+.vizers-player input[type=range]{flex:1;accent-color:#2a78d6}

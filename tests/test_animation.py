@@ -1,7 +1,9 @@
 """Animations, read back with Pillow, which knows nothing of vizers."""
 
+import base64
 import importlib
 import io
+import re
 
 import numers as nm
 import numpy as np
@@ -9,7 +11,7 @@ import pytest
 from PIL import Image, ImageSequence
 
 import vizers.pyplot as plt
-from vizers.animation import FuncAnimation, Transition
+from vizers.animation import ArtistAnimation, FuncAnimation, PillowWriter, Transition, writers
 
 
 @pytest.fixture(autouse=True)
@@ -219,14 +221,16 @@ def test_ordinary_code_runs_on_both(package, tmp_path):
 def test_what_is_wrong_is_said(tmp_path):
     fig, ax = small()
     bars = ax.bar([1, 2], [1, 2])
-    with pytest.raises(ValueError, match="frames=100"):
-        FuncAnimation(fig, print)
     with pytest.raises(ValueError, match="at least one frame"):
         FuncAnimation(fig, print, 0).save(tmp_path / "a.gif")
     with pytest.raises(ValueError, match=r"not \"webp\""):
         waves().save(tmp_path / "a.webp")
-    with pytest.raises(TypeError, match="'codec'"):
-        waves().save(tmp_path / "a.mp4", codec="h264")
+    with pytest.raises(TypeError, match="'quality'"):
+        waves().save(tmp_path / "a.mp4", quality=5)
+    with pytest.raises(NotImplementedError, match="extra_args"):
+        waves().save(tmp_path / "a.mp4", extra_args=["-crf", "10"])
+    with pytest.raises(ValueError, match="no writer"):
+        waves().save(tmp_path / "a.mp4", writer="avconv")
     with pytest.raises(ValueError, match="50 frames"):
         waves().save(tmp_path / "a.gif", fps=60)
     with pytest.raises(ValueError, match="easing"):
@@ -287,3 +291,72 @@ def test_a_camera_moves():
     assert len({f.tobytes() for f, _ in play(turn)[1]}) == 5
     way = Transition(fig, lambda: ax.view_init(60, 120), seconds=0.2, hold=0.1)
     assert len({f.tobytes() for f, _ in play(way)[1]}) >= 5
+
+
+def pictures(page):
+    """The frames inside a page, by the order in which it shows them, and for how long."""
+    order, images = re.search(r'not\(\[data-on\]\)"\), \[(.*?)\], \[(.*)\]\);', page, re.DOTALL).groups()
+    images = [Image.open(io.BytesIO(base64.b64decode(i))) for i in re.findall(r'"([^"]+)"', images)]
+    return [(images[int(i)], int(ms)) for i, ms in re.findall(r"\[(\d+),(\d+)\]", order)]
+
+
+def test_a_page_plays_by_itself(tmp_path):
+    animation = waves()
+    page = animation.to_jshtml()
+    frames = pictures(page)
+    assert [ms for _, ms in frames] == [40] * 6 and frames[0][0].size == (180, 120)
+    assert frames[0][0].getpixel((0, 0)) == (255, 255, 255, 255)  # notebooks are light or dark
+    assert "http" not in page and 'checkbox" checked' in page
+    assert 'checkbox" checked' not in animation.to_jshtml(default_mode="once")
+    assert pictures(animation.to_jshtml(fps=10))[0][1] == 100
+    animation.save(tmp_path / "a.html")
+    assert pictures((tmp_path / "a.html").read_text("utf-8"))[0][0].getpixel((0, 0))[3] == 0
+    bars = plt.bar([1], [1])
+    still = Transition(plt.gcf(), lambda: bars.set_heights([2]), fps=10).to_jshtml()
+    assert pictures(still)[0][1] == 1000
+
+
+def test_a_video_in_a_page():
+    video = waves().to_html5_video()
+    data = base64.b64decode(re.search('base64,([^"]+)', video)[1])
+    assert video.startswith('<video width="288" height="192" controls') and " loop>" in video and data[4:8] == b"ftyp"
+    with pytest.raises(ValueError, match="embed_limit"):
+        waves().to_html5_video(embed_limit=0.001)
+
+
+def test_a_notebook_shows_what_the_settings_say():
+    animation = waves()
+    assert animation._repr_html_() is None
+    with plt.rc_context({"animation.html": "jshtml"}):
+        assert "vizers-player" in animation._repr_html_()
+    with plt.rc_context({"animation.html": "html5"}):
+        assert "<video" in animation._repr_html_()
+
+
+def test_artists_take_turns():
+    fig, ax = small()
+    ax.plot([0, 3], [0, 0], color="black")
+    frames = [[*ax.plot([0, 3], [i, i], color=c)] for i, c in enumerate(["#ff0000", "#00ff00", "#0000ff"], 1)]
+    frames[1].append(ax.scatter([1], [1], color="#ffff00"))
+    _, drawn = play(ArtistAnimation(fig, frames, interval=100, repeat=False))
+    colors = [{c[:3] for c in frame.get_flattened_data() if c[3] == 255} for frame, _ in drawn]
+    red, green, blue, yellow = (255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 0)
+    assert len(drawn) == 3 and all((0, 0, 0) in c for c in colors)
+    assert red in colors[0] and not {green, blue, yellow} & colors[0]
+    assert {green, yellow} <= colors[1] and red not in colors[1] and blue in colors[2]
+    out = io.BytesIO()
+    fig.savefig(out)
+    assert red in {c[:3] for c in Image.open(out).get_flattened_data()}  # the figure stays as the first frame
+
+
+def test_writers_of_matplotlib(tmp_path):
+    waves().save(tmp_path / "a.gif", writer=PillowWriter(fps=10, bitrate=1800, metadata={"artist": "me"}))
+    with Image.open(tmp_path / "a.gif") as image:
+        assert image.info["duration"] == 100
+    fig, ax = small()
+    (line,) = ax.plot([1, 2, 3])
+    with writers["ffmpeg"](fps=5).saving(fig, tmp_path / "b.mp4", dpi=60) as writer:
+        for i in range(3):
+            line.set_ydata([i, 2, 3])
+            writer.grab_frame()
+    assert (tmp_path / "b.mp4").read_bytes()[4:8] == b"ftyp" and writers.is_available("ffmpeg")

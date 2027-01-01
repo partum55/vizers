@@ -11,13 +11,13 @@ from ._vizers import Colormap
 
 def to_rgba(c, alpha=None):
     """A colour as red, green, blue and alpha from 0 to 1. `"C1"` is the second of the style that new figures have."""
-    from . import _figure
+    from . import _settings
 
     if isinstance(c, tuple) and len(c) == 2 and isinstance(c[0], (str, tuple, list)):  # a colour with its alpha
         c, alpha = c[0], c[1] if alpha is None else alpha
     if isinstance(c, (int, float)):
         raise TypeError(f"{c!r} is not a colour; a grey is a string, such as '0.5'")
-    found = _vizers.color_in(c if isinstance(c, str) else tuple(map(float, c)), _figure._style)
+    found = _vizers.color_in(c if isinstance(c, str) else tuple(map(float, c)), _settings.rcParams._core)
     return found if alpha is None or isinstance(c, str) and c.lower() == "none" else (*found[:3], float(alpha))
 
 

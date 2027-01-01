@@ -83,6 +83,96 @@ const SIMPLE: &[(&str, &str)] = &[
     ("bwr", "0000ffffffffff0000"),
 ];
 
+/// A colour part by part, each in straight lines between a few places.
+type Parts = [&'static [(f64, f64)]; 3];
+
+/// Maps whose red, green and blue turn at places of their own, as matplotlib defines them.
+const PARTS: &[(&str, Parts)] = &[
+    (
+        "autumn",
+        [&[(0.0, 1.0)], &[(0.0, 0.0), (1.0, 1.0)], &[(0.0, 0.0)]],
+    ),
+    (
+        "spring",
+        [
+            &[(0.0, 1.0)],
+            &[(0.0, 0.0), (1.0, 1.0)],
+            &[(0.0, 1.0), (1.0, 0.0)],
+        ],
+    ),
+    (
+        "summer",
+        [
+            &[(0.0, 0.0), (1.0, 1.0)],
+            &[(0.0, 0.5), (1.0, 1.0)],
+            &[(0.0, 0.4)],
+        ],
+    ),
+    (
+        "winter",
+        [
+            &[(0.0, 0.0)],
+            &[(0.0, 0.0), (1.0, 1.0)],
+            &[(0.0, 1.0), (1.0, 0.5)],
+        ],
+    ),
+    (
+        "copper",
+        [
+            &[(0.0, 0.0), (0.809524, 1.0), (1.0, 1.0)],
+            &[(0.0, 0.0), (1.0, 0.7812)],
+            &[(0.0, 0.0), (1.0, 0.4975)],
+        ],
+    ),
+    (
+        "bone",
+        [
+            &[(0.0, 0.0), (0.746032, 0.652778), (1.0, 1.0)],
+            &[
+                (0.0, 0.0),
+                (0.365079, 0.319444),
+                (0.746032, 0.777778),
+                (1.0, 1.0),
+            ],
+            &[(0.0, 0.0), (0.365079, 0.444444), (1.0, 1.0)],
+        ],
+    ),
+    (
+        "hot",
+        [
+            &[(0.0, 0.0416), (0.365079, 1.0), (1.0, 1.0)],
+            &[(0.0, 0.0), (0.365079, 0.0), (0.746032, 1.0), (1.0, 1.0)],
+            &[(0.0, 0.0), (0.746032, 0.0), (1.0, 1.0)],
+        ],
+    ),
+];
+
+fn part_at(part: &[(f64, f64)], t: f64) -> f64 {
+    let after = part.partition_point(|p| p.0 < t);
+    match (after.checked_sub(1).map(|i| part[i]), part.get(after)) {
+        (Some(a), Some(b)) => a.1 + (b.1 - a.1) * (t - a.0) / (b.0 - a.0),
+        (Some(a), None) => a.1,
+        (None, b) => b.map_or(0.0, |b| b.1),
+    }
+}
+
+/// The colour of one of [`PARTS`], or of `pink`, which is made of `hot` and grey.
+fn of_parts(name: &str, t: f64) -> Option<Color> {
+    let find = |name: &str| PARTS.iter().find(|m| m.0 == name).map(|m| m.1);
+    let rgb = if name == "pink" {
+        let hot = find("hot")?;
+        // In 63 straight steps.
+        let at = |k: f64| hot.map(|p| ((2.0 * k / 63.0 + part_at(p, k / 63.0)) / 3.0).sqrt());
+        let k = (t * 63.0).floor().min(62.0);
+        let (a, b, part) = (at(k), at(k + 1.0), t * 63.0 - k);
+        [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * part)
+    } else {
+        find(name)?.map(|p| part_at(p, t))
+    };
+    let [r, g, b] = rgb.map(|v| (v * 255.0).round() as u8);
+    Some(Color { r, g, b, a: 255 })
+}
+
 impl Colormap {
     /// A built-in map: one of [`names`](Self::names), or with `_r` at its end the same the other way round.
     pub fn named(name: &str) -> Result<Self> {
@@ -120,6 +210,10 @@ impl Colormap {
             .or_else(|| formulas::named(key).map(tabled))
             .or_else(|| find(tables::BREWER).map(blend))
             .or_else(|| find(SIMPLE).map(blend))
+            .or_else(|| {
+                let t = |i| i as f64 / (STEPS - 1) as f64;
+                (0..STEPS).map(|i| of_parts(key, t(i))).collect()
+            })
             .map(|stops| Self::from_stops(key, stops))
             .ok_or_else(|| {
                 Error::value(format!(

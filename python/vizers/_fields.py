@@ -52,7 +52,9 @@ class QuadContourSet(ScalarMappable):
         "extend": "beyond",
         "colors": "color",
         "linewidth": "widths",
-        "linestyles": "dash",
+        "linestyles": "dashes",
+        "negative_linestyles": "negative_dash",
+        "hatches": "hatch",
     }
 
     @property
@@ -131,6 +133,9 @@ class Fields:
     """What `Axes` has for matrices, contours and arrows."""
 
     def _last_mappable(self):
+        chosen = getattr(self.figure._root, "_mappable", None)
+        if chosen in self._artists:
+            return chosen
         for artist in reversed(self._artists):
             if isinstance(artist, ScalarMappable) and artist._mapped:
                 return artist
@@ -217,7 +222,9 @@ class Fields:
         """What `make` adds to the core, with the look that was asked for."""
         keys = QuadContourSet._keys
         if filled:
-            keys = {k: v for k, v in keys.items() if k not in ("linewidth", "linestyles")}
+            keys = {k: v for k, v in keys.items() if k not in ("linewidth", "linestyles", "negative_linestyles")}
+        else:
+            keys = {k: v for k, v in keys.items() if k != "hatches"}
         look = take(name, given, keys)
         if "color" in look and ("map" in look or "norm" in look):
             raise ValueError("give colours or a colour map, not both")

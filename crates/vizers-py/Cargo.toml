@@ -14,4 +14,4 @@ crate-type = ["cdylib"]
 
 [dependencies]
 pyo3 = { version = "0.30", features = ["abi3-py312", "multiple-pymethods"] }
-vizers = { path = "../vizers" }
+vizers = { path = "../vizers", features = ["window"] }

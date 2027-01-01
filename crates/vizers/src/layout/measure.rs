@@ -6,7 +6,7 @@ use super::around;
 use super::legend::{self, Block};
 use super::limits::Limits;
 use crate::artists::{Artist, BarPlace, Bars, Edge, Line};
-use crate::axes::{Align, Axes, Cell, Spot};
+use crate::axes::{Align, Axes, Cell, Site};
 use crate::axis::Ticks;
 use crate::color::Color;
 use crate::figure::Figure;
@@ -73,17 +73,19 @@ pub struct Measure {
     pub title_top: f64,
     /// Room that is needed left, above, right and below.
     pub margin: [f64; 4],
+    /// What of the room below is for artists, such as a table, under all words of the chart.
+    pub below: f64,
     /// What of the room on the right is there already, since the chart does not fill its place.
     free: f64,
 }
 
 impl Measure {
-    /// How far the words of the chart reach down. A colour bar is under them.
+    /// How far the words of the chart reach down. A colour bar is under them, and what artists put there, such as a table.
     pub fn words_below(&self) -> f64 {
         if self.bars.iter().any(|b| b.1 == Edge::Below) {
             self.within[3] - NEAR
         } else {
-            self.margin[3]
+            self.margin[3] - self.below
         }
     }
 }
@@ -99,10 +101,11 @@ fn axis_ticks(
 ) -> Vec<Tick> {
     let axis = ax.axis(i);
     let (lo, hi) = limits.ends[i];
-    let size = axis.tick_font.points(style.text_size, style);
+    let font = axis.tick_font.over(&style.fonts.ticks[i.min(1)]);
+    let size = font.points(style.text_size, style);
     let tick = |v: f64, words: &str| Tick {
         unit: limits.unit(i, v),
-        line: axis.tick_font.line(words, size, Weight::Regular, style),
+        line: font.line(words, size, Weight::Regular, style),
     };
     let named = |at: &[f64], words: &[String]| -> Vec<Tick> {
         at.iter()
@@ -238,7 +241,7 @@ fn direct(ax: &Axes, limits: &Limits, (w, h): (f64, f64), style: &Style) -> Dire
     let shown: Vec<&dyn Artist> = ax
         .artists
         .iter()
-        .filter(|a| a.common().visible)
+        .filter(|a| a.common().visible && !a.is_note())
         .map(|a| &**a)
         .collect();
     if shown.is_empty() {
@@ -313,8 +316,10 @@ struct Agreed {
 
 /// Between the title and what is under it.
 pub fn title_gap(ax: &Axes, style: &Style) -> f64 {
+    let font = ax.title_font.over(&style.fonts.title);
     ax.title_gap
-        .unwrap_or(0.35 * ax.title_font.points(style.title_size, style))
+        .or(style.title_gap)
+        .unwrap_or(0.35 * font.points(style.title_size, style))
 }
 
 /// How much room a name beside the chart takes across. It is turned to go up unless told otherwise.
@@ -391,14 +396,16 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64, agreed: Ag
         let axis = ax.axis(i);
         (!axis.label.is_empty() && !ax.hide_axes && (flat || i < 3)).then(|| {
             axis.label_font
+                .over(&style.fonts.label)
                 .line(&axis.label, size, Weight::Regular, style)
         })
     });
     let title = if ax.title.is_empty() {
         Vec::new()
     } else {
-        let size = ax.title_font.points(style.title_size, style);
-        wrap(&ax.title, size, ax.title_font.cut(Weight::SemiBold), w)
+        let font = ax.title_font.over(&style.fonts.title);
+        let size = font.points(style.title_size, style);
+        wrap(&ax.title, size, font.cut(Weight::SemiBold), w)
     };
 
     // At the ends of lines stand their names, so that a legend would say them twice.
@@ -459,7 +466,8 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64, agreed: Ag
                 }
             }
             Direct::Bars if sideways => {
-                for bars in ax.artists.iter().filter_map(|a| a.get::<Bars>()) {
+                let bars = ax.artists.iter().filter_map(|a| a.get::<Bars>());
+                for bars in bars.filter(|b| b.labels.is_empty()) {
                     for i in (0..bars.x.len()).filter(|&i| bars.height[i].is_finite()) {
                         let beyond = (limits.unit(0, bars.height[i]) - 1.0) * w;
                         let label = bar_label(bars, i, limits, size).width + 0.45 * size;
@@ -498,6 +506,8 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64, agreed: Ag
             *margin = margin.max(room);
         }
     }
+    let below = shown.clone().map(|(_, a)| a.below(style, w));
+    let below = below.fold(0.0, f64::max);
     let (mut bars, mut within) = (Vec::new(), [0.0; 4]);
     for (i, _) in shown {
         let Some(colors) = ax.colors_of(i, style) else {
@@ -532,6 +542,7 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64, agreed: Ag
     if !title.is_empty() {
         margin[1] += stacked(&title) + title_gap(ax, style);
     }
+    margin[3] += below;
     Measure {
         ticks,
         rotation,
@@ -546,6 +557,7 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64, agreed: Ag
         within,
         title_top: 0.0,
         margin,
+        below,
         free: 0.0,
     }
 }
@@ -660,11 +672,15 @@ impl Tracks {
 
 /// As large as fits into the room of a chart with the aspect that it has to have.
 fn shape(room: &Rect, ax: &Axes, limits: &Limits) -> (f64, f64) {
-    let Some(aspect) = ax.aspect.filter(|a| *a > 0.0 && ax.view == View::Flat) else {
+    let flat = |a: &f64| *a > 0.0 && ax.view == View::Flat;
+    let of_units = |aspect: f64| {
+        let [(x0, x1), (y0, y1), _] = limits.ends;
+        (y1 - y0).abs() * aspect / (x1 - x0).abs()
+    };
+    let own = ax.box_aspect.filter(flat);
+    let Some(wanted) = own.or_else(|| ax.aspect.filter(flat).map(of_units)) else {
         return (room.w, room.h);
     };
-    let [(x0, x1), (y0, y1), _] = limits.ends;
-    let wanted = (y1 - y0).abs() * aspect / (x1 - x0).abs();
     (room.w.min(room.h / wanted), room.h.min(room.w * wanted))
 }
 
@@ -753,11 +769,18 @@ fn measure_alike(pages: &[Page], i: usize, style: &Style, rects: &[Vec<Rect>]) -
 /// What is written around the charts of a figure or of a panel.
 pub struct Words<'a> {
     pub title: &'a str,
-    pub title_font: &'a Font,
+    pub title_font: Font,
     pub title_align: Align,
     pub labels: &'a [String; 2],
-    pub label_fonts: &'a [Font; 2],
+    pub label_fonts: [Font; 2],
     pub legend: Option<&'a Legend>,
+}
+
+fn legend_of(figure: &Figure, panel: Option<usize>) -> Option<&Legend> {
+    match panel {
+        None => figure.legend.as_ref(),
+        Some(i) => figure.panels.get(i)?.legend.as_ref(),
+    }
 }
 
 /// The same with the room that it takes.
@@ -778,15 +801,15 @@ pub struct Head {
 }
 
 impl Head {
-    fn words_of(figure: &Figure, panel: Option<usize>) -> Option<Words<'_>> {
+    fn words_of<'a>(figure: &'a Figure, panel: Option<usize>, style: &Style) -> Option<Words<'a>> {
         macro_rules! words {
             ($of:expr) => {
                 Words {
                     title: &$of.title,
-                    title_font: &$of.title_font,
+                    title_font: $of.title_font.over(&style.fonts.figure_title),
                     title_align: $of.title_align,
                     labels: &$of.labels,
-                    label_fonts: &$of.label_fonts,
+                    label_fonts: [0, 1].map(|i| $of.label_fonts[i].over(&style.fonts.figure_label)),
                     legend: $of.legend.as_ref(),
                 }
             };
@@ -797,12 +820,12 @@ impl Head {
         }
     }
 
-    pub fn words<'a>(&self, figure: &'a Figure) -> Words<'a> {
-        Self::words_of(figure, self.panel).expect("it was made from them")
+    pub fn words<'a>(&self, figure: &'a Figure, style: &Style) -> Words<'a> {
+        Self::words_of(figure, self.panel, style).expect("it was made from them")
     }
 
     fn new(figure: &Figure, panel: Option<usize>, style: &Style, outer: Rect) -> Option<Self> {
-        let words = Self::words_of(figure, panel)?;
+        let words = Self::words_of(figure, panel, style)?;
         let face = panel.and_then(|i| figure.panels[i].face);
         // What has a colour of its own behind it needs an edge.
         let pad = if face.is_some() { PAD } else { 0.0 };
@@ -815,7 +838,7 @@ impl Head {
         let title = match words.title {
             "" => Vec::new(),
             title => {
-                let font = words.title_font;
+                let font = &words.title_font;
                 let size = font.points(1.15 * style.title_size, style);
                 wrap(title, size, font.cut(Weight::SemiBold), outer.w)
             }
@@ -847,7 +870,7 @@ impl Head {
         if !self.title.is_empty() {
             room[0][1] = stacked(&self.title) + 0.4 * 1.15 * style.title_size;
         }
-        if let (Some((block, _)), Some(legend)) = (&self.legend, self.words(figure).legend) {
+        if let (Some((block, _)), Some(legend)) = (&self.legend, legend_of(figure, self.panel)) {
             room[1] = block.sides(legend, style.text_size);
         }
         for (label, side) in self.labels.iter().zip([3, 0]) {
@@ -877,10 +900,6 @@ impl Head {
         (self.under, self.beside) = (beside_legend.bottom(), beside_legend.x);
         self.inner = cut(beside_legend, &room[2]);
     }
-}
-
-fn legend_of(figure: &Figure, panel: Option<usize>) -> Option<&Legend> {
-    Head::words_of(figure, panel)?.legend
 }
 
 /// Where everything on a page is.
@@ -929,7 +948,7 @@ impl Desk<'_> {
 
             let charts: Vec<usize> = (0..figure.axes.len())
                 .filter(|&i| figure.axes[i].panel == panel)
-                .filter(|&i| matches!(figure.axes[i].place, Spot::Cell(_)))
+                .filter(|&i| matches!(figure.axes[i].place, Site::Cell(_)))
                 .collect();
             let panels: Vec<usize> = (0..figure.panels.len())
                 .filter(|&i| figure.panels[i].parent == panel && panel.is_none_or(|p| p < i))
@@ -940,7 +959,7 @@ impl Desk<'_> {
                 let mut margin = if ax.hidden { [0.0; 4] } else { m.margin };
                 margin[2] -= m.free;
                 let cell = match ax.place {
-                    Spot::Cell(cell) => cell,
+                    Site::Cell(cell) => cell,
                     _ => Cell::default(),
                 };
                 items.push(Item { cell, margin });
@@ -1062,21 +1081,21 @@ impl Desk<'_> {
         for (k, (figure, limits)) in self.pages.iter().enumerate() {
             for (i, ax) in figure.axes.iter().enumerate() {
                 let (within, part) = match ax.place {
-                    Spot::Cell(_) => continue,
-                    Spot::At(part) => {
+                    Site::Cell(_) => continue,
+                    Site::At(part) => {
                         let whole = match ax.panel {
                             None => page_rect(figure),
                             Some(_) => self.outer(k, ax.panel).unwrap_or_default(),
                         };
                         (whole, part)
                     }
-                    Spot::Inset(inset) if inset.of < i => {
+                    Site::Inset(inset) if inset.of < i => {
                         let rect = self.rects[k][inset.of];
                         let (w, h) = shape(&rect, &figure.axes[inset.of], &limits[inset.of]);
                         let down = (rect.h - h) / 2.0;
                         (Rect::new(rect.x, rect.y + down, w, h), inset.rect)
                     }
-                    Spot::Inset(inset) => (page_rect(figure), inset.rect),
+                    Site::Inset(inset) => (page_rect(figure), inset.rect),
                 };
                 let rect = Rect::new(
                     within.x + part.x * within.w,

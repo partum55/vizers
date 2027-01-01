@@ -43,8 +43,7 @@ pub enum Ticks {
 impl Default for Axis {
     fn default() -> Self {
         let (label, label_font, label_turn, label_gap, tick_font) = Default::default();
-        let (limits, inverted, ticks) = Default::default();
-        let (rotation, hide_labels, grid, names) = Default::default();
+        let (limits, inverted, ticks, rotation, hide_labels, grid, names) = Default::default();
         Self {
             label,
             label_font,

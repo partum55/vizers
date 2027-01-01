@@ -32,6 +32,7 @@ pub struct Stems {
     /// Whether the line that they stand on is drawn, and in which colour if not in that of the axes.
     pub base: bool,
     pub base_color: Option<Paint>,
+    pub base_dash: Dash,
     pub common: Common,
 }
 
@@ -104,6 +105,7 @@ impl Axes {
             heads: true,
             base: true,
             base_color: None,
+            base_dash: Dash::Solid,
             common,
         }))
     }
@@ -223,7 +225,13 @@ impl Artist for Stems {
             let color = self
                 .base_color
                 .map_or(muted, |c| chart.color(Some(c), &self.common));
-            let line = Shape::stroked(Path::segment(a.0, b.0), Stroke::solid(color, 1.0));
+            let line = Shape::stroked(
+                Path::segment(a.0, b.0),
+                Stroke {
+                    dash: self.base_dash.lengths(1.0),
+                    ..Stroke::solid(color, 1.0)
+                },
+            );
             marks.push(key, Shape { clip, ..line });
         }
         if self.dash != Dash::None {

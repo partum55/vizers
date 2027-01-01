@@ -15,7 +15,7 @@ matplotlib.use("Agg")
 
 import vizers
 import vizers.pyplot
-from vizers import _artist, _figure
+from vizers import _artist, _figure, _text
 
 ROOT = pathlib.Path(__file__).parent.parent
 NAMES = tomllib.loads((ROOT / "docs/matplotlib.toml").read_text("utf-8"))
@@ -32,8 +32,8 @@ OURS = {
     "Figure": vizers.Figure,
     "Line2D": _artist.Line2D,
     "Axis": None,
-    "Legend": None,
-    "Text": None,
+    "Legend": _text.Legend,
+    "Text": _text.Text,
     "Collection": _artist.PathCollection,
     "colors": vizers.colors,
     "animation": vizers.animation,
@@ -41,7 +41,8 @@ OURS = {
 
 # Ways to say things in Python that a Rust program does not need: it holds its figures itself, and sets one thing after another.
 ONLY_PYTHON = {
-    "close", "findobj", "gca", "gcf", "get", "get_fignums", "getp", "properties", "sca", "set", "setp", "show", "subplots_adjust",
+    "close", "fignum_exists", "findobj", "gca", "gcf", "gci", "get", "get_adjustable", "get_figlabels", "get_fignums", "get_figure",
+    "getp", "ioff", "ion", "isinteractive", "number", "properties", "sca", "sci", "set", "set_adjustable", "setp", "switch_backend",
     "tight_layout", "update",
 }  # fmt: skip
 

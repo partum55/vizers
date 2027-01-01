@@ -6,38 +6,59 @@ import pathlib
 from . import _charts, _layout, _vizers
 from ._artist import BarContainer, Line2D, PathCollection, only, scatter_look, take
 from ._data import flat, many, numbers, parse_format, values
+from ._settings import rcParams
+from ._stats import _bar_errors
 
-_style = "simple"
+_SIDES = ("left", "right", "top", "bottom")
 
 
 class _Spine:
-    """The frame of a chart, which vizers does not draw: asking for none is always granted."""
+    """Lines around a chart. Their colour and width are those of the style: `axes.edgecolor` and `axes.linewidth`."""
 
-    def __init__(self, names):
-        self._names = names
+    def __init__(self, axes, names):
+        self._axes, self._names = axes, names
 
     def set_visible(self, visible):
-        if visible:
-            raise NotImplementedError("vizers draws no frame around a chart")
-        if "bottom" in self._names:
-            raise NotImplementedError("the line under the chart belongs to the style: take {'axis_line': False}")
+        for name in self._names:
+            self._axes._frame[_SIDES.index(name)] = bool(visible)
+        self._axes._set("frame", self._axes._frame)
+
+    def get_visible(self):
+        i = _SIDES.index(self._names[0])
+        shown = self._axes._frame[i]
+        return self._axes.figure._core.frame[i] if shown is None else shown
 
 
 class _Spines:
+    def __init__(self, axes):
+        self._axes = axes
+
     def __getitem__(self, key):
-        names = (
-            [key] if isinstance(key, str) else ["left", "right", "top", "bottom"] if key == slice(None) else list(key)
-        )
+        names = [key] if isinstance(key, str) else list(_SIDES) if key == slice(None) else list(key)
         for name in names:
-            if name not in ("left", "right", "top", "bottom"):
+            if name not in _SIDES:
                 raise KeyError(name)
-        return _Spine(names)
+        return _Spine(self._axes, names)
 
     def __getattr__(self, name):
+        if name.startswith("_"):
+            raise AttributeError(name)
         try:
             return self[name]
         except KeyError:
             raise AttributeError(name) from None
+
+    def __iter__(self):
+        return iter(_SIDES)
+
+    def keys(self):
+        return list(_SIDES)
+
+    def values(self):
+        return [self[name] for name in _SIDES]
+
+    def items(self):
+        return [(name, self[name]) for name in _SIDES]
 
 
 class Axes(*_charts.MIXINS):
@@ -45,7 +66,7 @@ class Axes(*_charts.MIXINS):
 
     def __init__(self, figure, index):
         self.figure, self._index = figure, index
-        self.spines = _Spines()
+        self.spines, self._frame = _Spines(self), [None] * 4
         self._artists = []
 
     def _set(self, key, value):
@@ -84,7 +105,9 @@ class Axes(*_charts.MIXINS):
 
     def plot(self, *args, **given):
         """Lines through points: `plot(y)`, `plot(x, y)`, `plot(x, y, "r--o")`, and several of these in a row."""
-        given = take("plot", given, Line2D._keys)
+        # What was set after the figure was made is for new lines, as in matplotlib.
+        later = dict(rcParams._core.lines_since(self.figure._root._made))
+        later, given = take("plot", later, Line2D._keys), take("plot", given, Line2D._keys)
         groups, args = [], list(args)
         while args:
             data = [args.pop(0)]
@@ -96,7 +119,7 @@ class Axes(*_charts.MIXINS):
             y = values(data[-1])
             columns = [y[:, i] for i in range(y.shape[1])] if getattr(y, "ndim", 1) == 2 else [y]
             x = values(data[0] if len(data) == 2 else range(len(columns[0])))
-            look = take("plot", parse_format(text), Line2D._keys) | given
+            look = later | take("plot", parse_format(text), Line2D._keys) | given
             for i, column in enumerate(columns):
                 one = x[:, i] if getattr(x, "ndim", 1) == 2 else x
                 one = one if isinstance(one, list) else numbers(one)
@@ -119,6 +142,7 @@ class Axes(*_charts.MIXINS):
 
     def bar(self, x, height, width=None, bottom=None, *, align="center", **given):
         """Upright bars. `width` is the style's own unless given."""
+        errors, given = _bar_errors(given)
         look = take("bar", given, BarContainer._keys)
         if align not in ("center", "edge"):
             raise ValueError("align is 'center' or 'edge'")
@@ -127,48 +151,8 @@ class Axes(*_charts.MIXINS):
         if bottom is not None:
             look["bottom"] = numbers(bottom)
         look["from_edge"] = align == "edge"
-        return self._add(BarContainer, self.figure._core.bars(self._index, flat(x), numbers(height)), look)
-
-    # ------------------------------------------------------------------------------------------------------ words
-
-    def set_title(self, label, loc="left", **rest):
-        only("set_title", rest)
-        self._set("title_align", loc)
-        self._set("title", str(label))
-
-    def set_xlabel(self, label, **rest):
-        only("set_xlabel", rest)
-        self._axis(0, "label", str(label))
-
-    def set_ylabel(self, label, **rest):
-        only("set_ylabel", rest)
-        self._axis(1, "label", str(label))
-
-    def legend(self, *args, loc=None, frameon=None, ncols=None, ncol=None, **rest):
-        """Names the series above the chart, or inside it at `loc`.
-
-        `frameon`, `ncols` and `ncol` change nothing: there is no frame, and the names take the room that there is.
-        """
-        only("legend", [k for k in rest if k not in ("labels", "handles")])
-        handles = rest.get("handles") or (args[0] if len(args) == 2 else None)
-        labels = rest.get("labels") or (args[-1] if args else None)
-        if handles is not None:
-            handles = list(handles)
-            for handle in handles:
-                if handle.axes is None:
-                    self._name_only(handle)
-            for artist in self._artists:
-                if all(artist is not h for h in handles):
-                    artist._put("label", "")
-        if labels is not None:
-            shown = handles or [a for a in self._artists if not a._label.startswith("_")]
-            for artist, label in zip(shown, labels):
-                artist.set_label(label)
-        self._set("legend", "best" if loc in (None, 0) else loc)
-
-    def get_legend_handles_labels(self):
-        named = [a for a in self._artists if a._label and not a._label.startswith("_")]
-        return named, [a._label for a in named]
+        bars = self._add(BarContainer, self.figure._core.bars(self._index, flat(x), numbers(height)), look)
+        return self._finish_bars(bars, flat(x), errors, 0)
 
     # ------------------------------------------------------------------------------------------------------- axes
 
@@ -256,12 +240,39 @@ class Axes(*_charts.MIXINS):
             raise NotImplementedError(f"vizers has no axis({arg!r}) yet")
         return (*self.get_xlim(), *self.get_ylim())
 
+    def set_box_aspect(self, aspect=None):
+        """How high the chart is, in widths of it: 1 is a square. `None` fills the room that there is."""
+        self._set("box_aspect", None if aspect is None else float(aspect))
+        self._box = aspect
+
+    def get_box_aspect(self):
+        return getattr(self, "_box", None)
+
+    def set_adjustable(self, adjustable, share=False):
+        """What gives way to an aspect: always the box of the chart, and never its limits."""
+        if adjustable != "box":
+            raise NotImplementedError("vizers keeps the limits of a chart with an aspect: adjustable is 'box'")
+
+    def get_adjustable(self):
+        return "box"
+
     def set_aspect(self, aspect):
         """`"equal"` makes circles round; a number is how long a unit of `y` is, in units of `x`."""
         self._set("aspect", {"equal": 1.0, "auto": None}.get(aspect, aspect))
 
     def set_axis_off(self):
         self.axis("off")
+
+    def get_figure(self, root=False):
+        """The figure or the part of one that it is in; with `root`, the whole figure."""
+        return self.figure._root if root else self.figure
+
+    def set_frame_on(self, b):
+        """Draws the lines around the chart, or none of them."""
+        self.spines[:].set_visible(b)
+
+    def get_frame_on(self):
+        return any(spine.get_visible() for spine in self.spines.values())
 
     def set(self, **given):
         for name, value in given.items():
@@ -288,6 +299,8 @@ _IDLE = ("bbox_inches", "pad_inches", "bbox_extra_artists", "edgecolor", "orient
 
 def _background(transparent, facecolor):
     """What is behind the charts of a file: a colour, `"paper"` for that of the style, or nothing."""
+    if transparent is None and facecolor is None:
+        return rcParams._core.background()
     if transparent:
         return "none"
     if facecolor is not None and facecolor != "auto":
@@ -307,20 +320,65 @@ def _info(metadata):
     return [(str(key), str(words)) for key, words in (metadata or {}).items() if words is not None]
 
 
+class _Canvas:
+    """The little of matplotlib's canvas that programs call by themselves."""
+
+    def __init__(self, figure):
+        self.figure = self.manager = None
+        self.figure, self.manager = figure, self
+
+    def draw(self):
+        """Does nothing: a figure is drawn when it is shown or written."""
+
+    draw_idle = draw
+
+    def flush_events(self):
+        from .pyplot import pause
+
+        pause(0.0)
+
+    def get_width_height(self):
+        return tuple(round(v * self.figure.dpi) for v in self.figure.get_size_inches())
+
+    def set_window_title(self, title):
+        self.figure.set_label(title)
+
+    def get_window_title(self):
+        return self.figure.get_label()
+
+    def buffer_rgba(self):
+        """The pixels of the figure: rows, columns, and red, green, blue and alpha, as bytes."""
+        w, h = self.get_width_height()
+        return memoryview(self.figure._core.file("raw")).cast("B", (h, w, 4))
+
+    tostring_rgba = buffer_rgba
+
+    def print_figure(self, filename, **how):
+        self.figure.savefig(filename, **how)
+
+    def __getattr__(self, name):
+        if name.startswith("_"):
+            raise AttributeError(name)
+        raise NotImplementedError(f"vizers has no canvas.{name}: its window keeps its keys and clicks to itself")
+
+
 class Figure(*_charts.FIGURE_MIXINS):
     """A page with one or more charts."""
 
     def __init__(self, figsize=None, dpi=None, style=None, facecolor=None, **rest):
         only("figure", [k for k in rest if k not in _layout._AUTOMATIC])
-        self._core, self._root = _vizers.Figure(), self
+        self._made = rcParams._core.copy()
+        self._core, self._root = _vizers.Figure(self._made, style), self
         self._charts, self._parts = [], []
-        self._core.set("style", _style if style is None else style)
+        self._animation = None  # the last one that was made of it, which its window plays
         if figsize is not None:
             self._core.set("size", tuple(float(v) for v in figsize))
         if dpi is not None:
             self._core.set("dpi", float(dpi))
         if facecolor is not None:
             self.set_facecolor(facecolor)
+
+    number = None  # which `pyplot` gives it
 
     @staticmethod
     def _kind(projection):
@@ -331,7 +389,7 @@ class Figure(*_charts.FIGURE_MIXINS):
     def clear(self, keep_observers=False):
         self._core.clear()
         self._charts, self._parts = [], []
-        for name in ("_said", "_adjusted"):
+        for name in ("_said", "_adjusted", "_current"):
             self.__dict__.pop(name, None)
 
     clf = clear
@@ -372,6 +430,36 @@ class Figure(*_charts.FIGURE_MIXINS):
         """The colour behind all charts, as four numbers from 0 to 1. Without one it is transparent."""
         return self._core.face or (0.0, 0.0, 0.0, 0.0)
 
+    def get_frameon(self):
+        """Whether there is a colour behind the charts."""
+        return self._core.face is not None
+
+    def set_frameon(self, b):
+        if b and not self.get_frameon():
+            self.set_facecolor("paper")
+        elif not b:
+            self.set_facecolor("none")
+
+    frameon = property(get_frameon, set_frameon)
+
+    def sca(self, a):
+        """Makes this the chart that `gca` gives."""
+        self._current = a
+        return a
+
+    def gca(self):
+        """The chart in use: the last one that was made or chosen, or a new one."""
+        ax = getattr(self, "_current", None)
+        if ax is None or ax not in self.axes:
+            ax = self.sca(self.axes[-1] if self.axes else self.add_subplot())
+        return ax
+
+    def set(self, **given):
+        for name, value in given.items():
+            setter = getattr(self, f"set_{name}", None) or getattr(self, name if name.startswith("sup") else "_", None)
+            only("Figure.set", [] if setter else [name])
+            setter(*value) if name == "size_inches" else setter(value)
+
     def get_label(self):
         return getattr(self, "_label", "")
 
@@ -380,6 +468,10 @@ class Figure(*_charts.FIGURE_MIXINS):
 
     def get_figure(self, root=None):
         return self
+
+    @property
+    def canvas(self):
+        return _Canvas(self)
 
     def set_dpi(self, dpi):
         self._core.set("dpi", float(dpi))
@@ -409,10 +501,11 @@ class Figure(*_charts.FIGURE_MIXINS):
         only("savefig", [k for k in rest if k not in _IDLE])
         named = isinstance(fname, (str, os.PathLike))
         suffix = pathlib.PurePath(fname).suffix if named else ""
-        kind = (format or suffix.lstrip(".") or "png").lower()
+        kind = (format or suffix.lstrip(".") or rcParams["savefig.format"]).lower()
+        dpi = rcParams["savefig.dpi"] if dpi is None else dpi
         data = self._core.file(
             kind,
-            None if dpi in (None, "figure") else float(dpi),
+            None if dpi == "figure" else float(dpi),
             style,
             _background(transparent, facecolor),
             _quality(pil_kwargs),
@@ -428,8 +521,12 @@ class Figure(*_charts.FIGURE_MIXINS):
         # Notebooks are light or dark, so the figure brings its own slide.
         return self._core.file("png", background="paper")
 
-    def show(self):
-        """Shows the figure in a notebook, or in the computer's own viewer of pictures."""
+    def show(self, warn=True):
+        """Shows the figure in a notebook or in a window, and waits until that is closed.
+
+        In the window the left button moves a chart or turns one in space, the wheel zooms, the right button draws a box to zoom
+        to, and F1 tells the keys. Limits and cameras stay as they were in the end.
+        """
         from ._show import show
 
-        show(self)
+        show([self])

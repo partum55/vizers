@@ -270,6 +270,23 @@ impl Artist for Scatter {
         Some(Box::new(tween::points(self, to.get()?, t, style)))
     }
 
+    fn obstacles(&self, chart: &Chart, out: &mut Vec<Rect>) {
+        let size = |i| pick(&self.sizes, i).unwrap_or(chart.style.marker_size);
+        for i in 0..self.x.len().min(5000) {
+            let at = [self.x[i], self.y[i], self.z.as_ref().map_or(0.0, |z| z[i])];
+            if let Some((p, _)) = chart.place(at, 0.0) {
+                let s = size(i);
+                out.push(Rect::new(p.x - s / 2.0, p.y - s / 2.0, s, s));
+            }
+        }
+    }
+
+    fn points(&self, chart: &Chart, out: &mut Vec<Point>) {
+        let at = |i: usize| [self.x[i], self.y[i], self.z.as_ref().map_or(0.0, |z| z[i])];
+        let shown = (0..self.x.len().min(5000)).filter(|&i| chart.holds(at(i)));
+        out.extend(shown.filter_map(|i| chart.place(at(i), 0.0)).map(|p| p.0));
+    }
+
     fn wants_full_grid(&self) -> bool {
         true
     }

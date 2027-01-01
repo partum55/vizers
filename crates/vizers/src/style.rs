@@ -1,12 +1,16 @@
 //! How a chart looks, apart from what it shows: plain data that is read while drawing.
 
+use crate::axes::Align;
 use crate::color::{Color, Paint};
 use crate::error::{Error, Result};
+use crate::font::Font;
 use crate::geom::{Path, Point};
+use crate::value::Value;
 
 /// The look of all charts in a figure.
 ///
-/// A style of your own starts from a built-in one: `Style { bar_width: 0.8, ..Style::simple() }`.
+/// A style of your own starts from a built-in one: `Style { bar_width: 0.8, ..Style::simple() }`. It can also be a file with a
+/// line for each thing that it changes, which Python reads too: see [`Style::named`] and [`Settings`](crate::Settings).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Style {
     pub name: String,
@@ -37,6 +41,71 @@ pub struct Style {
     /// The name of the [`Colormap`](crate::Colormap) for numbers, and of the one for numbers about a middle.
     pub colormap: String,
     pub diverging: String,
+    /// The letters, where they differ from what the sizes above give.
+    pub fonts: Fonts,
+    /// Where the titles of charts are, unless they say it themselves.
+    pub title_align: Align,
+    /// Points under the title of a chart.
+    pub title_gap: Option<f64>,
+    pub frame: Border,
+    /// Behind the data of each chart.
+    pub face: Option<Color>,
+    pub grid_width: f64,
+    pub grid_dash: Dash,
+    /// Whether lines go up from `x`, and across from `y`. `None` is where they help to read the chart.
+    pub grid_axes: Option<[bool; 2]>,
+    /// How all lines are broken, in place of what their looks say.
+    pub line_dash: Option<Dash>,
+    /// On the points of all lines.
+    pub line_marker: Option<Marker>,
+    /// Whether the markers of the looks are on lines too.
+    pub marked: bool,
+    pub legend: LegendLook,
+}
+
+/// The letters of a style. What is `None` in them is as the style has it, and a chart's own font goes before them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Fonts {
+    pub title: Font,
+    /// Names of axes.
+    pub label: Font,
+    /// Numbers and names along `x` and along `y`.
+    pub ticks: [Font; 2],
+    pub legend: Font,
+    pub legend_title: Font,
+    /// Of a whole figure: its title, and its names of axes.
+    pub figure_title: Font,
+    pub figure_label: Font,
+}
+
+/// The lines around a chart.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Border {
+    /// Left, right, at the top and at the bottom. The line under a chart that stands on zero is [`Style::axis_line`].
+    pub sides: [bool; 4],
+    /// Of all these lines; `None` is the colour of the axes.
+    pub color: Option<Color>,
+    pub width: f64,
+}
+
+impl Default for Border {
+    fn default() -> Self {
+        Self {
+            sides: [false; 4],
+            color: None,
+            width: 1.0,
+        }
+    }
+}
+
+/// What is behind a legend, as in [`Legend`](crate::Legend).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LegendLook {
+    pub fill: Option<Color>,
+    pub edge: Option<Color>,
+    pub opacity: Option<f64>,
+    /// Whether it has nothing behind it, also over the data.
+    pub bare: bool,
 }
 
 /// What tells one series from another.
@@ -49,6 +118,19 @@ pub struct Look {
     pub marker: Marker,
     /// Whether markers are outlines.
     pub hollow: bool,
+}
+
+impl Look {
+    /// Only a colour.
+    pub fn plain(color: Color) -> Self {
+        Self {
+            color,
+            area: color,
+            dash: Dash::Solid,
+            marker: Marker::Circle,
+            hollow: false,
+        }
+    }
 }
 
 /// One step of a cycle of a chart's own: what it does not say is that of the style's first series.
@@ -83,6 +165,46 @@ pub enum Dash {
 }
 
 impl Dash {
+    /// Dashes and gaps in turn, per width of the line, that begin so far into their pattern.
+    pub fn custom(lengths: &[f64], offset: f64) -> Result<Self> {
+        let whole: f64 = lengths.iter().sum();
+        if lengths.iter().any(|l| *l < 0.0) || whole == 0.0 || !(whole + offset).is_finite() {
+            return Err(Error::value(
+                "dashes and gaps are numbers from 0 on, and not all of them 0",
+            ));
+        }
+        // An odd number of them goes through the pattern twice, with dashes where the gaps were.
+        let mut lengths = lengths.to_vec();
+        if lengths.len() % 2 == 1 {
+            lengths.extend_from_within(..);
+        }
+        let whole: f64 = lengths.iter().sum();
+        let mut offset = offset.rem_euclid(whole);
+        if offset == 0.0 {
+            return Ok(Self::Custom(lengths));
+        }
+        let first = lengths.iter().position(|l| {
+            let here = offset < *l;
+            offset -= if here { 0.0 } else { *l };
+            here
+        });
+        let first = first.unwrap_or(0);
+        // What is left of the piece it begins in, the others, and at the end what was left out.
+        let mut out = if first % 2 == 1 {
+            vec![0.0]
+        } else {
+            Vec::new()
+        };
+        out.push(lengths[first] - offset);
+        out.extend(&lengths[first + 1..]);
+        out.extend(&lengths[..first]);
+        out.push(offset);
+        if out.len() % 2 == 1 {
+            out.push(0.0);
+        }
+        Ok(Self::Custom(out))
+    }
+
     /// `"-"`, `"--"`, `":"`, `"-."`, `"none"`, or their names, as in matplotlib.
     pub fn parse(text: &str) -> Result<Self> {
         Ok(match text {
@@ -97,6 +219,18 @@ impl Dash {
                 )));
             }
         })
+    }
+
+    /// As [`Value::dash`](crate::Value::dash) reads it.
+    pub(crate) fn value(&self) -> Value {
+        match self {
+            Self::Solid => "-".into(),
+            Self::Dashed => "--".into(),
+            Self::Dotted => ":".into(),
+            Self::DashDot => "-.".into(),
+            Self::Custom(lengths) => lengths.clone().into(),
+            Self::None => "None".into(),
+        }
     }
 
     /// The short name that [`parse`](Self::parse) reads. Lengths of one's own are `"--"`, as in matplotlib.
@@ -153,7 +287,9 @@ impl LineFormat {
                 (_, 'b' | 'g' | 'r' | 'c' | 'm' | 'y' | 'k' | 'w') if color.is_none() => {
                     (&mut color, 1)
                 }
-                (_, _) if marker.is_none() && "o.,sDd^v+xX*".contains(first) => (&mut marker, 1),
+                (_, _) if marker.is_none() && "o.,sDd^v<>pPhH8+xX*|_1234".contains(first) => {
+                    (&mut marker, 1)
+                }
                 _ => {
                     return Err(Error::value(format!(
                         "{text:?} is not a format such as 'r--o'"
@@ -188,27 +324,86 @@ pub enum Marker {
     Diamond,
     TriangleUp,
     TriangleDown,
+    TriangleLeft,
+    TriangleRight,
+    ThinDiamond,
+    Pentagon,
+    Hexagon,
+    HexagonFlat,
+    Octagon,
+    Star,
+    /// A plus and a cross with an inside.
+    WidePlus,
+    WideCross,
     Plus,
     Cross,
-    Star,
+    Bar,
+    Dash,
+    /// Three lines from the middle, of which one goes down, up, left or right.
+    TriDown,
+    TriUp,
+    TriLeft,
+    TriRight,
 }
 
 impl Marker {
-    /// One of `o . s D d ^ v + x *`, as in matplotlib.
+    pub const ALL: [Self; 24] = [
+        Self::Circle,
+        Self::Dot,
+        Self::Square,
+        Self::Diamond,
+        Self::ThinDiamond,
+        Self::TriangleUp,
+        Self::TriangleDown,
+        Self::TriangleLeft,
+        Self::TriangleRight,
+        Self::Pentagon,
+        Self::Hexagon,
+        Self::HexagonFlat,
+        Self::Octagon,
+        Self::Star,
+        Self::WidePlus,
+        Self::WideCross,
+        Self::Plus,
+        Self::Cross,
+        Self::Bar,
+        Self::Dash,
+        Self::TriDown,
+        Self::TriUp,
+        Self::TriLeft,
+        Self::TriRight,
+    ];
+
+    /// One of `o . s D d ^ v < > p h H 8 * P X + x | _ 1 2 3 4`, as in matplotlib.
     pub fn parse(text: &str) -> Result<Self> {
         Ok(match text {
             "o" => Self::Circle,
             "." | "," => Self::Dot,
             "s" => Self::Square,
-            "D" | "d" => Self::Diamond,
+            "D" => Self::Diamond,
+            "d" => Self::ThinDiamond,
             "^" => Self::TriangleUp,
             "v" => Self::TriangleDown,
+            "<" => Self::TriangleLeft,
+            ">" => Self::TriangleRight,
+            "p" => Self::Pentagon,
+            "h" => Self::Hexagon,
+            "H" => Self::HexagonFlat,
+            "8" => Self::Octagon,
+            "P" => Self::WidePlus,
+            "X" => Self::WideCross,
             "+" => Self::Plus,
-            "x" | "X" => Self::Cross,
+            "x" => Self::Cross,
+            "|" => Self::Bar,
+            "_" => Self::Dash,
+            "1" => Self::TriDown,
+            "2" => Self::TriUp,
+            "3" => Self::TriLeft,
+            "4" => Self::TriRight,
             "*" => Self::Star,
             _ => {
                 return Err(Error::value(format!(
-                    "{text:?} is not a marker of vizers: take one of o . s D ^ v + x *"
+                    "{text:?} is not a marker of vizers: take one of o . s D d ^ v < > p h H 8 * P X + x | _ 1 2 3 4"
                 )));
             }
         })
@@ -226,18 +421,53 @@ impl Marker {
             Self::Plus => "+",
             Self::Cross => "x",
             Self::Star => "*",
+            Self::TriangleLeft => "<",
+            Self::TriangleRight => ">",
+            Self::ThinDiamond => "d",
+            Self::Pentagon => "p",
+            Self::Hexagon => "h",
+            Self::HexagonFlat => "H",
+            Self::Octagon => "8",
+            Self::WidePlus => "P",
+            Self::WideCross => "X",
+            Self::Bar => "|",
+            Self::Dash => "_",
+            Self::TriDown => "1",
+            Self::TriUp => "2",
+            Self::TriLeft => "3",
+            Self::TriRight => "4",
         }
     }
 
     /// Whether it is only strokes, with no inside.
     pub(crate) fn is_lines(self) -> bool {
-        matches!(self, Self::Plus | Self::Cross)
+        matches!(
+            self,
+            Self::Plus
+                | Self::Cross
+                | Self::Bar
+                | Self::Dash
+                | Self::TriDown
+                | Self::TriUp
+                | Self::TriLeft
+                | Self::TriRight
+        )
     }
 
     /// Its outline about the origin, as large to the eye as a circle of this diameter.
     pub(crate) fn path(self, size: f64) -> Path {
         let r = size / 2.0;
         let p = Point::new;
+        // Corners at these parts of a turn, with the clock from the top.
+        let around = |r: f64, n: u32, from: f64| -> Vec<Point> {
+            let at = |i: u32| {
+                let (sin, cos) =
+                    ((f64::from(i) + from) / f64::from(n) * std::f64::consts::TAU).sin_cos();
+                p(r * sin, -r * cos)
+            };
+            (0..n).map(at).collect()
+        };
+        let turned = |marker: Self, turn: fn(Point) -> Point| marker.path(size).map(turn);
         match self {
             Self::Circle => Path::circle(r),
             Self::Dot => Path::circle(r * 0.5),
@@ -259,6 +489,35 @@ impl Marker {
                 p(r * 1.1, -r * 0.85),
                 p(-r * 1.1, -r * 0.85),
             ]),
+            Self::TriangleLeft => turned(Self::TriangleUp, |q| Point::new(q.y, -q.x)),
+            Self::TriangleRight => turned(Self::TriangleUp, |q| Point::new(-q.y, q.x)),
+            Self::ThinDiamond => turned(Self::Diamond, |q| Point::new(0.6 * q.x, q.y)),
+            Self::Pentagon => Path::polygon(&around(r * 1.1, 5, 0.0)),
+            Self::Hexagon => Path::polygon(&around(r * 1.08, 6, 0.0)),
+            Self::HexagonFlat => Path::polygon(&around(r * 1.08, 6, 0.5)),
+            Self::Octagon => Path::polygon(&around(r * 1.04, 8, 0.5)),
+            Self::WidePlus => {
+                let (a, b) = (r * 1.08, r * 0.38);
+                let corner = [p(-b, -a), p(b, -a), p(b, -b), p(a, -b), p(a, b), p(b, b)];
+                let other = [p(b, a), p(-b, a), p(-b, b), p(-a, b), p(-a, -b), p(-b, -b)];
+                Path::polygon(&[corner, other].concat())
+            }
+            Self::WideCross => turned(Self::WidePlus, |q| {
+                let half = std::f64::consts::FRAC_1_SQRT_2;
+                Point::new(half * (q.x - q.y), half * (q.x + q.y))
+            }),
+            Self::Bar => Path::segment(p(0.0, -r), p(0.0, r)),
+            Self::Dash => Path::segment(p(-r, 0.0), p(r, 0.0)),
+            Self::TriUp => {
+                let ends = around(r, 3, 0.0).into_iter();
+                ends.fold(Path::new(), |mut path, end| {
+                    path.extend(Path::segment(p(0.0, 0.0), end));
+                    path
+                })
+            }
+            Self::TriDown => turned(Self::TriUp, |q| Point::new(q.x, -q.y)),
+            Self::TriLeft => turned(Self::TriUp, |q| Point::new(q.y, -q.x)),
+            Self::TriRight => turned(Self::TriUp, |q| Point::new(-q.y, q.x)),
             Self::Plus | Self::Cross => {
                 let (a, b) = if self == Self::Plus {
                     (p(r, 0.0), p(0.0, r))
@@ -298,13 +557,7 @@ fn colors(colors: [u32; 8]) -> Vec<Look> {
     colors
         .into_iter()
         .map(Color::hex)
-        .map(|color| Look {
-            color,
-            area: color,
-            dash: Dash::Solid,
-            marker: Marker::Circle,
-            hollow: false,
-        })
+        .map(Look::plain)
         .collect()
 }
 
@@ -347,6 +600,18 @@ impl Style {
             bar_width: 0.5,
             colormap: "azure".into(),
             diverging: "balance".into(),
+            fonts: Fonts::default(),
+            title_align: Align::Left,
+            title_gap: None,
+            frame: Border::default(),
+            face: None,
+            grid_width: 1.0,
+            grid_dash: Dash::Solid,
+            grid_axes: None,
+            line_dash: None,
+            line_marker: None,
+            marked: false,
+            legend: LegendLook::default(),
         }
     }
 
@@ -401,32 +666,12 @@ impl Style {
         }
     }
 
-    pub fn named(name: &str) -> Result<Self> {
-        match name {
-            "simple" | "default" => Ok(Self::simple()),
-            "dark" => Ok(Self::dark()),
-            "mono" => Ok(Self::mono()),
-            "minimal" => Ok(Self::minimal()),
-            _ => Err(Error::value(format!(
-                "no style {name:?}: there are {}",
-                Self::NAMES.join(", ")
-            ))),
-        }
-    }
-
     /// The look of series `i` of the cycle.
     pub fn look(&self, i: usize) -> Look {
-        let fallback = || Look {
-            color: self.ink,
-            area: self.ink,
-            dash: Dash::Solid,
-            marker: Marker::Circle,
-            hollow: false,
-        };
         self.cycle
             .get(i % self.cycle.len().max(1))
             .cloned()
-            .unwrap_or_else(fallback)
+            .unwrap_or_else(|| Look::plain(self.ink))
     }
 }
 

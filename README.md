@@ -53,6 +53,11 @@ Matrices, contours and arrows, with colour bars:
 
 ![A correlation matrix, filled contours and a field of arrows](docs/assets/fields.png)
 
+Words, formulas and arrows, labels on bars, lines at limits, patterns and tables. Formulas need no LaTeX, and notes find a free
+place by themselves:
+
+![Notes with arrows, labels on bars, a formula, and names beside points](docs/assets/text-simple.png)
+
 ## In space
 
 `add_subplot(projection="3d")`. What is in front hides what is behind, also where surfaces cross, in PNG and in SVG:
@@ -129,5 +134,5 @@ install, and the axes stand still while the data moves. [More](docs/animations.p
 
 ## License
 
-[MIT](LICENSE). The built-in font is under the [SIL Open Font License](crates/vizers/fonts/OFL.txt), and some colour maps are by
-[others](crates/vizers/THIRD_PARTY.md).
+[MIT](LICENSE). The built-in fonts are under the [SIL Open Font License](crates/vizers/fonts/OFL.txt), and some colour maps are
+by [others](crates/vizers/THIRD_PARTY.md).

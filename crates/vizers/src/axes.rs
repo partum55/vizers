@@ -14,7 +14,8 @@ use crate::style::{Dash, Look, Style, Turn};
 #[derive(Clone, Debug, Default)]
 pub struct Axes {
     pub title: String,
-    pub title_align: Align,
+    /// `None` leaves it to the style.
+    pub title_align: Option<Align>,
     pub title_font: Font,
     /// Points between the title and the chart or its legend.
     pub title_gap: Option<f64>,
@@ -26,8 +27,12 @@ pub struct Axes {
     pub legend: Option<Legend>,
     /// Whether the axes and the grid are drawn.
     pub hide_axes: bool,
+    /// Lines around the chart: left, right, at the top and at the bottom. `None` leaves them to the style.
+    pub frame: [Option<bool>; 4],
     /// How long one unit of `y` is, in units of `x`; `None` fills the room that there is. 1 makes circles round.
     pub aspect: Option<f64>,
+    /// How high the chart is, in widths of it, whatever its units are; it goes before [`aspect`](Self::aspect). 1 is a square.
+    pub box_aspect: Option<f64>,
     /// Whether the grid is over the data, and not behind it.
     pub grid_over: bool,
     /// Cycles of its own, each from a series on.
@@ -36,8 +41,8 @@ pub struct Axes {
     pub artists: Vec<Box<dyn Artist>>,
     /// The axes, by its place in the figure, whose limits these are too.
     pub(crate) share: [Option<usize>; 2],
-    pub place: Spot,
-    /// The [`Panel`](crate::Panel) that it is in, or `None` for the figure itself.
+    pub place: Site,
+    /// The [`Subfigure`](crate::Subfigure) that it is in, or `None` for the figure itself.
     pub panel: Option<usize>,
     /// Takes up its place, and shows nothing.
     pub hidden: bool,
@@ -51,7 +56,7 @@ pub struct Axes {
 
 /// Where a chart is.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Spot {
+pub enum Site {
     /// Among others, with room for all that is written around them.
     Cell(Cell),
     /// Exactly here, in parts of the panel that it is in, from its left top corner. What is written around it may cover others.
@@ -60,13 +65,13 @@ pub enum Spot {
     Inset(Inset),
 }
 
-impl Default for Spot {
+impl Default for Site {
     fn default() -> Self {
         Self::Cell(Cell::default())
     }
 }
 
-impl From<Cell> for Spot {
+impl From<Cell> for Site {
     fn from(cell: Cell) -> Self {
         Self::Cell(cell)
     }
@@ -177,7 +182,7 @@ impl Axes {
     /// The cell of a grid that it is in, if it has no place of its own.
     pub fn cell(&self) -> Option<Cell> {
         match self.place {
-            Spot::Cell(cell) => Some(cell),
+            Site::Cell(cell) => Some(cell),
             _ => None,
         }
     }

@@ -235,7 +235,7 @@ mod tests {
         };
         for format in [FileFormat::Png, FileFormat::Webp, FileFormat::Gif] {
             let about = About::default();
-            let bytes = image.to_bytes(format, 72.0, &about, Color::hex(0)).unwrap();
+            let bytes = image.to_bytes(format, 72.0, Color::hex(0), &about).unwrap();
             let read = Pixels::read(&bytes).unwrap();
             assert_eq!((read.width, read.height), (3, 1), "{format:?}");
             assert_eq!(read.to_image(), image, "{format:?}");

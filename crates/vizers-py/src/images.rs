@@ -6,8 +6,9 @@ use pyo3::types::PyBytes;
 use vizers::{About, Color, Colormap, FileFormat, Image, Matrix, Pixels, Style};
 
 use crate::Figure;
-use crate::convert::{Floats, style, wrong};
+use crate::convert::{Floats, wrong};
 use crate::fields::{colormap, norm};
+use crate::settings::Settings;
 
 /// Rows, columns, numbers of a pixel, all numbers, and then a map and a norm for those that are no colours.
 type Data<'py> = (
@@ -81,17 +82,17 @@ fn read_image<'py>(
 fn write_image<'py>(
     py: Python<'py>,
     data: Data<'py>,
-    look: &Bound<'py, PyAny>,
+    settings: PyRef<'py, Settings>,
     format: &str,
     dpi: f64,
     info: Vec<(String, String)>,
     quality: Option<u8>,
 ) -> PyResult<Bound<'py, PyBytes>> {
-    let image = picture(data, &style(look)?)?;
+    let image = picture(data, &settings.0.style)?;
     let format = FileFormat::named(format).map_err(wrong)?;
     let about = About { quality, info };
     let bytes = image
-        .to_bytes(format, dpi, &about, Color::hex(0xffffff))
+        .to_bytes(format, dpi, Color::hex(0xffffff), &about)
         .map_err(wrong)?;
     Ok(PyBytes::new(py, &bytes))
 }

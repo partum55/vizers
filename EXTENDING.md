@@ -11,7 +11,7 @@ several people can add some at once without touching the same lines.
    - `impl Axes { pub fn kind(&mut self, ...) -> Result<&mut Kind> }`, which ends in `self.add(Kind { common: self.common(zorder), ... })`.
      `self.numbers(x, y)` turns data and names into numbers;
    - `impl Artist for Kind`: `extent` (how far the data goes), `draw`, `sample` (for the legend), and where needed
-     `side`/`draw_side` (room beside the chart, for a colour bar), `shades_end`/`end_shades` and `between` (for animations),
+     `colors` (what a colour bar of it shows), `shades_end`/`end_shades` and `between` (for animations),
      `wants_full_grid`, `covers`, `stands_on_zero`. `has_own_color` says whether it was given a colour: it then gives its look
      back to the style's cycle. `group_ticks` puts marks with names at an axis, as the boxes of a box plot have.
    - One value does for all (`data.for_all(n)`, `alike([x, y, z])`) where matplotlib says so.
@@ -46,11 +46,18 @@ along an axis are in the core. If you write a loop or a formula in Python, it is
 | to draw | `marks.push(key, Shape::filled(path, color))`, `Shape::stroked(path, Stroke { .. })` |
 | a colour | `chart.color(paint, &self.common)` for lines and points, `chart.area_color(..)` for areas |
 | markers | `chart.marker(marker, size, color)`, then `chart.markers(&look, places, marks)` |
-| text | `chart.label(words, at, align, bold)` |
+| text | `chart.label(words, at, align, bold)`; with a font of its own `font.line(words, size, weight, style)`, then `line.shape(color)` and `moved`. Words hold formulas by themselves |
+| an area with a pattern and an edge | `marks.area(key, &path, fill, edge, hatch, clip, chart)`, and `chart.sample_area(..)` in a legend |
+| words on an area | `on(chart, color)` is the colour that can be read there |
+| room for words beyond the chart | `room(..)` beside it, `below(..)` under everything else |
 | pixels | `Shape::from(Picture { image, area, smooth })`: an `Image` of RGBA rows that fills a rectangle |
 | to cut at the limits | `clip: chart.clip(points)` |
 | the look from the cycle | `chart.look(&self.common)`, and not `chart.style.look`: a chart may have a cycle of its own |
 | other looks | `chart.style`: `ink` for titles, `muted` for axes, `paper` for what parts marks, sizes |
+
+An artist that covers what it is drawn on tells so in `obstacles`, and notes keep off it; one with markers tells their
+`points`, so that no name stands by the wrong one. One that says something about the chart and is no data, such as a line at
+a limit, answers `true` to `is_note` and takes `Common::plain` in place of a look from the cycle.
 
 Use the style and not colours of your own, and look at the result in all four styles. Units are points of 1/72 inch, `y` down.
 
@@ -70,7 +77,7 @@ its class a `ScalarMappable`. `artists/arrows.rs` is the example to copy.
 
 | Need | Call |
 | --- | --- |
-| a flat piece, by its corners in the data | `marks.face(chart, &corners, &FaceLook { fill, edge, shade })` |
+| a flat piece, by its corners in the data | `marks.face(chart, &corners, &FaceLook { fill, edge, light })` |
 | a line that can pass behind things | `marks.line(chart, &points, &stroke)` |
 | a marker | `marks.marker(chart.place(v, 0.0)?, &look)`, or `chart.markers(..)` as in a flat chart |
 | one thing over another at the same depth | `marks.next_layer()` between them |

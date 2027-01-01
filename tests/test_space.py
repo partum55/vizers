@@ -203,7 +203,7 @@ def test_colors(ax):
     with pytest.raises(ValueError):
         ax.plot_surface(x, y, x, cmap="no such map")
     # What failed left nothing behind.
-    assert ax.figure._core.svg(None, None) == svg(ax)
+    assert ax.figure._core.file("svg").decode() == svg(ax)
 
 
 def _hex(ax, draw):

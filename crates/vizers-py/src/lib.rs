@@ -8,19 +8,29 @@ mod convert;
 mod fields;
 mod images;
 mod layout;
+mod marks;
+mod settings;
 mod signals;
 mod space;
 mod state;
 mod stats;
 mod streams;
+mod text;
 mod triangles;
+mod window;
+
+use std::path::PathBuf;
 
 use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
-use vizers::{Axes, Axis, Background, FileFormat, Legend, LineFormat, Output, Scene, Share, Style};
+use vizers::{
+    Axes, Axis, Background, FileFormat, Font, FontSize, Legend, LineFormat, Output, Paint, Scene,
+    Share, Style,
+};
 
 use crate::convert::{Floats, align, background, fixed, size, style, wrong};
+use crate::text::Words;
 
 #[pyclass(module = "vizers._vizers")]
 pub struct Figure(pub vizers::Figure);
@@ -42,23 +52,28 @@ impl Figure {
         })
     }
 
+    /// What a file has that the figure does not say itself.
+    fn output(
+        &self,
+        look: Option<&Bound<'_, PyAny>>,
+        behind: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Output> {
+        let look = look.map(|look| style(look, &self.0.style));
+        Ok(Output {
+            style: look.transpose()?,
+            background: behind.map_or(Ok(Background::Own), background)?,
+            ..Output::default()
+        })
+    }
+
     /// What is drawn, in another style and on another background if they are given.
     fn scene(
         &self,
         look: Option<&Bound<'_, PyAny>>,
         behind: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Scene> {
-        Ok(self.0.render(&output(look, behind)?))
+        Ok(self.0.render(&self.output(look, behind)?))
     }
-}
-
-/// What a file has that the figure does not say itself.
-fn output(look: Option<&Bound<'_, PyAny>>, behind: Option<&Bound<'_, PyAny>>) -> PyResult<Output> {
-    Ok(Output {
-        style: look.map(style).transpose()?,
-        background: behind.map_or(Ok(Background::Own), background)?,
-        ..Output::default()
-    })
 }
 
 /// The number of the last artist.
@@ -68,9 +83,18 @@ pub fn added(ax: &Axes) -> usize {
 
 #[pymethods]
 impl Figure {
+    /// An empty figure with these settings, in a style of its own if it is given.
     #[new]
-    fn new() -> Self {
-        Self(vizers::Figure::new())
+    #[pyo3(signature = (settings=None, style=None))]
+    fn new(
+        settings: Option<PyRef<'_, settings::Settings>>,
+        style: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Self> {
+        let mut settings = settings.map_or_else(Default::default, |s| s.0.clone());
+        if let Some(style) = style {
+            convert::take_style(&mut settings, style)?;
+        }
+        Ok(Self(settings.figure()))
     }
 
     /// Sets one thing of the figure.
@@ -84,7 +108,8 @@ impl Figure {
                 self.0.size = (w, h);
             }
             "dpi" => self.0.dpi = size(value)?,
-            "style" => self.0.style = style(value)?,
+            "style" => self.0.style = style(value, &self.0.style)?,
+            "title" => self.0.title = value.extract::<Words>()?.0,
             _ => return Err(PyValueError::new_err(format!("a figure has no {key:?}"))),
         }
         Ok(())
@@ -100,19 +125,53 @@ impl Figure {
         self.0.dpi
     }
 
+    /// Which lines the style draws around the charts: left, right, at the top and at the bottom.
+    #[getter]
+    fn frame(&self) -> [bool; 4] {
+        let style = &self.0.style;
+        let [left, right, top, bottom] = style.frame.sides;
+        [left, right, top, bottom || style.axis_line]
+    }
+
     #[getter]
     fn style(&self) -> String {
         self.0.style.name.clone()
     }
 
+    /// The colour and the size in points that words have by themselves: titles, names of axes, or others.
+    fn letters(&self, which: &str) -> (String, f64) {
+        let (style, fonts) = (&self.0.style, &self.0.style.fonts);
+        let (usual, color, size) = match which {
+            "title" => (&fonts.title, style.ink, style.title_size),
+            "suptitle" => (&fonts.figure_title, style.ink, 1.15 * style.title_size),
+            "xlabel" | "ylabel" | "zlabel" => (&fonts.label, style.muted, style.text_size),
+            "xticks" => (&fonts.ticks[0], style.muted, style.text_size),
+            "yticks" => (&fonts.ticks[1], style.muted, style.text_size),
+            _ => (&Font::default(), style.ink, style.text_size),
+        };
+        let size = match usual.size {
+            Some(FontSize::Points(points)) => points,
+            Some(FontSize::Times(times)) => times * style.text_size,
+            None => size,
+        };
+        let color = match usual.color {
+            Some(Paint::Fixed(color)) => color,
+            Some(Paint::Cycle(i)) => style.look(i).color,
+            None => color,
+        };
+        let words = format!("#{:02x}{:02x}{:02x}", color.r, color.g, color.b);
+        (words, size)
+    }
+
     /// Empties the figure.
     fn clear(&mut self) {
-        self.0.axes.clear();
-        self.0.panels.clear();
-        self.0.title.clear();
-        self.0.labels = Default::default();
-        self.0.legend = None;
-        self.0.spacing = Default::default();
+        self.0 = vizers::Figure {
+            size: self.0.size,
+            dpi: self.0.dpi,
+            style: self.0.style.clone(),
+            face: self.0.face,
+            ..vizers::Figure::new()
+        };
     }
 
     /// Empties one axes, which keeps its place.
@@ -154,11 +213,18 @@ impl Figure {
     fn set_axes(&mut self, ax: usize, key: &str, value: &Bound<'_, PyAny>) -> PyResult<()> {
         let ax = self.axes(ax)?;
         match key {
-            "title" => ax.title = value.extract()?,
-            "title_align" => ax.title_align = align(&value.extract::<String>()?)?,
+            "title" => ax.title = value.extract::<Words>()?.0,
+            "title_align" => {
+                ax.title_align = match value.extract::<Option<String>>()? {
+                    Some(place) => Some(align(&place)?),
+                    None => None,
+                }
+            }
+            "frame" => ax.frame = value.extract()?,
             "hide_axes" => ax.hide_axes = value.extract()?,
             "grid_over" => ax.grid_over = value.extract()?,
             "aspect" => ax.aspect = value.extract()?,
+            "box_aspect" => ax.box_aspect = value.extract()?,
             "hidden" => ax.hidden = value.extract()?,
             "face" => {
                 ax.face = match value.is_none() {
@@ -184,7 +250,7 @@ impl Figure {
     ) -> PyResult<()> {
         let axis = self.axis(ax, axis)?;
         match key {
-            "label" => axis.label = value.extract()?,
+            "label" => axis.label = value.extract::<Words>()?.0,
             "limits" => {
                 let (first, last) = value.extract()?;
                 axis.set_limits(first, last);
@@ -237,7 +303,7 @@ impl Figure {
             dpi,
             quality,
             info,
-            ..output(style, background)?
+            ..self.output(style, background)?
         };
         let figure = &self.0;
         let bytes = py
@@ -275,10 +341,17 @@ fn split_format(text: &str) -> PyResult<[Option<&str>; 3]> {
     LineFormat::split(text).map_err(wrong)
 }
 
-/// Raises if this is not a style.
+/// The names of the built-in styles and of your own.
 #[pyfunction]
-fn check_style(value: &Bound<'_, PyAny>) -> PyResult<()> {
-    style(value).map(|_| ())
+fn style_names() -> Vec<String> {
+    let built_in = Style::NAMES.iter().map(|name| name.to_string());
+    built_in.chain(Style::own_names()).collect()
+}
+
+/// Where your own styles are.
+#[pyfunction]
+fn style_folders() -> Vec<PathBuf> {
+    Style::folders()
 }
 
 #[pymodule]
@@ -289,10 +362,10 @@ fn _vizers(m: &Bound<'_, PyModule>) -> PyResult<()> {
         .replace("-beta.", "b")
         .replace("-rc.", "rc");
     m.add("__version__", version)?;
-    m.add("STYLES", Style::NAMES)?;
     m.add("FORMATS", FileFormat::NAMES)?;
     m.add_class::<Figure>()?;
     m.add_class::<triangles::Triangles>()?;
+    m.add_class::<settings::Settings>()?;
     m.add_class::<animation::Film>()?;
     fields::register(m)?;
     bins::register(m)?;
@@ -301,9 +374,17 @@ fn _vizers(m: &Bound<'_, PyModule>) -> PyResult<()> {
     space::register(m)?;
     state::register(m)?;
     m.add_function(wrap_pyfunction!(split_format, m)?)?;
-    m.add_function(wrap_pyfunction!(check_style, m)?)?;
     m.add_function(wrap_pyfunction!(pdf, m)?)?;
+    m.add_function(wrap_pyfunction!(style_names, m)?)?;
+    m.add_function(wrap_pyfunction!(style_folders, m)?)?;
     m.add_function(wrap_pyfunction!(layout::mosaic, m)?)?;
     m.add_function(wrap_pyfunction!(animation::check_easing, m)?)?;
+    m.add_function(wrap_pyfunction!(window::find_screen, m)?)?;
+    m.add_function(wrap_pyfunction!(window::show_figure, m)?)?;
+    m.add_function(wrap_pyfunction!(window::show_frames, m)?)?;
+    m.add_function(wrap_pyfunction!(window::run_windows, m)?)?;
+    m.add_function(wrap_pyfunction!(window::closed_windows, m)?)?;
+    m.add_function(wrap_pyfunction!(window::close_window, m)?)?;
+    m.add_function(wrap_pyfunction!(window::transition_frames, m)?)?;
     Ok(())
 }

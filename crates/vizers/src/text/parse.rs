@@ -681,7 +681,7 @@ fn accent(name: &str) -> Option<(char, bool, bool)> {
         "ddot" | "\"" => ('\u{308}', false, false),
         "dddot" => ('\u{20db}', false, false),
         "ddddot" => ('\u{20dc}', false, false),
-        "mathring" => ('\u{30a}', false, false),
+        "mathring" | "ocirc" => ('\u{30a}', false, false),
         "vec" => ('\u{20d7}', false, false),
         "widehat" => ('\u{302}', true, false),
         "widetilde" => ('\u{303}', true, false),

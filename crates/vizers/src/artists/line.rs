@@ -54,6 +54,8 @@ pub struct Line {
     pub dash: Option<Dash>,
     pub marker: Option<Marker>,
     pub marker_size: Option<f64>,
+    /// Whether its ends and corners are round. By itself a solid line has them round, and a dashed one has not.
+    pub round: Option<bool>,
     /// The colour inside the markers: that of the line where absent, and nothing if it is see-through.
     pub marker_face: Option<Paint>,
     /// The colour around the markers: that of the slide where absent, which parts them from each other.
@@ -181,7 +183,7 @@ impl Axes {
     fn add_line(&mut self, x: Vec<f64>, y: Vec<f64>, z: Option<Vec<f64>>) -> &mut Line {
         let common = self.common(2.0);
         let (color, width, dash, marker, marker_size, steps) = Default::default();
-        let (marker_face, marker_edge, marker_edge_width, every) = Default::default();
+        let (marker_face, marker_edge, marker_edge_width, every, round) = Default::default();
         self.add(Line {
             x,
             y,
@@ -195,6 +197,7 @@ impl Axes {
             marker_edge,
             marker_edge_width,
             every,
+            round,
             steps,
             common,
         })
@@ -207,11 +210,12 @@ impl Line {
         let dash = self
             .dash
             .clone()
+            .or_else(|| chart.style.line_dash.clone())
             .unwrap_or_else(|| chart.look(&self.common).dash);
         (dash != Dash::None && width > 0.0).then(|| Stroke {
             color: chart.color(self.color, &self.common),
             width,
-            round: dash == Dash::Solid,
+            round: self.round.unwrap_or(dash == Dash::Solid),
             dash: dash.lengths(width),
         })
     }
@@ -219,7 +223,12 @@ impl Line {
     fn marker_look(&self, chart: &Chart, most: f64) -> Option<MarkerLook> {
         let size = self.marker_size_in(chart.style).min(most);
         let color = chart.color(self.color, &self.common);
-        let mut look = chart.marker(self.marker?, size, color);
+        let of_look = || chart.look(&self.common).marker;
+        let marker = self
+            .marker
+            .or(chart.style.line_marker)
+            .or_else(|| chart.style.marked.then(of_look))?;
+        let mut look = chart.marker(marker, size, color);
         let edge = self
             .marker_edge
             .map(|edge| chart.color(Some(edge), &self.common));
@@ -334,6 +343,41 @@ impl Artist for Line {
         style: &Style,
     ) -> Option<Box<dyn Artist>> {
         Some(Box::new(tween::lines(self, to.get()?, t, style)))
+    }
+
+    fn obstacles(&self, chart: &Chart, out: &mut Vec<Rect>) {
+        const STEP: f64 = 5.0;
+        let Some(stroke) = self.stroke(chart) else {
+            return;
+        };
+        let place = |i: usize| {
+            let at = [self.x[i], self.y[i], self.z.as_ref().map_or(0.0, |z| z[i])];
+            chart.place(at, 0.0).map(|p| p.0)
+        };
+        let points: Vec<Point> = (0..self.x.len()).filter_map(place).collect();
+        let wide = stroke.width.max(STEP);
+        for pair in thin(&points, STEP).windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            let steps = ((b.x - a.x).hypot(b.y - a.y) / STEP)
+                .ceil()
+                .clamp(1.0, 500.0);
+            for k in 0..steps as u32 {
+                let t = (f64::from(k) + 0.5) / steps;
+                let p = Point::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+                out.push(Rect::new(p.x - wide / 2.0, p.y - wide / 2.0, wide, wide));
+            }
+        }
+    }
+
+    fn points(&self, chart: &Chart, out: &mut Vec<Point>) {
+        if self.marker.is_none() {
+            return;
+        }
+        let at = |i: usize| [self.x[i], self.y[i], self.z.as_ref().map_or(0.0, |z| z[i])];
+        let shown = (0..self.x.len())
+            .filter(|&i| self.every.holds(i) && chart.holds(at(i)))
+            .take(5000);
+        out.extend(shown.filter_map(|i| chart.place(at(i), 0.0)).map(|p| p.0));
     }
 
     fn sample_width(&self, text_size: f64) -> f64 {

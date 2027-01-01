@@ -89,6 +89,23 @@ impl FileFormat {
         })
     }
 
+    /// What the names of its files end in.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Png => "png",
+            Self::Svg => "svg",
+            Self::Svgz => "svgz",
+            Self::Pdf => "pdf",
+            Self::Eps => "eps",
+            Self::Ps => "ps",
+            Self::Jpeg => "jpg",
+            Self::Tiff => "tiff",
+            Self::Webp => "webp",
+            Self::Gif => "gif",
+            Self::Raw => "raw",
+        }
+    }
+
     /// The format that the name of a file ends in.
     pub fn of(path: &FilePath) -> Result<Self> {
         Self::named(path.extension().and_then(|e| e.to_str()).unwrap_or(""))
@@ -108,9 +125,7 @@ impl Scene {
                 "only PDF, PNG and SVG files can say something of themselves",
             ));
         }
-        let image = || self.to_image(dpi);
         match format {
-            FileFormat::Png => write_png_about(&image()?, dpi, info),
             FileFormat::Svg => Ok(svg::draw(self, info)?.into_bytes()),
             FileFormat::Svgz => {
                 let mut out = GzEncoder::new(Vec::new(), Compression::default());
@@ -120,21 +135,23 @@ impl Scene {
             FileFormat::Pdf => pdf::pdf(std::slice::from_ref(self), info),
             FileFormat::Eps => Ok(postscript::draw(self, true).into_bytes()),
             FileFormat::Ps => Ok(postscript::draw(self, false).into_bytes()),
-            _ => image()?.to_bytes(format, dpi, about, self.paper),
+            _ => self.to_image(dpi)?.to_bytes(format, dpi, self.paper, about),
         }
     }
 }
 
 impl Image {
-    /// The pixels as the bytes of a file, with so many of them in an inch. `paper` is behind them where a format has no
-    /// transparency.
+    /// The pixels as the bytes of a file, so many to an inch. `paper` is what a format without transparency has under them.
     pub fn to_bytes(
         &self,
         format: FileFormat,
         dpi: f64,
-        about: &About,
         paper: Color,
+        about: &About,
     ) -> Result<Vec<u8>> {
+        if 4 * self.width as usize * self.height as usize != self.pixels.len() {
+            return Err(Error::value("a picture has four bytes for each pixel"));
+        }
         match format {
             FileFormat::Png => write_png_about(self, dpi, &about.info),
             FileFormat::Jpeg => jpeg(self, dpi, paper, about.quality.unwrap_or(QUALITY)),
@@ -153,9 +170,10 @@ impl Image {
                 film.finish()
             }
             FileFormat::Raw => Ok(self.pixels.clone()),
-            _ => Err(Error::value(
-                "pixels go into PNG, JPEG, TIFF, WebP, GIF and raw files",
-            )),
+            _ => Err(Error::value(format!(
+                "a .{} is for shapes, and not for pixels",
+                format.name()
+            ))),
         }
     }
 }

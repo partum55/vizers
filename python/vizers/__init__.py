@@ -2,9 +2,25 @@
 
 from . import animation, art3d, cm, collections, colors, image, lines, patches, pyplot, style, tri
 from ._figure import Axes, Figure
+from ._settings import (
+    Cycler,
+    RcParams,
+    cycler,
+    rc,
+    rc_context,
+    rc_file,
+    rc_params_from_file,
+    rcdefaults,
+    rcParams,
+    rcParamsDefault,
+)  # fmt: skip
+from ._show import backend as get_backend
 from ._vizers import __version__
 from .colors import colormaps
+from .pyplot import switch_backend as use
 
 __all__ = [
-    "Axes", "Figure", "__version__", "animation", "art3d", "cm", "collections", "colormaps", "colors", "image", "lines", "patches", "pyplot", "style", "tri",
+    "Axes", "Cycler", "Figure", "RcParams", "__version__", "animation", "art3d", "cm", "collections", "colormaps", "colors", "cycler",
+    "get_backend", "image", "lines", "patches", "pyplot", "rc", "rcParams", "rcParamsDefault", "rc_context", "rc_file",
+    "rc_params_from_file", "rcdefaults", "style", "tri", "use",
 ]  # fmt: skip
