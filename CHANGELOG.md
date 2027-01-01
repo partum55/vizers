@@ -25,6 +25,7 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- Videos are encoded in Rust: building vizers needs no C++ compiler any more, and `.mp4` needs no feature in Rust.
 - An axis that is turned round with `invert_xaxis` goes on following the data.
 - A series with a colour for each of its marks takes no colour from the cycle, as in matplotlib.
 - Norms can be called, and `vizers.colors.Colormap` is the map of the core.
