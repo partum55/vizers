@@ -602,6 +602,23 @@ fn shared(a: &Rect, b: &Rect) -> f64 {
     w.max(0.0) * h.max(0.0)
 }
 
+/// How far a point is from a box.
+fn off(b: &Rect, p: Point) -> f64 {
+    let x = (b.x - p.x).max(p.x - b.right()).max(0.0);
+    let y = (b.y - p.y).max(p.y - b.bottom()).max(0.0);
+    x.hypot(y)
+}
+
+/// How much words beside a point look like the name of another one: nothing where that is clearly farther, and 1 where they
+/// touch it.
+fn mistaken(b: &Rect, own: Point, points: &[Point], clear: f64) -> f64 {
+    let others = points
+        .iter()
+        .filter(|p| (p.x - own.x).hypot(p.y - own.y) > 1.0);
+    let nearest = others.map(|p| off(b, *p)).fold(f64::INFINITY, f64::min);
+    (1.0 - nearest / (off(b, own) + clear)).max(0.0)
+}
+
 /// Gives all words of a chart their places: first to those that have one, and then to the others where nothing is in the
 /// way. By the numbers of the artists.
 pub(crate) fn places(chart: &Chart, artists: &[Box<dyn Artist>]) -> Vec<Option<Set>> {
@@ -626,10 +643,14 @@ pub(crate) fn places(chart: &Chart, artists: &[Box<dyn Artist>]) -> Vec<Option<S
     if free.is_empty() {
         return out;
     }
-    let mut in_the_way = Vec::new();
+    let (mut in_the_way, mut points) = (Vec::new(), Vec::new());
     for artist in artists.iter().filter(|a| a.common().visible) {
         artist.obstacles(chart, &mut in_the_way);
+        artist.points(chart, &mut points);
     }
+    // What has words of its own is a point too, marker or not.
+    let named = free.iter().filter_map(|&i| text(i)?.about);
+    points.extend(named.filter_map(|a| grounds.find(a, None)));
     // Twice, so that the first ones know of the last.
     for _ in 0..2 {
         for &i in &free {
@@ -640,13 +661,23 @@ pub(crate) fn places(chart: &Chart, artists: &[Box<dyn Artist>]) -> Vec<Option<S
                 .filter(|&k| k != i)
                 .filter_map(|k| out[k].as_ref().map(Set::bounds))
                 .collect();
+            // An arrow shows what the words are about, wherever they stand.
+            let clear = 0.6 * t.font.points(chart.style.text_size, chart.style);
+            let taken = |b: &Rect| match t.arrow {
+                Some(_) => 0.0,
+                None => mistaken(b, about, &points, clear),
+            };
             let cost = |rank: usize, set: &Set| {
                 let b = set.bounds();
                 let area = (b.w * b.h).max(1e-9);
                 let beyond = 1.0 - shared(&b, &chart.rect) / area;
                 let words: f64 = others.iter().map(|o| shared(&b, o)).sum();
                 let marks: f64 = in_the_way.iter().map(|o| shared(&b, o)).sum();
-                0.02 * rank as f64 + 3.0 * beyond + 12.0 * words / area + 4.0 * marks / area
+                0.02 * rank as f64
+                    + 3.0 * beyond
+                    + 12.0 * words / area
+                    + 4.0 * marks / area
+                    + 2.0 * taken(&b)
             };
             let sets = t.around(about, chart.style).into_iter().enumerate();
             let best = sets.map(|(rank, set)| (cost(rank, &set), set));

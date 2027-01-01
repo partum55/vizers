@@ -363,6 +363,17 @@ impl Artist for Line {
         }
     }
 
+    fn points(&self, chart: &Chart, out: &mut Vec<Point>) {
+        if self.marker.is_none() {
+            return;
+        }
+        let at = |i: usize| [self.x[i], self.y[i], self.z.as_ref().map_or(0.0, |z| z[i])];
+        let shown = (0..self.x.len())
+            .filter(|&i| self.every.holds(i) && chart.holds(at(i)))
+            .take(5000);
+        out.extend(shown.filter_map(|i| chart.place(at(i), 0.0)).map(|p| p.0));
+    }
+
     fn sample_width(&self, text_size: f64) -> f64 {
         1.5 * text_size
     }

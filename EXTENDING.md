@@ -55,7 +55,7 @@ along an axis are in the core. If you write a loop or a formula in Python, it is
 | the look from the cycle | `chart.look(&self.common)`, and not `chart.style.look`: a chart may have a cycle of its own |
 | other looks | `chart.style`: `ink` for titles, `muted` for axes, `paper` for what parts marks, sizes |
 
-An artist that covers what it is drawn on tells so in `obstacles`, and notes keep off it. One that says something about the
+An artist that covers what it is drawn on tells so in `obstacles`, and notes keep off it; one with markers tells their `points`, so that no name stands by the wrong one. One that says something about the
 chart and is no data, such as a line at a limit, answers `true` to `is_note` and takes `Common::plain` in place of a look from
 the cycle.
 
