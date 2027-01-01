@@ -5,9 +5,11 @@ mod animation;
 mod artists;
 mod convert;
 mod fields;
+mod marks;
 mod space;
 mod state;
 mod stats;
+mod text;
 
 use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
@@ -15,6 +17,7 @@ use pyo3::types::PyBytes;
 use vizers::{Axes, Axis, Background, Legend, LineFormat, Output, Scene, Share, Style};
 
 use crate::convert::{Floats, align, background, size, style, wrong};
+use crate::text::Words;
 
 #[pyclass(module = "vizers._vizers")]
 pub struct Figure(pub vizers::Figure);
@@ -73,7 +76,7 @@ impl Figure {
             }
             "dpi" => self.0.dpi = size(value)?,
             "style" => self.0.style = style(value)?,
-            "title" => self.0.title = value.extract()?,
+            "title" => self.0.title = value.extract::<Words>()?.0,
             _ => return Err(PyValueError::new_err(format!("a figure has no {key:?}"))),
         }
         Ok(())
@@ -94,6 +97,21 @@ impl Figure {
         self.0.style.name.clone()
     }
 
+    /// The colour and the size in points that words have by themselves: titles, names of axes, or others.
+    fn letters(&self, which: &str) -> (String, f64) {
+        let style = &self.0.style;
+        let (color, size) = match which {
+            "title" => (style.ink, style.title_size),
+            "suptitle" => (style.ink, 1.15 * style.title_size),
+            "xlabel" | "ylabel" | "zlabel" | "xticks" | "yticks" => (style.muted, style.text_size),
+            _ => (style.ink, style.text_size),
+        };
+        (
+            format!("#{:02x}{:02x}{:02x}", color.r, color.g, color.b),
+            size,
+        )
+    }
+
     /// A chart from one place of a grid to another, counted from 1.
     fn add_subplot(
         &mut self,
@@ -110,8 +128,12 @@ impl Figure {
 
     /// Empties the figure.
     fn clear(&mut self) {
-        self.0.axes.clear();
-        self.0.title.clear();
+        self.0 = vizers::Figure {
+            size: self.0.size,
+            dpi: self.0.dpi,
+            style: self.0.style.clone(),
+            ..vizers::Figure::new()
+        };
     }
 
     /// Empties one axes, which keeps its place.
@@ -147,7 +169,7 @@ impl Figure {
     fn set_axes(&mut self, ax: usize, key: &str, value: &Bound<'_, PyAny>) -> PyResult<()> {
         let ax = self.axes(ax)?;
         match key {
-            "title" => ax.title = value.extract()?,
+            "title" => ax.title = value.extract::<Words>()?.0,
             "title_align" => ax.title_align = align(&value.extract::<String>()?)?,
             "hide_axes" => ax.hide_axes = value.extract()?,
             "grid_over" => ax.grid_over = value.extract()?,
@@ -170,7 +192,7 @@ impl Figure {
     ) -> PyResult<()> {
         let axis = self.axis(ax, axis)?;
         match key {
-            "label" => axis.label = value.extract()?,
+            "label" => axis.label = value.extract::<Words>()?.0,
             "limits" => {
                 let (first, last) = value.extract()?;
                 axis.set_limits(first, last);

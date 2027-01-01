@@ -1,10 +1,11 @@
 use super::scale::{Filling, Shaded, Shades, turned};
-use super::{Artist, Common, Scope, common_setters, pick};
+use super::{Artist, Common, Scope, common_setters, on, pick};
 use crate::axes::Axes;
 use crate::color::{Color, Paint};
 use crate::contour::{Curve, Grid, log_levels, round_levels};
 use crate::error::{Error, Result};
 use crate::geom::{Path, Point, Rect};
+use crate::hatch::Hatch;
 use crate::layout::{Chart, Extent, Marks};
 use crate::matrix::Matrix;
 use crate::norm::{Norm, Spread};
@@ -29,6 +30,12 @@ pub struct Contours {
     pub widths: Vec<f64>,
     /// `None` is solid, and dashed below zero where all lines have one colour.
     pub dash: Option<Dash>,
+    /// Of the lines below zero where all have one colour and no dashes of their own.
+    pub negative_dash: Dash,
+    /// Of each line, in turn, in place of `dash`.
+    pub dashes: Vec<Dash>,
+    /// Patterns for the bands, in turn.
+    pub hatches: Vec<Option<Hatch>>,
     /// Numbers on the lines, if there are any.
     pub labels: Option<LineLabels>,
     shades: Shades,
@@ -143,9 +150,10 @@ impl Contours {
                 None => self.shade(level, chart),
             },
         );
-        let dash = match &self.dash {
+        let own = (!self.dashes.is_empty()).then(|| &self.dashes[i % self.dashes.len()]);
+        let dash = match own.or(self.dash.as_ref()) {
             Some(dash) => dash.clone(),
-            None if self.colors.len() == 1 && level < 0.0 => Dash::Dashed,
+            None if self.colors.len() == 1 && level < 0.0 => self.negative_dash.clone(),
             None => Dash::Solid,
         };
         Stroke {
@@ -229,6 +237,26 @@ impl Contours {
                 ..Shape::filled(path, color)
             };
             marks.push(key, shape);
+            let hatch = (!self.hatches.is_empty())
+                .then(|| self.hatches[i % self.hatches.len()].as_ref())
+                .flatten();
+            if let Some(hatch) = hatch {
+                let mut band = Path::new();
+                for curve in grid.band(low, high) {
+                    band.extend(Path::polygon(&self.page(&curve, chart)));
+                }
+                let clip = self.clip(chart);
+                let ink = if color.a > 0 {
+                    color
+                } else {
+                    chart.style.paper
+                };
+                let ink = on(chart, ink).fade(0.75 * self.common.alpha);
+                hatch
+                    .shapes(&band, ink, clip)
+                    .into_iter()
+                    .for_each(|s| marks.push(key, s));
+            }
         }
     }
 
@@ -257,11 +285,10 @@ impl Contours {
             for (closed, points) in level {
                 let label = labels[i].as_ref().and_then(|text| {
                     let origin = Point::new(0.0, 0.0);
-                    let mut label = chart.label(text, origin, 0.5, false)?;
                     let scale = size / chart.style.text_size;
-                    label.path = label
-                        .path
-                        .map(|p| Point::new(p.x * scale, p.y * scale + CAP * size / 2.0));
+                    let middle = Point::new(0.0, CAP * size / 2.0);
+                    let label = chart.label(text, origin, 0.5, false)?;
+                    let mut label = label.moved(scale, 0.0, middle);
                     label.fill = Some(
                         Color {
                             a: 255,
@@ -505,6 +532,9 @@ impl Axes {
             colors: Vec::new(),
             widths: Vec::new(),
             dash: None,
+            negative_dash: Dash::Dashed,
+            dashes: Vec::new(),
+            hatches: Vec::new(),
             labels: None,
             common: self.common_without_series(if filled { 0.6 } else { 2.0 }),
         };

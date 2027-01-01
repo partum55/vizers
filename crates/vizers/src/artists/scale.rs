@@ -436,9 +436,5 @@ fn column(colors: &[Color], area: Rect) -> Shape {
 
 /// Words that were written about the origin, turned against the clock and put at `at`.
 pub(super) fn turned(words: Shape, at: Point, degrees: f64) -> Shape {
-    let (sin, cos) = degrees.to_radians().sin_cos();
-    let path = words
-        .path
-        .map(|p| Point::new(at.x + p.x * cos + p.y * sin, at.y - p.x * sin + p.y * cos));
-    Shape { path, ..words }
+    words.moved(1.0, degrees, at)
 }

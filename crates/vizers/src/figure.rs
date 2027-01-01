@@ -1,9 +1,12 @@
 use std::path::Path as FilePath;
 
-use crate::axes::{Axes, Cell, Places};
+use crate::artists::Text;
+use crate::axes::{Align, Axes, Cell, Places};
 use crate::color::Color;
 use crate::error::{Error, Result};
+use crate::font::Font;
 use crate::layout::{self, Limits};
+use crate::legend::Legend;
 use crate::scene::Scene;
 use crate::style::Style;
 
@@ -76,6 +79,12 @@ pub struct Figure {
     pub style: Style,
     /// The title over all charts.
     pub title: String,
+    pub title_font: Font,
+    pub title_align: Align,
+    /// The names in all charts, together over them or beside them.
+    pub legend: Option<Legend>,
+    /// What is written on it, over the charts.
+    pub texts: Vec<Text>,
     pub axes: Vec<Axes>,
 }
 
@@ -86,6 +95,10 @@ impl Default for Figure {
             dpi: 200.0,
             style: Style::default(),
             title: String::new(),
+            title_font: Font::default(),
+            title_align: Align::Left,
+            legend: None,
+            texts: Vec::new(),
             axes: Vec::new(),
         }
     }

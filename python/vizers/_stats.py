@@ -2,7 +2,17 @@
 
 from ._artist import _ALIASES, Artist, BarContainer, Line2D, only, take
 from ._data import colors, flat, many, numbers, parse_format, values
+from ._marks import pie_words
 from ._state import CollectionState, PatchState
+from ._text import FONT
+
+
+def _bar_errors(given):
+    """What `bar` and `barh` take beside the look of the bars, and the rest."""
+    names = ("xerr", "yerr", "ecolor", "capsize", "tick_label", "error_kw")
+    found = {k: given[k] for k in names if given.get(k) is not None}
+    found["error_kw"] = dict(found.get("error_kw") or {})
+    return found, {k: v for k, v in given.items() if k not in names}
 
 
 def _table(data):
@@ -29,6 +39,14 @@ def _groups(data):
     if getattr(data, "ndim", 0) == 2:
         data = data.T
     return _rows(data)
+
+
+def _errors(errors):
+    """How far errors go down and up."""
+    rows = _rows(errors if many(errors) else [errors])
+    if len(rows) > 2:
+        raise ValueError("errors are one number, one for each point, or a row of those down and one of those up")
+    return rows[0], rows[-1]
 
 
 def _sideways(orientation, vert):
@@ -77,6 +95,7 @@ class _Bodies(Artist):
         "facecolor": "color",
         "edgecolor": "edge",
         "linewidth": "edge_width",
+        "hatch": "hatch",
     }
     _name = "boxes"
 
@@ -107,7 +126,13 @@ class ViolinPlot(_Bodies):
 class ErrorbarContainer(Line2D):
     """A line with error bars."""
 
-    _keys = Line2D._keys | {"ecolor": "error_color", "elinewidth": "error_width", "capsize": "cap"}
+    _keys = Line2D._keys | {
+        "ecolor": "error_color",
+        "elinewidth": "error_width",
+        "elinestyle": "error_dash",
+        "capsize": "cap",
+        "capthick": "cap_line",
+    }
 
     def set_data(self, x, y):
         raise NotImplementedError("error bars do not move with new points: draw them again")
@@ -117,6 +142,7 @@ class PolyCollection(CollectionState, Artist):
     """The area between two curves."""
 
     _keys = Artist._keys | {"color": "color", "facecolor": "color", "edgecolor": "edge", "linewidth": "edge_width"}
+    _keys |= {"linestyle": "dash", "hatch": "hatch"}
 
 
 class StemContainer(Artist):
@@ -135,12 +161,14 @@ class Wedge(PatchState, Artist):
     """One wedge of a pie."""
 
     _keys = Artist._keys | {"color": "color", "facecolor": "color", "edgecolor": "edge", "linewidth": "edge_width"}
+    _keys |= {"linestyle": "dash", "hatch": "hatch"}
 
 
 class PieContainer:
     """A pie. It is also what matplotlib gives: the wedges, their names, and their shares if there are any."""
 
-    def __init__(self, wedges, names, shares):
+    def __init__(self, wedges, names, shares, values):
+        self.values = values
         self.wedges, self._parts = wedges, (wedges, names, *([shares] if shares else []))
 
     def __iter__(self):
@@ -154,6 +182,21 @@ class PieContainer:
 
 
 _DRAWN = {"alpha": "alpha", "zorder": "zorder"}
+_MEANS = {
+    "color": "mean_color",
+    "linewidth": "mean_width",
+    "linestyle": "mean_dash",
+    "marker": "mean_marker",
+    "markersize": "mean_size",
+    "markerfacecolor": "mean_fill",
+    "markeredgecolor": "mean_edge",
+}
+
+
+def _lines(name):
+    return {"color": f"{name}_color", "linewidth": f"{name}_width", "linestyle": f"{name}_dash"}
+
+
 _FLIERS = {"color": "outlier_color", "markerfacecolor": "outlier_color", "marker": "marker", "markersize": "size"}
 
 
@@ -184,13 +227,18 @@ class Statistics:
         widths=None,
         patch_artist=None,
         showmeans=False,
-        showcaps=False,
+        showcaps=None,
+        showbox=True,
         showfliers=True,
         boxprops=None,
         tick_labels=None,
         flierprops=None,
         medianprops=None,
         whiskerprops=None,
+        capprops=None,
+        capwidths=None,
+        meanline=False,
+        meanprops=None,
         manage_ticks=True,
         *,
         labels=None,
@@ -202,8 +250,15 @@ class Statistics:
         """
         look = take("boxplot", given, _Bodies._keys)
         look |= _props("boxprops", boxprops, {**_DRAWN, **_Bodies._keys})
-        look |= _props("whiskerprops", whiskerprops, {"linewidth": "width"})
-        look |= _props("medianprops", medianprops, {"color": "median_color", "linewidth": "median_width"})
+        look |= _props("whiskerprops", whiskerprops, _lines("whisker"))
+        look |= _props("medianprops", medianprops, _lines("median"))
+        look |= _props("capprops", capprops, _lines("cap") | {"linewidth": "cap_line"})
+        look |= _props("meanprops", meanprops, _MEANS)
+        if capprops or capwidths is not None:
+            showcaps = True if showcaps is None else showcaps
+        if capwidths is not None:
+            look["cap_widths"] = numbers(capwidths)
+        look |= {"mean_line": bool(meanline), "bodies": bool(showbox)}
         look |= _props("flierprops", flierprops, _FLIERS)
         if sym is not None:
             if sym == "":
@@ -241,6 +296,7 @@ class Statistics:
         bw_method=None,
         side="both",
         facecolor=None,
+        linecolor=None,
         *,
         tick_labels=None,
         **given,
@@ -259,6 +315,8 @@ class Statistics:
         }
         if quantiles is not None and len(quantiles) > 0:
             look["quantiles"] = _groups(quantiles)
+        if linecolor is not None:
+            look["line_color"] = linecolor
         if bw_method is not None:
             if callable(bw_method):
                 raise NotImplementedError("bw_method is 'scott', 'silverman' or a number, not a function")
@@ -281,6 +339,10 @@ class Statistics:
         capsize=None,
         barsabove=False,
         errorevery=1,
+        lolims=False,
+        uplims=False,
+        xlolims=False,
+        xuplims=False,
         **given,
     ):
         """A line, or points with `fmt="o"`, with the error of each. `fmt="none"` is only the errors."""
@@ -290,16 +352,14 @@ class Statistics:
         look = take("errorbar", text, Line2D._keys) | look
         for key, errors in (("x_errors", xerr), ("y_errors", yerr)):
             if errors is not None:
-                rows = _rows(errors if many(errors) else [errors])
-                if len(rows) > 2:
-                    raise ValueError(
-                        "errors are one number, one for each point, or a row of those down and one of those up"
-                    )
-                look[key] = (rows[0], rows[-1])
+                look[key] = _errors(errors)
         start, every = errorevery if isinstance(errorevery, tuple) else (0, errorevery)
         if start < 0 or every < 1:
             raise ValueError("errorevery is a number over zero, or where to start and a number over zero")
-        look |= {"every": (int(start), int(every)), "above": bool(barsabove)}
+        look |= {"errors_every": (int(start), int(every)), "above": bool(barsabove)}
+        for key, limits in (("y_lower", lolims), ("y_upper", uplims), ("x_lower", xlolims), ("x_upper", xuplims)):
+            if limits is not False:
+                look[key] = [bool(v) for v in (limits if many(limits) else [limits])]
         index = self.figure._core.error_bars(self._index, flat(x), flat(y))
         return self._add(ErrorbarContainer, index, look)
 
@@ -323,7 +383,13 @@ class Statistics:
 
     def stackplot(self, x, *args, labels=(), colors=None, baseline="zero", **given):
         """Layers on each other: `stackplot(x, a, b, c)`, or a table with a row for each."""
-        look = take("stackplot", given, {**_DRAWN, "edgecolor": "edge", "linewidth": "edge_width"})
+        look = take(
+            "stackplot",
+            given,
+            {**_DRAWN, "edgecolor": "edge", "linewidth": "edge_width", "linestyle": "dash", "hatch": "hatch"},
+        )
+        hatches = look.pop("hatch", None)
+        hatches = [hatches] if isinstance(hatches, str) else list(hatches or [None])
         layers = [row for part in args for row in _rows(part)]
         paints = [None] * len(layers) if colors is None else list(colors)
         if layers and not paints:
@@ -334,6 +400,8 @@ class Statistics:
             one = dict(look)
             if i < len(labels):
                 one["label"] = labels[i]
+            if hatches[i % len(hatches)] is not None:
+                one["hatch"] = hatches[i % len(hatches)]
             if paints[i % len(paints)] is not None:
                 one["color"] = paints[i % len(paints)]
             artists.append(self._add_one(PolyCollection, first + i, one))
@@ -356,6 +424,10 @@ class Statistics:
         center=(0, 0),
         *,
         normalize=True,
+        textprops=None,
+        rotatelabels=False,
+        hatch=None,
+        frame=False,
         **rest,
     ):
         """A pie, or a ring with `wedgeprops={"width": 0.4}`.
@@ -368,9 +440,22 @@ class Statistics:
         only("pie", [k for k, v in rest.items() if v not in (None, False)])
         x = numbers(x)
         props = _props(
-            "wedgeprops", wedgeprops, {**_DRAWN, "width": "ring", "edgecolor": "edge", "linewidth": "edge_width"}
+            "wedgeprops",
+            wedgeprops,
+            {
+                **_DRAWN,
+                "width": "ring",
+                "edgecolor": "edge",
+                "linewidth": "edge_width",
+                "linestyle": "dash",
+                "hatch": "hatch",
+            },
         )
-        options = {
+        options = take("textprops", textprops or {}, FONT)
+        if hatch is not None:
+            options["hatches"] = [hatch] if isinstance(hatch, str) else list(hatch)
+        options |= {
+            "turned": bool(rotatelabels),
             "start": float(startangle),
             "clockwise": not counterclock,
             "whole": bool(normalize),
@@ -404,10 +489,15 @@ class Statistics:
                 one["label"] = names[i]
             wedges.append(self._add_one(Wedge, first + i, one))
         self.figure._core.settle(self._index)
-        return PieContainer(wedges, names, shares)
+        if frame:
+            self.axis("on")
+        words = self._add_one(Artist, first + len(wedges), {})
+        names = pie_words(words, names or [""] * len(wedges), False)
+        return PieContainer(wedges, names, pie_words(words, shares, True), x)
 
     def barh(self, y, width, height=None, left=None, *, align="center", **given):
         """Bars that lie. `height` is the style's own unless given. The first one is at the bottom."""
+        errors, given = _bar_errors(given)
         look = take("barh", given, BarContainer._keys)
         if align not in ("center", "edge"):
             raise ValueError("align is 'center' or 'edge'")
@@ -416,7 +506,25 @@ class Statistics:
         if left is not None:
             look["bottom"] = numbers(left)
         look["from_edge"] = align == "edge"
-        return self._add(BarContainer, self.figure._core.bars_across(self._index, flat(y), numbers(width)), look)
+        bars = self._add(BarContainer, self.figure._core.bars_across(self._index, flat(y), numbers(width)), look)
+        return self._finish_bars(bars, flat(y), errors, 1)
+
+    def _finish_bars(self, bars, at, errors, axis):
+        """Names at the axis, and how uncertain each bar is."""
+        labels = errors.pop("tick_label", None)
+        if labels is not None:
+            labels = [labels] * len(at) if isinstance(labels, str) else labels
+            self._set_ticks(axis, None if isinstance(at, list) else at, labels)
+        along, across = (errors.pop(k, None) for k in (("xerr", "yerr") if axis else ("yerr", "xerr")))
+        if along is not None or across is not None:
+            look = {**errors.pop("error_kw"), **errors}
+            look = take("error_kw", look, ErrorbarContainer._keys)
+            down, up = _errors([float("nan")] if along is None else along)
+            if across is not None:
+                look["y_errors" if axis else "x_errors"] = _errors(across)
+            core = self.figure._core
+            bars.errorbar = self._add(ErrorbarContainer, core.bar_errors(self._index, bars._index, down, up), look)
+        return bars
 
     def step(self, x, y, *args, where="pre", **given):
         """A line that goes by steps: `where` is "pre", "post" or "mid", for where it jumps."""
@@ -460,9 +568,7 @@ class Statistics:
         if basefmt is not None:
             if basefmt.strip():
                 given = parse_format(basefmt)
-                if given.pop("linestyle", "-") != "-":
-                    raise NotImplementedError("the line that stems stand on is solid")
-                look |= take("basefmt", given, {"color": "base_color"})
+                look |= take("basefmt", given, {"color": "base_color", "linestyle": "base_dash"})
             else:
                 look["base"] = False
         if label is None:

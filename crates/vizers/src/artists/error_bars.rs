@@ -1,8 +1,8 @@
-use super::{Artist, Common, Line, Scope, one_or_each};
+use super::{Artist, Bars, Common, Line, Scope, one_or_each, pick};
 use crate::axes::Axes;
 use crate::color::Paint;
 use crate::data::Data;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::geom::{Path, Point, Rect};
 use crate::layout::{Chart, Extent, Marks};
 use crate::scene::{Shape, Stroke};
@@ -18,14 +18,24 @@ pub struct ErrorBars {
     ends: [Option<Vec<(f64, f64)>>; 2],
     /// Of the bars; that of the line unless given.
     pub color: Option<Paint>,
+    /// Whether the bars have the colour of words, as on the bars of a chart.
+    pub ink: bool,
     /// Of the bars, in points.
     pub width: Option<f64>,
     /// How far the line at each end of a bar goes to both sides, in points.
     pub cap: f64,
+    /// Of those lines, if not that of the bars.
+    pub cap_width: Option<f64>,
+    pub dash: Dash,
+    /// The points that are only a limit: the value is at least that much (lower) or at most (upper), along `x` and along `y`.
+    /// Such a bar goes one way and ends in an arrow. Empty for none, one for all or one for each.
+    pub lower: [Vec<bool>; 2],
+    pub upper: [Vec<bool>; 2],
     /// The bars are drawn at the first number and then at every one after as many as the second.
     pub every: (usize, usize),
     /// Whether the bars cover the line.
     pub above: bool,
+    sideways: bool,
 }
 
 impl ErrorBars {
@@ -55,27 +65,59 @@ impl ErrorBars {
     }
 
     fn stroke(&self, chart: &Chart) -> Stroke {
-        let color = chart.color(self.color.or(self.line.color), &self.line.common);
-        Stroke::solid(color, self.width.unwrap_or(0.65 * chart.style.line_width))
+        let color = match self.color {
+            None if self.ink => chart.style.ink.fade(self.line.common.alpha),
+            color => chart.color(color.or(self.line.color), &self.line.common),
+        };
+        let width = self.width.unwrap_or(0.65 * chart.style.line_width);
+        Stroke {
+            dash: self.dash.lengths(width),
+            ..Stroke::solid(color, width)
+        }
     }
 
     fn draw_bars(&self, chart: &Chart, marks: &mut Marks) {
         let (x, y) = (&self.line.x, &self.line.y);
         let key = self.line.common.zorder;
         let (first, every) = (self.every.0, self.every.1.max(1));
-        let mut path = Path::new();
+        let (mut path, mut caps, mut tips) = (Path::new(), Path::new(), Path::new());
         let mut ends = Vec::new();
         for (axis, bars) in self.ends.iter().enumerate() {
             let Some(bars) = bars else { continue };
             for i in (first..bars.len()).step_by(every) {
                 let at = |v: f64| if axis == 0 { [v, y[i]] } else { [x[i], v] };
-                let (from, to) = (at(bars[i].0), at(bars[i].1));
+                let middle = if axis == 0 { x[i] } else { y[i] };
+                let has = |limits: &[Vec<bool>; 2]| pick(&limits[axis], i).unwrap_or(false);
+                let (lower, upper) = (has(&self.lower), has(&self.upper));
+                let low = if lower && !upper { middle } else { bars[i].0 };
+                let high = if upper && !lower { middle } else { bars[i].1 };
+                let (from, to) = (at(low), at(high));
                 let place = |p: [f64; 2]| chart.place([p[0], p[1], 0.0], key).map(|p| p.0);
                 let (Some(a), Some(b)) = (place(from), place(to)) else {
                     continue;
                 };
                 ends.extend([from, to]);
                 path.extend(Path::segment(a, b));
+                let long = (b.x - a.x).hypot(b.y - a.y);
+                let mut tip = |from: Point, to: Point| {
+                    // An arrow, no longer than its bar.
+                    let size = self.cap.max(3.5).min(long / 1.2);
+                    let (ux, uy) = ((to.x - from.x) / long, (to.y - from.y) / long);
+                    let at = |back: f64, side: f64| {
+                        Point::new(to.x - back * ux - side * uy, to.y - back * uy + side * ux)
+                    };
+                    let corners = [at(0.0, 0.0), at(1.3 * size, size), at(1.3 * size, -size)];
+                    tips.extend(Path::polygon(&corners));
+                };
+                if (lower || upper) && long > 0.0 {
+                    if lower {
+                        tip(a, b);
+                    }
+                    if upper {
+                        tip(b, a);
+                    }
+                    continue;
+                }
                 if self.cap > 0.0 {
                     let (dx, dy) = if axis == 0 {
                         (0.0, self.cap)
@@ -83,7 +125,7 @@ impl ErrorBars {
                         (self.cap, 0.0)
                     };
                     for p in [a, b] {
-                        path.extend(Path::segment(
+                        caps.extend(Path::segment(
                             Point::new(p.x - dx, p.y - dy),
                             Point::new(p.x + dx, p.y + dy),
                         ));
@@ -91,13 +133,27 @@ impl ErrorBars {
                 }
             }
         }
-        marks.push(
-            key,
-            Shape {
-                clip: chart.clip(ends.into_iter()),
-                ..Shape::stroked(path, self.stroke(chart))
-            },
-        );
+        let clip = chart.clip(ends.into_iter());
+        let bars = self.stroke(chart);
+        let cap = Stroke::solid(bars.color, self.cap_width.unwrap_or(bars.width));
+        let fill = bars.color;
+        if self.ink {
+            // Seen on bars that are as dark as it is.
+            let halo = |stroke: &Stroke| {
+                Stroke::solid(chart.style.paper, stroke.width + 2.0 * chart.style.halo)
+            };
+            for (path, stroke) in [(&path, &bars), (&caps, &cap)] {
+                let under = Shape::stroked(path.clone(), halo(stroke));
+                marks.push(key, Shape { clip, ..under });
+            }
+        }
+        if self.dash != Dash::None {
+            let bars = Shape::stroked(path, bars);
+            marks.push(key, Shape { clip, ..bars });
+        }
+        for shape in [Shape::stroked(caps, cap), Shape::filled(tips, fill)] {
+            marks.push(key, Shape { clip, ..shape });
+        }
     }
 }
 
@@ -110,11 +166,47 @@ impl Axes {
             line,
             ends: [None, None],
             color: None,
+            ink: false,
             width: None,
             cap: 0.0,
+            cap_width: None,
+            dash: Dash::Solid,
+            lower: Default::default(),
+            upper: Default::default(),
             every: (0, 1),
             above: false,
+            sideways: false,
         }))
+    }
+}
+
+impl Axes {
+    /// How uncertain the bars with this number among the artists are, down and up from where each ends: one for all or one for
+    /// each. What is written at their ends moves beyond that.
+    pub fn bar_errors(&mut self, bars: usize, down: &[f64], up: &[f64]) -> Result<&mut ErrorBars> {
+        let found = self.artist::<Bars>(bars);
+        let found = found.ok_or_else(|| Error::value("these are no bars"))?;
+        let n = found.x.len();
+        let ends: Vec<f64> = (0..n).map(|i| found.end(i)).collect();
+        let at: Vec<f64> = (0..n).map(|i| found.middle(i)).collect();
+        one_or_each("errors", down.len().max(up.len()), n)?;
+        let beyond = |i: usize| {
+            let errors = if found.height[i] < 0.0 { down } else { up };
+            pick(errors, i).filter(|e| e.is_finite()).unwrap_or(0.0)
+        };
+        found.beyond = (0..n).map(beyond).collect();
+        let sideways = found.sideways;
+        let errors = if sideways {
+            self.errorbar(ends, at)?.x_errors(down, up)?
+        } else {
+            self.errorbar(at, ends)?.y_errors(down, up)?
+        };
+        errors.ink = true;
+        // A colour of its own, so that it takes none from the cycle. It is not seen.
+        errors.line.color(Paint::Cycle(0)).dash(Dash::None);
+        errors.line.common.zorder = 2.5;
+        errors.sideways = sideways;
+        Ok(errors)
     }
 }
 
@@ -173,6 +265,10 @@ impl Artist for ErrorBars {
     }
 
     fn wants_full_grid(&self) -> bool {
-        self.ends[0].is_some()
+        self.ends[0].is_some() && !self.ink
+    }
+
+    fn is_sideways(&self) -> bool {
+        self.sideways
     }
 }

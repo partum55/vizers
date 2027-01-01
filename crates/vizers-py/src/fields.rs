@@ -270,6 +270,11 @@ pub fn contours(
         return Ok(false);
     };
     match key {
+        "dashes" => {
+            let all = value.try_iter()?.map(|v| dash(&v?));
+            a.dashes = all.collect::<PyResult<_>>()?;
+        }
+        "negative_dash" => a.negative_dash = dash(value)?,
         "levels" => {
             let levels = match value.extract::<usize>() {
                 Ok(count) => Levels::About(count),

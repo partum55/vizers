@@ -1,18 +1,22 @@
 //! Every line and letter of a figure.
 
+use std::cell::OnceCell;
+
 use rayon::prelude::*;
 
 use super::around;
 use super::bodies::Bodies;
+use super::legend;
 use super::limits::Limits;
 use super::measure::{
-    Direct, Entry, Measure, Page, SIDE_GAP, TICK_GAP, arrange, bar_label, end_label, entries,
-    line_ends, wrap, written,
+    Direct, Measure, Page, SIDE_GAP, TICK_GAP, arrange, bar_label, end_label, line_ends, stacked,
+    title_gap, wrap, written,
 };
-use crate::artists::{Bars, Common, Line};
-use crate::axes::{Align, Axes, Legend};
+use crate::artists::{self, Bars, Common, Line, Text};
+use crate::axes::{Align, Axes};
 use crate::color::{Color, Paint};
 use crate::geom::{Path, Point, Rect};
+use crate::hatch::Hatch;
 use crate::scene::{Scene, Shape, Stroke};
 use crate::space::Space;
 use crate::style::{Look, Marker, Style};
@@ -34,40 +38,62 @@ pub fn scenes(pages: &[Page], style: &Style) -> Vec<Scene> {
         (width - 2.0 * PAD).max(1.0),
         (height - 2.0 * PAD).max(1.0),
     );
-    let size = style.title_size * 1.15;
     let titles: Vec<Vec<text::Line>> = pages
         .iter()
         .map(|(figure, _)| match figure.title.as_str() {
             "" => Vec::new(),
-            title => wrap(title, size, Weight::SemiBold, area.w),
+            title => {
+                let font = &figure.title_font;
+                let size = font.points(1.15 * style.title_size, style);
+                wrap(title, size, font.cut(Weight::SemiBold), area.w)
+            }
         })
         .collect();
-    let at = Point::new(area.x, area.y);
-    let lines = titles.iter().map(Vec::len).max().unwrap_or(0);
-    if lines > 0 {
-        let used = (lines as f64 * LINE + 0.4) * size;
-        area = Rect::new(area.x, area.y + used, area.w, (area.h - used).max(1.0));
+    let page = area;
+    let titles_high = titles.iter().map(|t| stacked(t)).fold(0.0, f64::max);
+    let take = |area: &mut Rect, side: usize, used: f64| match side {
+        0 => *area = Rect::new(area.x + used, area.y, (area.w - used).max(1.0), area.h),
+        1 => *area = Rect::new(area.x, area.y + used, area.w, (area.h - used).max(1.0)),
+        2 => area.w = (area.w - used).max(1.0),
+        _ => area.h = (area.h - used).max(1.0),
+    };
+    if titles_high > 0.0 {
+        take(&mut area, 1, titles_high + 0.4 * 1.15 * style.title_size);
     }
+    let legends = legend::of_pages(pages, style, &mut area, take);
     let places = arrange(pages, style, area);
-    (pages, titles, places)
+    (pages, titles, places, legends)
         .into_par_iter()
-        .map(|((figure, limits), title, places)| {
+        .map(|((figure, limits), title, places, legend)| {
             let mut shapes = Vec::new();
-            for (i, line) in title.iter().enumerate() {
-                let at = Point::new(at.x, at.y + (i as f64 * LINE + CAP) * size);
-                write(&mut shapes, line, at, 0.0, style.ink);
-            }
-            for ((ax, limits), (rect, m)) in figure.axes.iter().zip(*limits).zip(places) {
-                Chart {
+            let color = figure.title_font.paint(style.ink, style);
+            write_lines(&mut shapes, &title, page, page.y, figure.title_align, color);
+            let charts: Vec<Chart> = figure
+                .axes
+                .iter()
+                .zip(*limits)
+                .zip(&places)
+                .map(|((ax, limits), (rect, m))| Chart {
                     ax,
                     limits,
                     style,
-                    rect,
-                    space: Space::new(ax.view, rect),
-                    m: &m,
-                }
-                .draw(&mut shapes);
+                    rect: *rect,
+                    space: Space::new(ax.view, *rect),
+                    page: Rect::new(0.0, 0.0, width, height),
+                    m,
+                    texts: OnceCell::new(),
+                })
+                .collect();
+            for chart in &charts {
+                chart.draw(&mut shapes);
             }
+            if let (Some((block, at)), Some(asked), Some(chart)) =
+                (legend, &figure.legend, charts.first())
+            {
+                block.draw(asked, chart, &figure.axes, at, &mut shapes);
+            }
+            let whole = Rect::new(0.0, 0.0, width, height);
+            artists::on_figure(&figure.texts, style, whole, &mut shapes);
             Scene {
                 width,
                 height,
@@ -79,7 +105,13 @@ pub fn scenes(pages: &[Page], style: &Style) -> Vec<Scene> {
 }
 
 /// Puts a line of text with the fraction `align` of its width left of `at`.
-fn write(shapes: &mut Vec<Shape>, line: &text::Line, at: Point, align: f64, color: Color) {
+pub(super) fn write(
+    shapes: &mut Vec<Shape>,
+    line: &text::Line,
+    at: Point,
+    align: f64,
+    color: Color,
+) {
     write_turned(shapes, line, at, align, color, 0.0);
 }
 
@@ -92,21 +124,31 @@ fn write_turned(
     color: Color,
     degrees: f64,
 ) {
-    if line.path.is_empty() {
-        return;
+    let back = Point::new(-align * line.width, 0.0);
+    let shape = line.shape(color);
+    shapes.extend(shape.map(|s| s.moved(1.0, 0.0, back).moved(1.0, degrees, at)));
+}
+
+/// Writes lines over each other from `top`, at the left, in the middle or at the right of a rectangle. Gives where they end.
+fn write_lines(
+    shapes: &mut Vec<Shape>,
+    lines: &[text::Line],
+    r: Rect,
+    top: f64,
+    align: Align,
+    color: Color,
+) -> f64 {
+    let (x, part) = match align {
+        Align::Left => (r.x, 0.0),
+        Align::Center => (r.x + r.w / 2.0, 0.5),
+        Align::Right => (r.right(), 1.0),
+    };
+    let mut y = top;
+    for line in lines {
+        write(shapes, line, Point::new(x, y + line.rise), part, color);
+        y += line.over() + LINE * line.size() + line.fall;
     }
-    let (sin, cos) = degrees.to_radians().sin_cos();
-    let path = line.path.map(|p| {
-        let x = p.x - align * line.width;
-        if degrees == 0.0 {
-            return Point::new(at.x + x, at.y + p.y);
-        }
-        Point::new(at.x + x * cos + p.y * sin, at.y - x * sin + p.y * cos)
-    });
-    shapes.push(Shape {
-        text: Some(line.text.clone()),
-        ..Shape::filled(path, color)
-    });
+    y
 }
 
 /// Moves values that stand too close to each other apart, and keeps them near their places.
@@ -146,13 +188,17 @@ fn spread(wanted: &[f64], gap: f64, lo: f64, hi: f64) -> Vec<f64> {
 
 /// A chart that has its place on the page: what an artist draws with.
 pub struct Chart<'a> {
-    pub(super) ax: &'a Axes,
+    pub(crate) ax: &'a Axes,
     pub limits: &'a Limits,
     pub style: &'a Style,
     /// Where the data is on the page.
     pub rect: Rect,
     pub space: Space,
+    /// The whole figure.
+    pub page: Rect,
     pub(super) m: &'a Measure,
+    /// Where the words of the artists are, by their numbers, from when they are first asked for.
+    pub(super) texts: OnceCell<Vec<Option<artists::Set>>>,
 }
 
 /// Where something is on the page, and the key to draw it by.
@@ -173,6 +219,71 @@ impl Marks {
             self.flat.push((key, shape));
         }
     }
+}
+
+impl Marks {
+    /// An area with a pattern on it and a line around it. What is not asked for is `None`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn area(
+        &mut self,
+        key: f64,
+        path: &Path,
+        fill: Color,
+        edge: Option<Stroke>,
+        hatch: Option<&Hatch>,
+        clip: Option<Rect>,
+        chart: &Chart,
+    ) {
+        for shape in area(path, fill, edge, hatch, clip, chart) {
+            self.push(key, shape);
+        }
+    }
+}
+
+/// An area, the pattern on it, and the line around both.
+fn area(
+    path: &Path,
+    fill: Color,
+    edge: Option<Stroke>,
+    hatch: Option<&Hatch>,
+    clip: Option<Rect>,
+    chart: &Chart,
+) -> Vec<Shape> {
+    let ground = Shape {
+        clip,
+        fill: Some(fill).filter(|c| c.a > 0),
+        ..Shape::filled(path.clone(), fill)
+    };
+    let Some(hatch) = hatch else {
+        return vec![Shape {
+            stroke: edge,
+            ..ground
+        }];
+    };
+    // In the colour of the edge, as in matplotlib, or in one that can be seen on the area.
+    let color = match &edge {
+        Some(edge) => edge.color,
+        None => artists::on(chart, fill).fade(f64::from(fill.a.max(130)) / 255.0),
+    };
+    let mut out = vec![ground];
+    out.extend(hatch.shapes(path, color, clip));
+    out.extend(edge.map(|edge| Shape {
+        clip,
+        ..Shape::stroked(path.clone(), edge)
+    }));
+    out
+}
+
+/// What was asked of the look of markers.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MarkerStyle {
+    /// Of the inside, if not that of the line.
+    pub fill: Option<Paint>,
+    /// Whether they are only outlines.
+    pub hollow: bool,
+    pub edge: Option<Paint>,
+    /// In points.
+    pub edge_width: Option<f64>,
 }
 
 /// The look of a marker.
@@ -239,6 +350,21 @@ impl Chart<'_> {
             x += width + SIDE_GAP;
         }
         self.words(out);
+    }
+
+    /// Where words that are one of the artists are.
+    pub(crate) fn words_of(&self, text: &Text) -> Option<&artists::Set> {
+        let all = &self.ax.artists;
+        let i = all
+            .iter()
+            .position(|a| a.get::<Text>().is_some_and(|t| std::ptr::eq(t, text)))?;
+        let places = self.texts.get_or_init(|| artists::places(self, all));
+        places.get(i)?.as_ref()
+    }
+
+    /// Where the room under the chart ends.
+    pub(crate) fn bottom(&self) -> f64 {
+        self.rect.bottom() + self.m.margin[3]
     }
 
     /// Whether something covers the whole chart.
@@ -436,6 +562,44 @@ impl Chart<'_> {
         }
     }
 
+    /// A marker as it was asked for.
+    pub fn marker_as(
+        &self,
+        as_asked: &MarkerStyle,
+        marker: Marker,
+        size: f64,
+        color: Color,
+    ) -> MarkerLook {
+        let mut look = self.marker(marker, size, color);
+        let paint = |paint: Paint| {
+            let alpha = f64::from(color.a) / 255.0;
+            match paint {
+                Paint::Fixed(color) => color,
+                Paint::Cycle(i) => self.style.look(i).color,
+            }
+            .fade(alpha)
+        };
+        let width = as_asked.edge_width;
+        if marker.is_lines() {
+            let color = as_asked.edge.map_or(color, paint);
+            look.stroke = Some(Stroke::solid(color, width.unwrap_or(1.6)));
+            return look;
+        }
+        if let Some(fill) = as_asked.fill {
+            look.fill = Some(paint(fill));
+        }
+        if as_asked.hollow {
+            look.fill = None;
+        }
+        // An edge of its own if one was asked for, or where the inside alone would not be seen in the colour of the series.
+        let hidden = look.fill.is_none_or(|c| c.a == 0) || as_asked.fill.is_some();
+        if as_asked.edge.is_some() || width.is_some() || hidden {
+            let color = as_asked.edge.map_or(color, paint);
+            look.stroke = Some(Stroke::solid(color, width.unwrap_or(1.2)));
+        }
+        look
+    }
+
     /// Markers at many places, as [`place`](Self::place) gives them.
     pub fn markers(&self, look: &MarkerLook, places: Vec<Place>, marks: &mut Marks) {
         if !self.space.is_flat() {
@@ -469,68 +633,84 @@ impl Chart<'_> {
         out.pop()
     }
 
+    /// A sample of an area for a legend: a square, or something wider if there is a pattern on it.
+    pub(crate) fn sample_area(
+        &self,
+        r: Rect,
+        fill: Color,
+        edge: Option<Stroke>,
+        hatch: Option<&Hatch>,
+        out: &mut Vec<Shape>,
+    ) {
+        let side = r.h.min(r.w);
+        let square = Rect::new(r.x + (r.w - side) / 2.0, r.y, side, r.h);
+        let path = Path::rect(if hatch.is_some() { r } else { square });
+        out.extend(area(&path, fill, edge, hatch, None, self));
+    }
+
     /// Everything that is written in a chart, and above it.
     fn words(&self, out: &mut Vec<Shape>) {
         let (r, m, style, size) = (self.rect, self.m, self.style, self.style.text_size);
         if self.space.is_flat() {
+            let color = self.ax.x.tick_font.paint(style.muted, style);
             for t in &m.ticks[0] {
                 let x = r.x + t.unit * r.w;
                 let top = r.bottom() + m.drop;
                 if m.rotation == 0.0 {
-                    write(
-                        out,
-                        &t.line,
-                        Point::new(x, top + CAP * size),
-                        0.5,
-                        style.muted,
-                    );
+                    write(out, &t.line, Point::new(x, top + t.line.rise), 0.5, color);
                 } else {
                     let (sin, cos) = m.rotation.to_radians().sin_cos();
                     let (align, drop) = if m.rotation.abs() > 80.0 {
                         (if sin > 0.0 { 1.0 } else { 0.0 }, 0.0)
                     } else if sin > 0.0 {
-                        (1.0, CAP * size * cos)
+                        (1.0, t.line.rise * cos)
                     } else {
-                        (0.0, CAP * size * cos)
+                        (0.0, t.line.rise * cos)
                     };
                     // Upright words have the middle of their letters under the tick.
                     let side = if m.rotation.abs() > 80.0 {
-                        CAP * size / 2.0 * sin
+                        t.line.middle() * sin
                     } else {
                         0.0
                     };
-                    write_turned(
-                        out,
-                        &t.line,
-                        Point::new(x + side, top + drop),
-                        align,
-                        style.muted,
-                        m.rotation,
-                    );
+                    let at = Point::new(x + side, top + drop);
+                    write_turned(out, &t.line, at, align, color, m.rotation);
                 }
             }
+            let color = self.ax.y.tick_font.paint(style.muted, style);
             for t in &m.ticks[1] {
-                let y = r.bottom() - t.unit * r.h + CAP * size / 2.0;
-                write(
-                    out,
-                    &t.line,
-                    Point::new(r.x - TICK_GAP, y),
-                    1.0,
-                    style.muted,
-                );
+                let y = r.bottom() - t.unit * r.h + t.line.middle();
+                write(out, &t.line, Point::new(r.x - TICK_GAP, y), 1.0, color);
             }
             if let Some(label) = &m.label[0] {
-                write(
-                    out,
-                    label,
-                    Point::new(r.x + r.w / 2.0, r.bottom() + m.margin[3] - 0.25 * size),
-                    0.5,
-                    style.muted,
+                let (x, align) = match self.ax.x.label_align {
+                    Align::Left => (r.x, 0.0),
+                    Align::Center => (r.x + r.w / 2.0, 0.5),
+                    Align::Right => (r.right(), 1.0),
+                };
+                let at = Point::new(
+                    x,
+                    r.bottom() + m.margin[3] - m.below - 0.25 * size - label.fall,
                 );
+                let color = self.ax.x.label_font.paint(style.muted, style);
+                write(out, label, at, align, color);
             }
             if let Some(label) = &m.label[1] {
-                let at = Point::new(r.x - m.beside + CAP * size, r.y + r.h / 2.0);
-                write_turned(out, label, at, 0.5, style.muted, 90.0);
+                let (sin, cos) = self.ax.y.label_turn.unwrap_or(90.0).to_radians().sin_cos();
+                let half = (label.width * cos.abs() + label.high() * sin.abs()) / 2.0;
+                // Its middle, from the top.
+                let long = label.width * sin.abs() + label.high() * cos.abs();
+                let y = match self.ax.y.label_align {
+                    Align::Left => r.y + long / 2.0,
+                    Align::Center => r.y + r.h / 2.0,
+                    Align::Right => r.bottom() - long / 2.0,
+                };
+                let middle = Point::new(r.x - m.beside + half, y);
+                let down = label.middle();
+                let at = Point::new(middle.x + down * sin, middle.y + down * cos);
+                let color = self.ax.y.label_font.paint(style.muted, style);
+                let turn = self.ax.y.label_turn.unwrap_or(90.0);
+                write_turned(out, label, at, 0.5, color, turn);
             }
             match m.direct {
                 Direct::Lines => self.values_at_lines(out),
@@ -539,92 +719,24 @@ impl Chart<'_> {
             }
         }
 
-        let mut y = m.title_top;
-        for line in &m.title {
-            let (x, align) = match self.ax.title_align {
-                Align::Left => (r.x, 0.0),
-                Align::Center => (r.x + r.w / 2.0, 0.5),
-                Align::Right => (r.right(), 1.0),
-            };
-            write(
-                out,
-                line,
-                Point::new(x, y + CAP * style.title_size),
-                align,
-                style.ink,
-            );
-            y += LINE * style.title_size;
-        }
-        // The legend is next to the chart.
-        y = r.y - m.margin[1];
-        if !m.title.is_empty() {
-            y += (m.title.len() as f64 * LINE + 0.35) * style.title_size;
-        }
-        for row in &m.legend {
-            let mut x = r.x;
-            for entry in row {
-                self.entry(entry, Point::new(x, y + CAP * size), out);
-                x += entry.width() + 1.3 * size;
-            }
-            y += 1.45 * size;
-        }
-        if let Some(Legend {
-            inside: Some(corner),
-        }) = self.ax.legend
-        {
-            self.legend_inside(corner, out);
-        }
-    }
-
-    fn legend_inside(&self, corner: (Align, Align), out: &mut Vec<Shape>) {
-        let size = self.style.text_size;
-        let list = entries(self.ax, self.style);
-        let step = 1.45 * size;
-        let pad = 0.5 * size;
-        let w = list.iter().map(Entry::width).fold(0.0, f64::max) + 2.0 * pad;
-        let h = list.len() as f64 * step - (step - CAP * size) + 2.0 * pad;
-        let part = |a| match a {
-            Align::Left => 0.0,
-            Align::Center => 0.5,
-            Align::Right => 1.0,
-        };
-        let r = self.rect;
-        let at = Point::new(
-            r.x + pad + part(corner.0) * (r.w - w - 2.0 * pad),
-            r.y + pad + part(corner.1) * (r.h - h - 2.0 * pad),
-        );
-        if list.is_empty() {
+        let color = self.ax.title_font.paint(style.ink, style);
+        write_lines(out, &m.title, r, m.title_top, self.ax.title_align, color);
+        let Some(legend) = &self.ax.legend else {
             return;
+        };
+        if let Some(block) = &m.legend {
+            // Next to the chart, under the title.
+            let title = if m.title.is_empty() {
+                0.0
+            } else {
+                stacked(&m.title) + title_gap(self.ax, style)
+            };
+            let at = Point::new(r.x, r.y - m.margin[1] + title);
+            block.draw(legend, self, &[], at, out);
         }
-        // Lines under the names fade, so that both can be read.
-        out.push(Shape::filled(
-            Path::rect(Rect::new(at.x, at.y, w, h)),
-            self.style.paper.fade(0.85),
-        ));
-        for (i, entry) in list.iter().enumerate() {
-            self.entry(
-                entry,
-                Point::new(at.x + pad, at.y + pad + CAP * size + i as f64 * step),
-                out,
-            );
+        if let Some((block, at)) = legend::inside(self.ax, style, (r.w, r.h)) {
+            block.draw(legend, self, &[], Point::new(r.x + at.x, r.y + at.y), out);
         }
-    }
-
-    /// A sample of a series and its name, from the left end of the baseline.
-    fn entry(&self, entry: &Entry, at: Point, out: &mut Vec<Shape>) {
-        let high = CAP * self.style.text_size;
-        self.ax.artists[entry.artist].sample(
-            self,
-            Rect::new(at.x, at.y - high, entry.handle, high),
-            out,
-        );
-        write(
-            out,
-            &entry.line,
-            Point::new(at.x + entry.handle + Entry::GAP, at.y),
-            0.0,
-            self.style.ink,
-        );
     }
 
     fn values_at_lines(&self, out: &mut Vec<Shape>) {
@@ -674,7 +786,7 @@ impl Chart<'_> {
     fn values_at_bars(&self, out: &mut Vec<Shape>) {
         let size = self.style.text_size;
         for artist in self.ax.artists.iter().filter(|a| a.common().visible) {
-            let Some(bars) = artist.get::<Bars>() else {
+            let Some(bars) = artist.get::<Bars>().filter(|b| b.labels.is_empty()) else {
                 continue;
             };
             for i in 0..bars.x.len() {

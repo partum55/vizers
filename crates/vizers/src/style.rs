@@ -83,6 +83,46 @@ pub enum Dash {
 }
 
 impl Dash {
+    /// Dashes and gaps in turn, per width of the line, that begin so far into their pattern.
+    pub fn custom(lengths: &[f64], offset: f64) -> Result<Self> {
+        let whole: f64 = lengths.iter().sum();
+        if lengths.iter().any(|l| *l < 0.0) || whole == 0.0 || !(whole + offset).is_finite() {
+            return Err(Error::value(
+                "dashes and gaps are numbers from 0 on, and not all of them 0",
+            ));
+        }
+        // An odd number of them goes through the pattern twice, with dashes where the gaps were.
+        let mut lengths = lengths.to_vec();
+        if lengths.len() % 2 == 1 {
+            lengths.extend_from_within(..);
+        }
+        let whole: f64 = lengths.iter().sum();
+        let mut offset = offset.rem_euclid(whole);
+        if offset == 0.0 {
+            return Ok(Self::Custom(lengths));
+        }
+        let first = lengths.iter().position(|l| {
+            let here = offset < *l;
+            offset -= if here { 0.0 } else { *l };
+            here
+        });
+        let first = first.unwrap_or(0);
+        // What is left of the piece it begins in, the others, and at the end what was left out.
+        let mut out = if first % 2 == 1 {
+            vec![0.0]
+        } else {
+            Vec::new()
+        };
+        out.push(lengths[first] - offset);
+        out.extend(&lengths[first + 1..]);
+        out.extend(&lengths[..first]);
+        out.push(offset);
+        if out.len() % 2 == 1 {
+            out.push(0.0);
+        }
+        Ok(Self::Custom(out))
+    }
+
     /// `"-"`, `"--"`, `":"`, `"-."`, `"none"`, or their names, as in matplotlib.
     pub fn parse(text: &str) -> Result<Self> {
         Ok(match text {
@@ -153,7 +193,9 @@ impl LineFormat {
                 (_, 'b' | 'g' | 'r' | 'c' | 'm' | 'y' | 'k' | 'w') if color.is_none() => {
                     (&mut color, 1)
                 }
-                (_, _) if marker.is_none() && "o.,sDd^v+xX*".contains(first) => (&mut marker, 1),
+                (_, _) if marker.is_none() && "o.,sDd^v<>pPhH8+xX*|_1234".contains(first) => {
+                    (&mut marker, 1)
+                }
                 _ => {
                     return Err(Error::value(format!(
                         "{text:?} is not a format such as 'r--o'"
@@ -188,27 +230,86 @@ pub enum Marker {
     Diamond,
     TriangleUp,
     TriangleDown,
+    TriangleLeft,
+    TriangleRight,
+    ThinDiamond,
+    Pentagon,
+    Hexagon,
+    HexagonFlat,
+    Octagon,
+    Star,
+    /// A plus and a cross with an inside.
+    WidePlus,
+    WideCross,
     Plus,
     Cross,
-    Star,
+    Bar,
+    Dash,
+    /// Three lines from the middle, of which one goes down, up, left or right.
+    TriDown,
+    TriUp,
+    TriLeft,
+    TriRight,
 }
 
 impl Marker {
-    /// One of `o . s D d ^ v + x *`, as in matplotlib.
+    pub const ALL: [Self; 24] = [
+        Self::Circle,
+        Self::Dot,
+        Self::Square,
+        Self::Diamond,
+        Self::ThinDiamond,
+        Self::TriangleUp,
+        Self::TriangleDown,
+        Self::TriangleLeft,
+        Self::TriangleRight,
+        Self::Pentagon,
+        Self::Hexagon,
+        Self::HexagonFlat,
+        Self::Octagon,
+        Self::Star,
+        Self::WidePlus,
+        Self::WideCross,
+        Self::Plus,
+        Self::Cross,
+        Self::Bar,
+        Self::Dash,
+        Self::TriDown,
+        Self::TriUp,
+        Self::TriLeft,
+        Self::TriRight,
+    ];
+
+    /// One of `o . s D d ^ v < > p h H 8 * P X + x | _ 1 2 3 4`, as in matplotlib.
     pub fn parse(text: &str) -> Result<Self> {
         Ok(match text {
             "o" => Self::Circle,
             "." | "," => Self::Dot,
             "s" => Self::Square,
-            "D" | "d" => Self::Diamond,
+            "D" => Self::Diamond,
+            "d" => Self::ThinDiamond,
             "^" => Self::TriangleUp,
             "v" => Self::TriangleDown,
+            "<" => Self::TriangleLeft,
+            ">" => Self::TriangleRight,
+            "p" => Self::Pentagon,
+            "h" => Self::Hexagon,
+            "H" => Self::HexagonFlat,
+            "8" => Self::Octagon,
+            "P" => Self::WidePlus,
+            "X" => Self::WideCross,
             "+" => Self::Plus,
-            "x" | "X" => Self::Cross,
+            "x" => Self::Cross,
+            "|" => Self::Bar,
+            "_" => Self::Dash,
+            "1" => Self::TriDown,
+            "2" => Self::TriUp,
+            "3" => Self::TriLeft,
+            "4" => Self::TriRight,
             "*" => Self::Star,
             _ => {
                 return Err(Error::value(format!(
-                    "{text:?} is not a marker of vizers: take one of o . s D ^ v + x *"
+                    "{text:?} is not a marker of vizers: take one of o . s D d ^ v < > p h H 8 * P X + x | _ 1 2 3 4"
                 )));
             }
         })
@@ -226,18 +327,53 @@ impl Marker {
             Self::Plus => "+",
             Self::Cross => "x",
             Self::Star => "*",
+            Self::TriangleLeft => "<",
+            Self::TriangleRight => ">",
+            Self::ThinDiamond => "d",
+            Self::Pentagon => "p",
+            Self::Hexagon => "h",
+            Self::HexagonFlat => "H",
+            Self::Octagon => "8",
+            Self::WidePlus => "P",
+            Self::WideCross => "X",
+            Self::Bar => "|",
+            Self::Dash => "_",
+            Self::TriDown => "1",
+            Self::TriUp => "2",
+            Self::TriLeft => "3",
+            Self::TriRight => "4",
         }
     }
 
     /// Whether it is only strokes, with no inside.
     pub(crate) fn is_lines(self) -> bool {
-        matches!(self, Self::Plus | Self::Cross)
+        matches!(
+            self,
+            Self::Plus
+                | Self::Cross
+                | Self::Bar
+                | Self::Dash
+                | Self::TriDown
+                | Self::TriUp
+                | Self::TriLeft
+                | Self::TriRight
+        )
     }
 
     /// Its outline about the origin, as large to the eye as a circle of this diameter.
     pub(crate) fn path(self, size: f64) -> Path {
         let r = size / 2.0;
         let p = Point::new;
+        // Corners at these parts of a turn, with the clock from the top.
+        let around = |r: f64, n: u32, from: f64| -> Vec<Point> {
+            let at = |i: u32| {
+                let (sin, cos) =
+                    ((f64::from(i) + from) / f64::from(n) * std::f64::consts::TAU).sin_cos();
+                p(r * sin, -r * cos)
+            };
+            (0..n).map(at).collect()
+        };
+        let turned = |marker: Self, turn: fn(Point) -> Point| marker.path(size).map(turn);
         match self {
             Self::Circle => Path::circle(r),
             Self::Dot => Path::circle(r * 0.5),
@@ -259,6 +395,35 @@ impl Marker {
                 p(r * 1.1, -r * 0.85),
                 p(-r * 1.1, -r * 0.85),
             ]),
+            Self::TriangleLeft => turned(Self::TriangleUp, |q| Point::new(q.y, -q.x)),
+            Self::TriangleRight => turned(Self::TriangleUp, |q| Point::new(-q.y, q.x)),
+            Self::ThinDiamond => turned(Self::Diamond, |q| Point::new(0.6 * q.x, q.y)),
+            Self::Pentagon => Path::polygon(&around(r * 1.1, 5, 0.0)),
+            Self::Hexagon => Path::polygon(&around(r * 1.08, 6, 0.0)),
+            Self::HexagonFlat => Path::polygon(&around(r * 1.08, 6, 0.5)),
+            Self::Octagon => Path::polygon(&around(r * 1.04, 8, 0.5)),
+            Self::WidePlus => {
+                let (a, b) = (r * 1.08, r * 0.38);
+                let corner = [p(-b, -a), p(b, -a), p(b, -b), p(a, -b), p(a, b), p(b, b)];
+                let other = [p(b, a), p(-b, a), p(-b, b), p(-a, b), p(-a, -b), p(-b, -b)];
+                Path::polygon(&[corner, other].concat())
+            }
+            Self::WideCross => turned(Self::WidePlus, |q| {
+                let half = std::f64::consts::FRAC_1_SQRT_2;
+                Point::new(half * (q.x - q.y), half * (q.x + q.y))
+            }),
+            Self::Bar => Path::segment(p(0.0, -r), p(0.0, r)),
+            Self::Dash => Path::segment(p(-r, 0.0), p(r, 0.0)),
+            Self::TriUp => {
+                let ends = around(r, 3, 0.0).into_iter();
+                ends.fold(Path::new(), |mut path, end| {
+                    path.extend(Path::segment(p(0.0, 0.0), end));
+                    path
+                })
+            }
+            Self::TriDown => turned(Self::TriUp, |q| Point::new(q.x, -q.y)),
+            Self::TriLeft => turned(Self::TriUp, |q| Point::new(q.y, -q.x)),
+            Self::TriRight => turned(Self::TriUp, |q| Point::new(-q.y, q.x)),
             Self::Plus | Self::Cross => {
                 let (a, b) = if self == Self::Plus {
                     (p(r, 0.0), p(0.0, r))

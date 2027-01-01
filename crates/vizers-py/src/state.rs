@@ -5,8 +5,8 @@ use pyo3::IntoPyObjectExt;
 use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
 use vizers::{
-    Area, Artist, Axes, Bars, Color, Dash, Every, Line, Marker, Paint, Patch, Path, Point, Scatter,
-    Steps, Style, Turn, Wedge,
+    Area, Artist, Axes, Bars, Color, Dash, Every, Guide, Line, Marker, Paint, Patch, Patches, Path,
+    Point, Scatter, Steps, Style, Turn, Wedge,
 };
 
 use crate::artists::{drop_ref, marker};
@@ -64,7 +64,22 @@ fn filling(ax: &Axes, style: &Style, artist: &(dyn Artist + 'static)) -> Option<
             around(a.edge.map(|color| (color, width))),
         )
     } else if let Some(a) = artist.get::<Bars>() {
-        (all(&a.colors, true), around(a.edge))
+        let faces = all(&a.colors, true);
+        let each = a.edges.iter().map(|e| (e.0.fade(common.alpha), e.1));
+        match a.edges.is_empty() {
+            true => (faces, around(a.edge)),
+            false => (faces, each.unzip()),
+        }
+    } else if let Some(a) = artist.get::<Patches>() {
+        let faces = all(&a.colors, true);
+        let edges = match (a.edge, a.hollow) {
+            (None, true) => (faces.clone(), vec![1.2]),
+            (edge, _) => around(edge),
+        };
+        (if a.hollow { Vec::new() } else { faces }, edges)
+    } else if let Some(a) = artist.get::<Guide>() {
+        let edge = a.edge.map(|edge| (edge, a.width.unwrap_or(1.0)));
+        (all(a.color.as_slice(), true), around(edge))
     } else if let Some(a) = artist.get::<Area>() {
         (all(a.color.as_slice(), true), around(a.edge))
     } else if let Some(a) = artist.get::<Wedge>() {
@@ -174,6 +189,11 @@ pub fn markers(a: &mut Line, key: &str, value: &Bound<'_, PyAny>) -> PyResult<bo
         "face" => a.marker_face = paint()?,
         "edge" => a.marker_edge = paint()?,
         "edge_width" => a.marker_edge_width = Some(size(value)?),
+        "hollow" => {
+            if value.extract()? {
+                a.marker_face = Some(Paint::Fixed(crate::marks::CLEAR));
+            }
+        }
         "every" => {
             a.every = if value.is_none() {
                 Every::default()
@@ -395,18 +415,7 @@ fn color_in(color: Painted, style: &Bound<'_, PyAny>) -> PyResult<(f64, f64, f64
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    let names = [
-        Marker::Circle,
-        Marker::Dot,
-        Marker::Square,
-        Marker::Diamond,
-        Marker::TriangleUp,
-        Marker::TriangleDown,
-        Marker::Plus,
-        Marker::Cross,
-        Marker::Star,
-    ]
-    .map(Marker::name);
+    let names = Marker::ALL.map(Marker::name);
     m.add("MARKERS", names)?;
     let dashes = [Dash::Solid, Dash::Dashed, Dash::DashDot, Dash::Dotted];
     m.add("DASHES", dashes.map(|d| d.name()))?;

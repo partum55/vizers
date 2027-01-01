@@ -2,6 +2,8 @@ use crate::artists::{Artist, same_length};
 use crate::axis::Axis;
 use crate::data::Data;
 use crate::error::{Error, Result};
+use crate::font::Font;
+use crate::legend::Legend;
 use crate::space::View;
 use crate::style::{Dash, Look, Style, Turn};
 
@@ -10,6 +12,9 @@ use crate::style::{Dash, Look, Style, Turn};
 pub struct Axes {
     pub title: String,
     pub title_align: Align,
+    pub title_font: Font,
+    /// Points between the title and the chart or its legend.
+    pub title_gap: Option<f64>,
     pub x: Axis,
     pub y: Axis,
     /// Up, in a 3D chart.
@@ -99,13 +104,6 @@ pub enum Align {
     Left,
     Center,
     Right,
-}
-
-/// The names of the series.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Legend {
-    /// `None` is above the chart, where it covers nothing.
-    pub inside: Option<Corner>,
 }
 
 /// A place inside a chart: across and down, each at the start, the middle or the end.

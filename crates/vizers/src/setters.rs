@@ -1,9 +1,10 @@
 //! What a chart says about itself, under matplotlib's names. All of it is in public fields too: `ax.title = "...".into()` is
 //! the same as `ax.set_title("...")`.
 
-use crate::axes::{Align, Axes, Legend};
+use crate::axes::{Align, Axes};
 use crate::axis::{Axis, Ticks};
 use crate::error::{Error, Result};
+use crate::legend::Legend;
 use crate::space::{Camera, View};
 
 impl Axis {
@@ -247,7 +248,7 @@ impl Legend {
         use Align::{Center, Left, Right};
         // Down the chart, the top is where it starts.
         let corner = match place {
-            "best" => return Ok(Self { inside: None }),
+            "best" => return Ok(Self::default()),
             "upper left" => (Left, Left),
             "upper center" => (Center, Left),
             "upper right" => (Right, Left),
@@ -266,6 +267,7 @@ impl Legend {
         };
         Ok(Self {
             inside: Some(corner),
+            ..Self::default()
         })
     }
 }
