@@ -3,13 +3,7 @@
 import functools
 import time
 
-from . import (  # noqa: F401
-    _charts,
-    _show,
-    cm,
-    style,
-)
-from ._fields import ScalarMappable
+from . import _charts, _show, cm, style  # noqa: F401
 from ._figure import Axes, Figure
 from ._settings import cycler, rc, rc_context, rcdefaults, rcParams, rcParamsDefault  # noqa: F401 (pyplot has them)
 from ._state import findobj as _findobj
@@ -71,7 +65,7 @@ def gci():
     fig = gcf()
     chosen = getattr(fig, "_mappable", None)
     charts = [fig.gca(), *reversed(fig.axes)] if fig.axes else []
-    artists = [a for ax in charts for a in reversed(ax._artists) if isinstance(a, ScalarMappable)]
+    artists = [a for ax in charts for a in reversed(ax._artists) if getattr(a, "_mapped", False)]
     return chosen if chosen in artists else next(iter(artists), None)
 
 
@@ -113,8 +107,8 @@ def _setter(name):
     return function
 
 
-for _name in ("autumn", "bone", "cool", "copper", "gray", "hot", "inferno", "magma", "pink", "plasma", "spring", "summer",
-              "viridis", "winter"):  # fmt: skip
+for _name in ("autumn", "bone", "cool", "copper", "flag", "gray", "hot", "hsv", "inferno", "jet", "magma", "nipy_spectral", "pink",
+              "plasma", "prism", "spring", "summer", "viridis", "winter"):  # fmt: skip
     globals()[_name] = _setter(_name)
 
 
@@ -309,6 +303,10 @@ def clf():
 
 def cla():
     gca().clear()
+
+
+def figimage(X, *args, **kwargs):
+    return gcf().figimage(X, *args, **kwargs)
 
 
 def savefig(fname, **kwargs):

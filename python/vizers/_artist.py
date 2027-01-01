@@ -1,7 +1,9 @@
 """What all kinds of artists share."""
 
-from ._data import colors, many, numbers
+from . import _vizers
+from ._data import are_numbers, colors, many, numbers, values
 from ._state import ArtistState, CollectionState, LineState, PointsState
+from .colors import Normalize, colormap_parts, named_norm, norm_parts
 
 
 def only(name, rest):
@@ -20,6 +22,7 @@ _ALIASES = {
     "edgecolors": "edgecolor",
     "facecolors": "facecolor",
     "linewidths": "linewidth",
+    "linestyles": "linestyle",
     "ds": "drawstyle",
     "mfc": "markerfacecolor",
     "mec": "markeredgecolor",
@@ -195,10 +198,179 @@ class Line2D(LineState, Artist):
         self.set(marker=marker)
 
 
-class PathCollection(PointsState, Artist):
+_SHADES = {"cmap": "map", "norm": "norm", "vmin": "vmin", "vmax": "vmax"}
+
+
+def _shades(given):
+    """Puts the map, the norm and its limits into the form of the core."""
+    norm = norm_parts(given.pop("norm", None), given.pop("vmin", None), given.pop("vmax", None))
+    if norm is not None:
+        given["norm"] = norm
+    if "map" in given:
+        given["map"] = colormap_parts(given["map"])
+    return given
+
+
+class ScalarMappable(Artist):
+    """An artist that draws numbers as colours."""
+
+    _keys = Artist._keys | _SHADES
+    _mapped = True  # whether it has numbers, and not colours alone
+    _norm = None  # the one that was given, or asked for
+    _bar = None
+
+    @property
+    def colorbar(self):
+        """The last colour bar that was made for it."""
+        return self._bar
+
+    def _put(self, key, value):
+        if key == "alpha" and many(value):
+            key, value = "alphas", numbers(value).reshape(-1)
+        super()._put(key, value)
+        if key == "numbers":
+            self._mapped = True
+
+    def _put_all(self, given):
+        norm = given.get("norm")
+        super()._put_all(_shades(given))
+        if isinstance(norm, str):
+            norm = named_norm(norm)
+        if isinstance(norm, Normalize) and self.axes is not None:
+            self._use(norm)
+            norm._fill(*self.get_clim())
+        elif "norm" in given:  # new limits for the same kind of norm
+            self._leave()
+
+    def _use(self, norm):
+        self._leave()
+        self._norm = norm
+        object.__setattr__(norm, "_users", (*norm._users, self))
+
+    def _leave(self):
+        if self._norm is not None:
+            object.__setattr__(self._norm, "_users", tuple(a for a in self._norm._users if a is not self))
+            self._norm = None
+
+    def _follow(self, norm):
+        """Takes a norm of its own after that has changed."""
+        if self.axes is not None:
+            self._put("norm", norm_parts(norm, None, None))
+
+    def remove(self):
+        self._leave()
+        super().remove()
+
+    def _shaded(self, name):
+        if self.axes is None:
+            raise RuntimeError("this is in no chart yet: add it to one before you ask")
+        return getattr(self.figure._core, name)(self.axes._index, self._index)
+
+    def set_cmap(self, cmap):
+        self.set(cmap=cmap)
+
+    def get_cmap(self):
+        return self._shaded("color_map")
+
+    cmap = property(get_cmap, set_cmap)
+
+    def set_norm(self, norm):
+        self.set(norm=Normalize() if norm is None else norm)
+
+    def _get_norm(self):
+        """Its norm with the limits that it has. What is set on it is drawn: `image.norm.vmax = 3`."""
+        if self._norm is None:
+            self._use(Normalize())
+            self._norm._fill(*self.get_clim())
+        return self._norm
+
+    norm = property(_get_norm, set_norm)
+
+    def set_clim(self, vmin=None, vmax=None):
+        if vmax is None and many(vmin):
+            vmin, vmax = vmin
+        given = {"vmin": vmin, "vmax": vmax}
+        self.norm._change(**{name: v for name, v in given.items() if v is not None})
+
+    def get_clim(self):
+        return self._shaded("color_limits")
+
+    def get_array(self):
+        """The numbers that it draws as colours, or `None`."""
+        found, columns = self._shaded("color_numbers")
+        if found is None:
+            return None
+        return numbers(found) if columns is None else numbers(found).reshape(len(found) // columns, columns)
+
+    def autoscale(self):
+        """Takes the limits of its colours from its numbers."""
+        self.norm.autoscale(self.get_array())
+
+    def autoscale_None(self):
+        """Takes those limits of its colours from its numbers that were not set. They are so by themselves."""
+        self.norm.autoscale_None(self.get_array())
+
+    def to_rgba(self, x, alpha=None, bytes=False, norm=True):
+        """The colours that it would give to numbers, each as red, green, blue and alpha."""
+        from .cm import ScalarMappable as Free
+
+        if bytes:
+            raise NotImplementedError("vizers gives colours from 0 to 1")
+        return Free(self.norm if norm else Normalize(0, 1), self.get_cmap()).to_rgba(x, alpha)
+
+
+class PathCollection(PointsState, ScalarMappable):
     """The points of a scatter."""
 
-    _keys = Artist._keys | {"color": "color", "edgecolor": "edge", "linewidth": "edge_width", "marker": "marker"}
+    _keys = ScalarMappable._keys | {
+        "color": "color",
+        "facecolor": "color",
+        "edgecolor": "edge",
+        "linewidth": "edge_width",
+        "marker": "marker",
+    }
+    _mapped = False
+
+    def set_array(self, data):
+        """A number for each point that gives its colour."""
+        self._put("numbers", numbers(data))
+
+    def legend_elements(self, prop="colors", num="auto", fmt=None, func=None, **given):
+        """Points and words for a legend of the numbers that colours or sizes stand for: `ax.legend(*points.legend_elements())`.
+
+        `num` is about how many, a list of numbers, or `None` for all there are. `func` makes numbers of areas.
+        """
+        if prop not in ("colors", "sizes"):
+            raise ValueError("prop is 'colors' or 'sizes'")
+        data = self.get_array() if prop == "colors" else self.get_sizes()
+        if data is None:
+            raise ValueError("these points have no numbers for their colours")
+        func = func or (lambda v: v)
+        there = sorted(set(data.tolist()))
+        many_there = len(there) > (9 if num == "auto" else 0)
+        if num is None or num == "auto" and not many_there:
+            places, shown = there, [float(v) for v in values(func(numbers(there))).tolist()]
+            words = None
+        else:
+            fine = [there[0] + (there[-1] - there[0]) * i / 255 for i in range(256)]
+            seen = [float(v) for v in values(func(numbers(fine))).tolist()]
+            if many(num):
+                shown, words = [float(v) for v in num], None
+            else:
+                shown, words = _vizers.round_numbers(min(seen), max(seen), 9 if num == "auto" else int(num))
+            places = [_between(v, seen, fine) for v in shown]
+        if words is None:
+            words = [f"{v:g}" for v in shown]
+        if fmt is not None:
+            words = [fmt(v, None) if callable(fmt) else fmt.format(x=v) for v in shown]
+        color = self.to_rgba(numbers(places)) if prop == "colors" else [given.pop("color", "black")] * len(places)
+        size = given.pop("size", None)
+        look = {"linestyle": "none", "marker": self._get("marker"), **given}
+        points = [
+            Line2D([0], [0], **{"color": c, "markersize": (v**0.5 if prop == "sizes" else size or 7.0), **look})
+            for c, v in zip(color, places)
+        ]
+        return points, words
 
     def set_offsets(self, offsets):
         """Other points: a row of `x` and `y` for each."""
@@ -210,6 +382,32 @@ class PathCollection(PointsState, Artist):
     def set_sizes(self, sizes):
         """Areas in points squared, one for all or one for each."""
         self._put("sizes", numbers(sizes) ** 0.5)
+
+
+def _between(v, seen, fine):
+    """Where a function that goes one way reaches a number, by what it gives at many places."""
+    for i in range(len(seen) - 1):
+        a, b = seen[i], seen[i + 1]
+        if min(a, b) <= v <= max(a, b):
+            return fine[i] if a == b else fine[i] + (fine[i + 1] - fine[i]) * (v - a) / (b - a)
+    return fine[0] if abs(v - seen[0]) < abs(v - seen[-1]) else fine[-1]
+
+
+def scatter_look(n, s, c, marker, given):
+    """The look of `n` points for the core. Numbers as `c` are those that a map makes colours of."""
+    first = {}
+    if are_numbers(c, n):
+        first = {"numbers": numbers(c)}
+        given = {k: v for k, v in given.items() if k != "plotnonfinite" or v}
+    else:
+        only("scatter with colours that are not numbers", [k for k in given if k in _SHADES and given[k] is not None])
+        given = {"color": c} | given
+    look = first | take("scatter", {"marker": marker} | given, PathCollection._keys)
+    if look.get("edge") == "face":
+        del look["edge"]
+    if s is not None:
+        look["sizes"] = numbers(s) ** 0.5
+    return look
 
 
 class Rectangle:

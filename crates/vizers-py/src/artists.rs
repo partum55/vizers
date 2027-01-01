@@ -3,7 +3,7 @@
 
 use pyo3::exceptions::PyIndexError;
 use pyo3::prelude::*;
-use vizers::{Artist, Bars, Bins, Line, Marker, Paint, Scatter};
+use vizers::{Artist, Bars, Line, Marker, Paint, Scatter};
 
 use crate::convert::{Floats, Painted, Values, dash, fixed, paints, size, wrong};
 use crate::{Figure, added, fields, marks, stats};
@@ -35,6 +35,12 @@ pub const SETTERS: &[Setter] = &[
     stats::stems,
     stats::wedge,
     crate::space::bodies,
+    crate::bins::hexes,
+    crate::bins::stairs,
+    crate::bins::events,
+    crate::bins::barbs,
+    crate::streams::streams,
+    crate::triangles::mesh,
     crate::state::patch,
 ];
 
@@ -100,7 +106,9 @@ fn scatter(
     match key {
         "color" => a.colors = vec![value.extract::<Painted>()?.0],
         "colors" => drop_ref(a.colors(paints(value)?).map_err(wrong)?),
+        "numbers" => drop_ref(a.set_numbers(value.extract::<Floats>()?.0).map_err(wrong)?),
         "sizes" => drop_ref(a.sizes(value.extract::<Floats>()?.0).map_err(wrong)?),
+        "alphas" => drop_ref(a.set_alphas(value.extract::<Floats>()?.0).map_err(wrong)?),
         "marker" => a.marker = Some(marker(value)?),
         "edge" => a.edge = Some(fixed(value)?),
         "edge_width" => a.edge_width = Some(size(value)?),
@@ -183,24 +191,6 @@ impl Figure {
         let ax = self.axes(ax)?;
         ax.barh(y.0, width.0).map_err(wrong)?;
         Ok(added(ax))
-    }
-
-    /// Counts values into bins, as `numpy.histogram` does. Gives the counts, the edges, and the number of the bars.
-    fn histogram(
-        &mut self,
-        ax: usize,
-        data: Floats,
-        bins: &Bound<'_, PyAny>,
-        range: Option<(f64, f64)>,
-        density: bool,
-    ) -> PyResult<(Vec<f64>, Vec<f64>, usize)> {
-        let bins = match bins.extract::<usize>() {
-            Ok(n) => Bins::Count(n),
-            Err(_) => Bins::Edges(bins.extract::<Floats>()?.0),
-        };
-        let ax = self.axes(ax)?;
-        let (found, _) = ax.hist_in(&data.0, &bins, range, density).map_err(wrong)?;
-        Ok((found.counts, found.edges, added(ax)))
     }
 
     /// Sets one thing of an artist.

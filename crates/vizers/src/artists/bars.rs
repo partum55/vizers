@@ -32,6 +32,9 @@ pub struct Bars {
     pub touching: bool,
     /// Whether the bars lie: `x` is then where they are on the `y` axis, and `height` how far they go across.
     pub sideways: bool,
+    /// The room that each bar has on its axis, where that is not the distance of two: bars of several series stand between
+    /// each other.
+    pub room: Option<f64>,
     /// Lines around the bars where each has its own: colour and width. They win over `edge`.
     pub edges: Vec<(Color, f64)>,
     /// Of the lines around the bars.
@@ -240,6 +243,7 @@ impl Axes {
             edge,
             touching: false,
             sideways: false,
+            room: None,
             edges,
             dash,
             hatches,
@@ -286,7 +290,8 @@ impl Artist for Bars {
         }
         if axis == along && !self.touching && !self.from_edge {
             // Half a step beside the first and the last bar.
-            let half = self.step(scale) / 2.0;
+            let room = self.room.filter(|_| *scale == Scale::Linear);
+            let half = room.unwrap_or_else(|| self.step(scale)) / 2.0;
             for x in &self.x {
                 let at = scale.forward(*x);
                 for v in [at - half, at + half] {
@@ -318,15 +323,19 @@ impl Artist for Bars {
                 continue;
             }
             let mut points: Vec<Point> = places.iter().map(|p| p.0).collect();
-            let width = (points[1].x - points[0].x).abs();
-            if self.touching
-                && !self.sideways
-                && chart.space.is_flat()
-                && !chart.space.is_round()
-                && width > 3.0
-            {
-                // A sliver of the slide between neighbours.
-                let inset = if points[0].x < points[1].x { 0.5 } else { -0.5 };
+            // A sliver of the slide between neighbours.
+            let inset = |from: f64, to: f64| match (to - from).abs() {
+                d if d > 3.0 => 0.5 * (to - from).signum(),
+                _ => 0.0,
+            };
+            let beside = self.touching && chart.space.is_flat() && !chart.space.is_round();
+            if beside && self.sideways {
+                let inset = inset(points[0].y, points[3].y);
+                for (k, p) in points.iter_mut().enumerate() {
+                    p.y += if k < 2 { inset } else { -inset };
+                }
+            } else if beside {
+                let inset = inset(points[0].x, points[1].x);
                 for (k, p) in points.iter_mut().enumerate() {
                     p.x += if k == 0 || k == 3 { inset } else { -inset };
                 }

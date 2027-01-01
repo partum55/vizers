@@ -177,6 +177,10 @@ pub struct Camera {
     pub distance: f64,
     /// How long the sides of the box are beside each other, along `x`, `y` and `z`.
     pub sides: [f64; 3],
+    /// Degrees that the camera is tilted to its side: the picture turns against the clock.
+    pub roll: f64,
+    /// How large the box is beside the room that there is for it.
+    pub zoom: f64,
 }
 
 impl Default for Camera {
@@ -186,6 +190,8 @@ impl Default for Camera {
             elevation: 30.0,
             distance: 5.0,
             sides: [1.0, 1.0, 0.75],
+            roll: 0.0,
+            zoom: 1.0,
         }
     }
 }
@@ -233,12 +239,14 @@ impl Camera {
         let out = ca * x + sa * y; // towards the camera, along the floor
         let up = ce * z - se * out;
         let near = ce * out + se * z;
-        let zoom = if distance.is_finite() {
+        let closer = if distance.is_finite() {
             distance / (distance - near)
         } else {
             1.0
         };
-        [right * zoom, up * zoom, -near * zoom]
+        let (sr, cr) = self.roll.to_radians().sin_cos();
+        let (right, up) = (cr * right - sr * up, sr * right + cr * up);
+        [right * closer, up * closer, -near * closer]
     }
 }
 
@@ -262,7 +270,7 @@ impl Space {
             }
             // The widest turn can be between two of those.
             wide *= 1.003;
-            scale = (rect.w / 2.0 / wide).min(rect.h / (high - low));
+            scale = (rect.w / 2.0 / wide).min(rect.h / (high - low)) * camera.zoom;
             rise = -(high + low) / 2.0 * scale;
         }
         Self {
@@ -396,6 +404,25 @@ mod tests {
         assert!(s.place([0.9, 0.5, 0.5]).depth < middle.depth);
         // From above, z is what comes near.
         assert!(orbit(0.0, 90.0, 5.0).place([0.5, 0.5, 1.0]).depth < middle.depth);
+    }
+
+    #[test]
+    fn a_tilted_camera_turns_the_picture() {
+        let at = |roll: f64| {
+            let camera = Camera {
+                roll,
+                ..Camera::default()
+            };
+            let p = Space::new(View::Orbit(camera), RECT)
+                .place([0.9, 0.2, 0.7])
+                .point;
+            (p.x - 110.0, p.y - 70.0)
+        };
+        // A quarter of a turn: what was at the right is above.
+        let camera = Space::new(View::Orbit(Camera::default()), RECT);
+        let (level, up) = (at(0.0), at(90.0));
+        assert!(level.0.signum() == -up.1.signum(), "{level:?} {up:?}");
+        assert!(camera.scale > 0.0 && at(360.0).0 - level.0 < 1e-9);
     }
 
     #[test]

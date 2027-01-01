@@ -7,8 +7,8 @@ use rayon::prelude::*;
 use super::legend::{self, Block};
 use super::numbers::Ruler;
 pub use super::numbers::{Tick, written};
-use super::{around, bars, limits::Limits, polar};
-use crate::artists::{Artist, Bars, ColorBar, Line};
+use super::{around, limits::Limits, polar};
+use crate::artists::{Artist, BarPlace, Bars, Edge, Line};
 use crate::axes::{Align, Axes, Cell, EdgeAt, Site};
 use crate::axis::{AxisSide, TickWay};
 use crate::color::Color;
@@ -36,6 +36,8 @@ const SMALLEST: f64 = 0.78;
 
 /// Between the chart and what is beside it.
 pub const SIDE_GAP: f64 = 12.0;
+/// Between what is written beside a chart and a colour bar.
+const NEAR: f64 = 8.0;
 
 /// Which values are written on the chart itself.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -71,10 +73,14 @@ pub struct Measure {
     pub out: [f64; 4],
     /// Room between the chart and the words at the ticks of `x`.
     pub drop: f64,
+    /// The colour bars beside the chart: the number of the artist, the side, and the room.
+    pub bars: Vec<(usize, Edge, f64)>,
+    /// The room around the chart that the first bar of each side leaves free.
+    pub within: [f64; 4],
     /// Whether the numbers of an axis have the colour of the one thing that they are for.
     pub tinted: bool,
-    /// How wide each artist draws beside the chart, by its number.
-    pub sides: Vec<(usize, f64)>,
+    /// Whether the numbers stand straight under and beside the chart, and not around a box or a circle.
+    flat: bool,
     /// Where the title begins on the page: at one height for all charts of a row, whatever else stands above them.
     pub title_top: f64,
     /// Room that is needed left, above, right and below.
@@ -232,6 +238,13 @@ pub fn bar_label(bars: &Bars, i: usize, ax: &Axes, limits: &Limits, size: f64) -
     )
 }
 
+/// Whether a line goes only to the right, or only to the left: a net or a spiral has no end that says what it came to.
+fn goes_one_way(line: &Line) -> bool {
+    let x = || line.x.iter().filter(|v| v.is_finite());
+    let all = |f: fn(f64, f64) -> bool| x().zip(x().skip(1)).all(|(a, b)| f(*a, *b));
+    all(|a, b| a <= b) || all(|a, b| a >= b)
+}
+
 /// Whether the values can stand on the chart in place of an axis.
 fn direct(ax: &Axes, limits: &Limits, (w, h): (f64, f64), style: &Style) -> Direct {
     let sideways = ax.is_sideways();
@@ -254,12 +267,19 @@ fn direct(ax: &Axes, limits: &Limits, (w, h): (f64, f64), style: &Style) -> Dire
     if shown.is_empty() {
         return Direct::No;
     }
-    if shown.len() <= 6
-        && shown
-            .iter()
-            .all(|a| a.get().is_some_and(|l| line_ends(l, limits).is_some()))
-    {
-        return Direct::Lines;
+    let ends = shown.iter().map(|a| {
+        a.get()
+            .filter(|l| goes_one_way(l))
+            .and_then(|l| line_ends(l, limits))
+    });
+    if let Some(ends) = ends.collect::<Option<Vec<_>>>() {
+        // Where all end at one value, as shares do, that value at each of them says nothing.
+        let alike = ends.len() > 1 && ends.iter().all(|e| e[1].1 == ends[0][1].1);
+        return if shown.len() <= 6 && !alike {
+            Direct::Lines
+        } else {
+            Direct::No
+        };
     }
     // Every number needs its own room beside those of the other bars.
     let mut labels = Vec::new();
@@ -610,11 +630,24 @@ fn measure(
     }
     let below = shown.clone().map(|(_, a)| a.below(style, w));
     let below = below.fold(0.0, f64::max);
-    let sides: Vec<(usize, f64)> = shown
-        .filter(|(_, a)| !a.bar().is_some_and(ColorBar::is_apart))
-        .map(|(i, a)| (i, a.side(style)))
-        .filter(|s| s.1 > 0.0)
-        .collect();
+    let mut bars = Vec::new();
+    for (i, _) in shown {
+        let Some(colors) = ax.colors_of(i, style) else {
+            continue;
+        };
+        let Some(bar) = colors.own() else { continue };
+        let around = colors.around(bar, style);
+        (0..4)
+            .filter(|i| *i != bar.side.index())
+            .for_each(|i| margin[i] = margin[i].max(around[i]));
+        bars.push((i, bar.side, colors.room(bar, style)));
+    }
+    // A bar that fills this chart needs room for its words alone.
+    for bar in figure.bars.iter().filter(|b| b.place.is_inside(number)) {
+        let colors = bar.colors(figure, style);
+        let around = colors.map_or([0.0; 4], |c| c.around(&bar.bar, style));
+        (0..4).for_each(|k| margin[k] = margin[k].max(around[k]));
+    }
     if let Some((_, block, at)) = legend::inside(figure, number, style, (w, h)) {
         let beyond = [-at.x, -at.y, at.x + block.w - w, at.y + block.h - h];
         (0..4).for_each(|i| margin[i] = margin[i].max(beyond[i]));
@@ -638,12 +671,14 @@ fn measure(
         names,
         out: [0.0; 4],
         drop,
+        bars,
+        within: [0.0; 4],
         // A scale of its own, and not the same values in other units.
         tinted: others
             .into_iter()
             .chain([ax])
             .any(|ax| ax.over.as_ref().is_some_and(|o| o.warp.is_none())),
-        sides,
+        flat,
         title_top: 0.0,
         margin: [0.0; 4],
         inner: margin,
@@ -655,21 +690,29 @@ fn measure(
 }
 
 impl Measure {
-    /// How wide everything beside the chart is that is not a part of its axes.
-    pub fn sides_width(&self) -> f64 {
-        self.sides.iter().map(|s| s.1 + SIDE_GAP).sum::<f64>() - SIDE_GAP
-    }
-
     /// The margins, from the room that each thing needs.
     fn add_up(&mut self, style: &Style) {
         let [left, right, below, above] = self.axes;
         let [l, a, r, b] = self.inner;
         self.margin = [l.max(left), a.max(above), r.max(right), b.max(below)];
-        if !self.sides.is_empty() {
-            self.margin[2] = self.margin[2].max(SIDE_GAP) + self.sides_width();
-            if right > 0.0 {
-                self.margin[2] += SIDE_GAP;
+        let mut begun = [false; 4];
+        for &(_, edge, room) in &self.bars {
+            let side = edge.index();
+            let margin = &mut self.margin[side];
+            if begun[side] {
+                *margin += SIDE_GAP;
+            } else {
+                // Half a number that goes beyond the corner is not in the way of a bar at the right.
+                let free = *margin == 0.0 || self.flat && edge == Edge::Right && right == 0.0;
+                *margin = if free {
+                    margin.max(SIDE_GAP)
+                } else {
+                    *margin + NEAR
+                };
+                self.within[side] = *margin;
             }
+            *margin += room;
+            begun[side] = true;
         }
         let size = style.text_size;
         if let Some(block) = &self.legend {
@@ -725,8 +768,6 @@ struct Item {
     cell: Cell,
     /// Room that is needed left, above, right and below.
     margin: [f64; 4],
-    /// How much of that is for colour bars, at the outside.
-    beyond: [f64; 4],
 }
 
 impl Item {
@@ -745,8 +786,8 @@ struct Tracks {
     lines: Vec<f64>,
     /// Where the charts begin and end at each line.
     places: Vec<(f64, f64)>,
-    /// The room before each line that what is written needs, without that of colour bars.
-    written: Vec<f64>,
+    /// The room before each line.
+    before: Vec<f64>,
 }
 
 impl Tracks {
@@ -773,13 +814,12 @@ impl Tracks {
         lines.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
         let n = lines.len();
         let mut before = vec![0.0_f64; n];
-        let (mut after, mut written) = (before.clone(), before.clone());
+        let mut after = before.clone();
         before[0] = least[0];
         after[n - 1] = least[1];
         for item in items {
             let [first, last] = item.ends(direction).map(|l| Self::find(&lines, l));
             before[first] = before[first].max(item.margin[sides[0]]);
-            written[first] = written[first].max(item.margin[sides[0]] - item.beyond[sides[0]]);
             after[last] = after[last].max(item.margin[sides[1]]);
         }
         // What lies between two charts at each line: what is written there, and some distance.
@@ -813,7 +853,7 @@ impl Tracks {
             direction,
             lines,
             places,
-            written,
+            before,
         }
     }
 
@@ -825,9 +865,9 @@ impl Tracks {
         (first.0, last.1 - first.0)
     }
 
-    /// The room for what is written before the line at which it begins.
+    /// The room before the line at which it begins.
     fn room(&self, item: &Item) -> f64 {
-        self.written[Self::find(&self.lines, item.ends(self.direction)[0])]
+        self.before[Self::find(&self.lines, item.ends(self.direction)[0])]
     }
 }
 
@@ -913,7 +953,7 @@ fn measure_alike(pages: &[Page], i: usize, style: &Style, rects: &[Vec<Rect>]) -
     }
 
     let (mut inner, mut axes, mut names) = ([0.0_f64; 4], [0.0_f64; 4], [0.0_f64; 4]);
-    let (mut drop, mut margin) = (0.0_f64, [0.0_f64; 4]);
+    let (mut drop, mut margin, mut within) = (0.0_f64, [0.0_f64; 4], [0.0_f64; 4]);
     let free = all.iter().flatten().map(|m| m.free);
     let free = free.fold(f64::INFINITY, f64::min);
     for m in all.iter().flatten() {
@@ -924,12 +964,13 @@ fn measure_alike(pages: &[Page], i: usize, style: &Style, rects: &[Vec<Rect>]) -
         most(&mut axes, &m.axes);
         most(&mut names, &m.names);
         most(&mut margin, &m.margin);
+        most(&mut within, &m.within);
         drop = drop.max(m.drop);
     }
     let mut all: Vec<Measure> = all.into_iter().flatten().collect();
     for m in &mut all {
         (m.inner, m.axes, m.names) = (inner, axes, names);
-        (m.margin, m.drop, m.free) = (margin, drop, free);
+        (m.margin, m.within, m.drop, m.free) = (margin, within, drop, free);
     }
     all
 }
@@ -1083,8 +1124,6 @@ struct Desk<'a> {
     rects: Vec<Vec<Rect>>,
     measures: Vec<Vec<Measure>>,
     heads: Vec<Vec<Head>>,
-    /// The room that colour bars need beyond what is written around each chart.
-    beyond: Vec<[f64; 4]>,
 }
 
 impl Desk<'_> {
@@ -1128,23 +1167,17 @@ impl Desk<'_> {
                 let (ax, m) = (&figure.axes[i], &self.measures[k][i]);
                 let mut margin = if ax.hidden { [0.0; 4] } else { m.margin };
                 margin[2] -= m.free;
-                let beyond = self.beyond.get(i).copied().unwrap_or_default();
-                (0..4).for_each(|side| margin[side] += beyond[side]);
                 let cell = match figure.under(i).place {
                     Site::Cell(cell) => cell,
                     _ => Cell::default(),
                 };
-                items.push(Item {
-                    cell,
-                    margin,
-                    beyond,
-                });
+                items.push(Item { cell, margin });
             }
             items.extend(panels.iter().map(|&i| Item {
                 cell: figure.panels[i].cell,
                 margin: [0.0; 4],
-                beyond: [0.0; 4],
             }));
+            self.add_shared_bars(k, panel, &charts, &mut items);
             let spacing = match panel {
                 None => figure.spacing,
                 Some(i) => figure.panels[i].spacing,
@@ -1200,6 +1233,55 @@ impl Desk<'_> {
             if self.pages.iter().any(here) {
                 self.divide(Some(i), outers);
             }
+        }
+    }
+
+    /// The room that bars need which stand beside several charts.
+    fn add_shared_bars(
+        &self,
+        k: usize,
+        panel: Option<usize>,
+        charts: &[usize],
+        all: &mut Vec<Item>,
+    ) {
+        let figure = self.pages[k].0;
+        for shared in &figure.bars {
+            let BarPlace::Beside(of) = &shared.place else {
+                continue;
+            };
+            let items: Vec<&Item> = of
+                .iter()
+                .filter(|i| figure.axes.get(**i).is_some_and(|ax| ax.panel == panel))
+                .filter_map(|i| charts.iter().position(|c| c == i))
+                .map(|at| &all[at])
+                .collect();
+            let (Some(colors), Some(first)) = (shared.colors(figure, self.style), items.first())
+            else {
+                continue;
+            };
+            let mut cell = first.cell;
+            for item in &items[1..] {
+                for (ends, more) in [
+                    (&mut cell.rows, item.cell.rows),
+                    (&mut cell.columns, item.cell.columns),
+                ] {
+                    *ends = (ends.0.min(more.0), ends.1.max(more.1));
+                }
+            }
+            let side = shared.bar.side.index();
+            let end =
+                |cell: &Cell| [cell.columns.0, cell.rows.0, cell.columns.1, cell.rows.1][side];
+            // Only those at the end of the group are in the way.
+            let at_end = items
+                .iter()
+                .filter(|i| (end(&i.cell) - end(&cell)).abs() < 1e-9);
+            let reach = at_end.map(|i| i.margin[side]).fold(0.0, f64::max);
+            let mut margin = [0.0; 4];
+            margin[side] = reach
+                + SIDE_GAP
+                + figure.room_before(shared, self.style)
+                + colors.room(&shared.bar, self.style);
+            all.push(Item { cell, margin });
         }
     }
 
@@ -1271,16 +1353,7 @@ pub fn arrange(pages: &[Page], style: &Style, area: Rect) -> Vec<Laid> {
         rects: pages.iter().map(first).collect(),
         measures: Vec::new(),
         heads: Vec::new(),
-        beyond: Vec::new(),
     };
-    for (figure, _) in pages {
-        let room = bars::room(figure, style);
-        desk.beyond
-            .resize(desk.beyond.len().max(room.len()), [0.0; 4]);
-        for (most, own) in desk.beyond.iter_mut().flatten().zip(room.iter().flatten()) {
-            *most = most.max(*own);
-        }
-    }
     let most = desk.rects.iter().map(Vec::len).max().unwrap_or(0);
     // What fits depends on the size, and the size on what is written. Three rounds settle it.
     for _ in 0..3 {

@@ -4,33 +4,25 @@ import math
 
 import numers as nm
 
-from . import _vizers
-from ._artist import Artist, Line2D, PathCollection, only, take
+from ._artist import Line2D, only, scatter_look, take
 from ._axis import Axis
-from ._data import flat, many, numbers, parse_format, values
-from .colors import colormap_parts
-
-
-class Line3D(Line2D):
-    def set_data_3d(self, *data):
-        x, y, z = data[0] if len(data) == 1 else data
-        self._put("data3", (numbers(x), numbers(y), numbers(z)))
-
-
-class Path3DCollection(PathCollection):
-    """The points of a scatter."""
-
-
-class Poly3DCollection(Artist):
-    """The faces of a surface, or boxes."""
-
-    _keys = Artist._keys | {"color": "color", "edgecolor": "edge", "linewidth": "edge_width", "shade": "shade"}
-
-
-class Line3DCollection(Artist):
-    """The lines of a wireframe."""
-
-    _keys = Artist._keys | {"color": "color", "linewidth": "width"}
+from ._bodies import (
+    Line3D,
+    Line3DCollection,
+    Path3DCollection,
+    Poly3DCollection,
+    Voxel,
+    axis_of,
+    each_color,
+    juggled,
+    light_of,
+    lit,
+    stood,
+)  # fmt: skip
+from ._data import flat, numbers, parse_format, values
+from ._fields import matrix
+from ._stats import StemContainer, error_rows, every_of, stem_look
+from .tri import triangulation
 
 
 class Axes3D:
@@ -64,10 +56,18 @@ class Axes3D:
     def azim(self):
         return self.figure._core.angles(self._index)[1]
 
-    def view_init(self, elev=None, azim=None, roll=None, **rest):
-        """Puts the camera `elev` degrees over the floor and `azim` degrees around it. Without a number, back to where it was
-        at first."""
-        only("view_init", ["roll"] * bool(roll) + list(rest))
+    @property
+    def roll(self):
+        return self.figure._core.tilt(self._index, None, None)[0]
+
+    def view_init(self, elev=None, azim=None, roll=None, vertical_axis="z", share=False):
+        """Puts the camera `elev` degrees over the floor and `azim` degrees around it, tilted by `roll`. Without a number, back
+        to where it was at first."""
+        if vertical_axis != "z":
+            raise NotImplementedError("vizers has z going up")
+        if share:
+            raise NotImplementedError("vizers turns each chart by itself: call view_init of each")
+        self.figure._core.tilt(self._index, 0.0 if roll is None else float(roll), None)
         self.figure._core.view(
             self._index, 30.0 if elev is None else float(elev), -60.0 if azim is None else float(azim)
         )
@@ -80,8 +80,11 @@ class Axes3D:
         self.figure._core.view_from(self._index, distance)
 
     def set_box_aspect(self, aspect, *, zoom=1):
-        """How long the sides of the box are beside each other: (1, 1, 1) is a cube. `None` is (4, 4, 3)."""
-        only("set_box_aspect", ["zoom"] * (zoom != 1))
+        """How long the sides of the box are beside each other: (1, 1, 1) is a cube. `None` is (4, 4, 3). `zoom` makes all of it
+        larger, if need be than the room that it has."""
+        if not zoom > 0:
+            raise ValueError("zoom is a number over zero")
+        self.figure._core.tilt(self._index, None, float(zoom))
         self.figure._core.box_sides(self._index, None if aspect is None else [float(v) for v in aspect])
 
     def set_aspect(self, aspect):
@@ -95,51 +98,49 @@ class Axes3D:
     # ----------------------------------------------------------------------------------------------------- charts
 
     def plot(self, xs, ys, *args, zdir="z", **given):
-        """A line through points: `plot(x, y, z)`, `plot(x, y, z, "r--o")`. One number for `z` is a line at that height."""
-        _only_up("plot", zdir)
+        """A line through points: `plot(x, y, z)`, `plot(x, y, z, "r--o")`. One number for `z` is a line at that height. With
+        `zdir` the line stands across another axis, and `z` goes along that one."""
         args = list(args)
         zs = given.pop("zs", 0.0) if not args or isinstance(args[0], str) else args.pop(0)
         text = args.pop(0) if args else ""
         if args:
             raise TypeError("plot takes x, y, z and a format")
         look = take("plot", parse_format(text), Line2D._keys) | take("plot", given, Line2D._keys)
-        return [self._add(Line3D, self.figure._core.line3(self._index, flat(xs), flat(ys), flat(zs)), look)]
+        x, y, z = juggled(flat(xs), flat(ys), flat(zs), zdir)
+        return [self._add(Line3D, self.figure._core.line3(self._index, x, y, z), look)]
 
     def scatter(self, xs, ys, zs=0, zdir="z", s=None, c=None, depthshade=False, marker=None, **given):
-        """Points. `c` is a colour, one for each point, or numbers that `cmap` turns into colours."""
-        _only_up("scatter", zdir)
-        only("scatter", ["depthshade"] * bool(depthshade))
-        cmap, vmin, vmax = given.pop("cmap", None), given.pop("vmin", None), given.pop("vmax", None)
-        x, y, z = flat(xs), flat(ys), flat(zs)
-        if _are_numbers(c, max(map(len, (x, y, z)))):
-            c = _vizers.mapped(numbers(c), colormap_parts(cmap or "viridis"), vmin, vmax)
-        else:
-            only("scatter with colours that are not numbers", _named(cmap=cmap, vmin=vmin, vmax=vmax))
-        look = take("scatter", {"color": c, "marker": marker} | given, PathCollection._keys)
-        if look.get("edge") == "face":
-            del look["edge"]
-        if s is not None:
-            look["sizes"] = numbers(s) ** 0.5
+        """Points. `c` is a colour, one for each point, or numbers that `cmap` turns into colours. With `depthshade` those that
+        are far are paler."""
+        x, y, z = juggled(flat(xs), flat(ys), flat(zs), zdir)
+        look = scatter_look(max(map(len, (x, y, z))), s, c, marker, given) | {"fading": bool(depthshade)}
         return self._add(Path3DCollection, self.figure._core.scatter3(self._index, x, y, z), look)
 
-    def plot_surface(self, X, Y, Z, *, cmap=None, vmin=None, vmax=None, antialiased=None, **given):
+    def plot_surface(
+        self, X, Y, Z, *, cmap=None, norm=None, vmin=None, vmax=None, antialiased=None, facecolors=None, **given
+    ):
         """A surface over a grid, as `meshgrid` gives it; `X` may be one value a column and `Y` one a row.
 
         Without `cmap` or `color`, low parts are close to the slide's colour and high ones stand out. All rows and columns are
         drawn, up to 200 each way; `rcount` and `ccount`, or `rstride` and `cstride`, take fewer or more. `antialiased`
-        changes nothing: edges are always smooth.
+        changes nothing: edges are always smooth. `facecolors` has a colour for each point of the grid, and a face takes that of
+        its first corner. `lightsource` says where the light comes from.
         """
-        steps, given = _steps("plot_surface", given)
+        steps, given = _steps("plot_surface", lit(given))
         look = take("plot_surface", given, Poly3DCollection._keys)
         if cmap is not None:
             if "color" in look:
                 raise ValueError("a surface has a color or a cmap, not both")
-            look["map"] = colormap_parts(cmap)
-        if vmin is not None or vmax is not None:
-            look["range"] = (vmin, vmax)
+            look["map"] = cmap
+        look |= {k: v for k, v in (("norm", norm), ("vmin", vmin), ("vmax", vmax)) if v is not None}
         if look.get("edge") is None and "edge_width" in look:
             del look["edge_width"]  # with no colour for them there are no edges, as in matplotlib
-        return self._sheet(Poly3DCollection, X, Y, Z, look | steps)
+        if facecolors is not None:
+            rows, columns = len(facecolors), len(facecolors[0])
+            look["cells"] = columns, each_color(facecolors, (rows, columns), "facecolors")
+        artist = self._sheet(Poly3DCollection, X, Y, Z, look | steps)
+        artist._mapped = "color" not in look and facecolors is None
+        return artist
 
     def plot_wireframe(self, X, Y, Z, **given):
         """The same as a net of lines: at most 30 each way unless `rcount`, `ccount`, `rstride` or `cstride` say more."""
@@ -157,13 +158,205 @@ class Axes3D:
         )
         return self._add(kind, index, look)
 
-    def bar3d(self, x, y, z, dx, dy, dz, color=None, *, shade=True, **given):
+    def plot_trisurf(self, *args, Z=None, color=None, norm=None, vmin=None, vmax=None, antialiased=None, **given):
+        """A surface over points that are not on a grid: `plot_trisurf(x, y, z)`, `plot_trisurf(x, y, triangles, Z=z)`, or a
+        `Triangulation` and `z`. Its colours are those of `plot_surface`, by the mean height of each triangle."""
+        found, args = triangulation(args, given)
+        z = args.pop(0) if Z is None and args else Z
+        if z is None or args:
+            raise TypeError("plot_trisurf takes triangles and heights")
+        given = lit({"color": color, "norm": norm, "vmin": vmin, "vmax": vmax} | given)
+        look = take("plot_trisurf", given, Poly3DCollection._keys)
+        if "color" in look and "map" in look:
+            raise ValueError("a surface has a color or a cmap, not both")
+        artist = self._add(Poly3DCollection, self.figure._core.trisurf(self._index, found._core, numbers(z)), look)
+        artist._mapped = "color" not in look
+        return artist
+
+    def voxels(self, *args, facecolors=None, edgecolors=None, shade=True, lightsource=None, **given):
+        """Cubes where `filled` is true: `voxels(filled)`, or `voxels(x, y, z, filled)` with the corners of the grid, which has
+        one more each way. Colours are one for all, or one for each place.
+
+        Gives the cubes by their places. All of them are one artist, `cubes` of each.
+        """
+        if len(args) not in (1, 4):
+            raise TypeError("voxels takes filled, or x, y, z and filled")
+        filled = nm.asarray(args[-1])
+        if filled.ndim != 3:
+            raise ValueError("filled has three directions")
+        shape = tuple(int(n) for n in filled.shape)
+        shown = [bool(v) for v in filled.reshape(-1).tolist()]
+        corners = None
+        if len(args) == 4:
+            size = tuple(n + 1 for n in shape)
+            corners = [numbers(nm.broadcast_to(nm.asarray(c), size)) for c in args[:3]]
+        color = each_color(facecolors, shape, "facecolors")
+        look = take("voxels", {"color": color, "light": light_of(shade, lightsource)} | given, Poly3DCollection._keys)
+        edge = each_color(edgecolors, shape, "edgecolors")
+        if edge is not None:
+            look["edge"] = edge
+        index = self.figure._core.voxels(self._index, shown, shape, corners)
+        cubes = self._add(Poly3DCollection, index, look)
+        place = lambda i: (i // (shape[1] * shape[2]), i // shape[2] % shape[1], i % shape[2])
+        return {place(i): Voxel(cubes, i) for i, there in enumerate(shown) if there}
+
+    def bar(self, left, height, zs=0, zdir="z", width=0.8, bottom=0, *, align="center", **given):
+        """Flat bars that stand in a plane across `zdir`, at `zs` along it, which is one for all or one for each."""
+        if align not in ("center", "edge"):
+            raise ValueError("align is 'center' or 'edge'")
+        look = take("bar", given, Poly3DCollection._keys)
+        left, width = flat(left), numbers(width)
+        if align == "edge":
+            left = numbers(left) + width / 2
+        index = self.figure._core.bars_standing(
+            self._index, left, flat(height), flat(zs), axis_of(zdir), width, numbers(bottom)
+        )
+        return self._add(Poly3DCollection, index, look)
+
+    def fill_between(self, x1, y1, z1, x2, y2, z2, *, where=None, mode="auto", facecolors=None, shade=None, **given):
+        """What is between two lines in space. `mode` is "polygon" for one flat face, "quad" for one from each point to the next,
+        and "auto" finds out which it can be."""
+        rows = [numbers(v) for v in (x1, y1, z1, x2, y2, z2)]
+        n = max(map(len, rows))
+        rows = [numbers(nm.broadcast_to(row, (n,))) for row in rows]
+        if facecolors is not None:
+            given["color"] = facecolors
+        look = take("fill_between", lit({"shade": shade} | given), Poly3DCollection._keys)
+        where = [] if where is None else [bool(v) for v in where]
+        index = self.figure._core.between3(self._index, rows[:3], rows[3:], where, mode)
+        return self._add(Poly3DCollection, index, look)
+
+    def quiver(
+        self, X, Y, Z, U, V, W, *, length=1, arrow_length_ratio=0.3, pivot="tail", normalize=False, **given
+    ):  # fmt: skip
+        """Arrows at `X`, `Y`, `Z` that go `length` times `U`, `V`, `W`, or are `length` long with `normalize`. Their heads face
+        you, and are `arrow_length_ratio` of their length."""
+        if "colors" in given:
+            given["color"] = given.pop("colors")
+        look = take("quiver", given, Line3DCollection._keys) | {"head": float(arrow_length_ratio)}
+        places, ways = (tuple(flat(v) for v in row) for row in ((X, Y, Z), (U, V, W)))
+        index = self.figure._core.arrows3(self._index, places, ways, float(length), pivot, bool(normalize))
+        return self._add(Line3DCollection, index, look)
+
+    def stem(self, x, y, z, *, linefmt=None, markerfmt=None, basefmt=None, bottom=0, label=None, orientation="z"):
+        """Points on lines from `bottom` along `orientation`."""
+        look = stem_look(linefmt, markerfmt, basefmt, bottom, label)
+        index = self.figure._core.stems3(self._index, flat(x), flat(y), flat(z), axis_of(orientation, "orientation"))
+        return self._add(StemContainer, index, look)
+
+    def errorbar(
+        self, x, y, z, zerr=None, yerr=None, xerr=None, fmt="", barsabove=False, errorevery=1, ecolor=None,
+        elinewidth=None, capsize=None, capthick=None, **given,
+    ):  # fmt: skip
+        """A line, or points with `fmt="o"`, with the errors along each axis. `fmt="none"` is only the errors.
+
+        Gives the lines of the errors, which have their caps with them, and two empty lists in place of matplotlib's caps and
+        limits. `barsabove` changes nothing: in space what is nearer is above.
+        """
+        core, data = self.figure._core, [flat(v) for v in (x, y, z)]
+        n, label = len(data[0]), given.pop("label", None)
+        color = given.get("color", given.get("c"))
+        alpha = given.get("alpha")
+        line = None
+        if str(fmt).lower() != "none":
+            color = color or parse_format(fmt).get("color")
+            line = self.plot(*data, fmt, label=label, **given)[0]
+        points = [numbers(v) if not isinstance(v, list) else None for v in data]
+        if None in [p if p is None else 0 for p in points]:
+            raise NotImplementedError("vizers has errors in space only at numbers")
+        shown = every_of(errorevery, n)
+        flat_points = numbers([float(row[i]) for i in shown for row in points])
+        made = []
+        for axis, errors in enumerate((xerr, yerr, zerr)):
+            if errors is None:
+                continue
+            down, up = (nm.broadcast_to(numbers(row), (n,)).tolist() for row in error_rows(errors))
+            index = core.errors3(
+                self._index, flat_points, axis, numbers([down[i] for i in shown]), numbers([up[i] for i in shown])
+            )
+            look = {"width": elinewidth, "cap": None if capsize is None else 2.0 * capsize, "cap_width": capthick}
+            look |= {"color": ecolor if ecolor is not None else color, "alpha": alpha}
+            if line is None and not made:
+                look["label"] = label
+            else:
+                core.follow(self._index, (line or made[0])._index)
+            made.append(self._add_one(Line3DCollection, index, {k: v for k, v in look.items() if v is not None}))
+        core.settle(self._index)
+        return made, [], []
+
+    # -------------------------------------------------------------------------------------------------- contours
+
+    def contour(self, X, Y, Z, *args, extend3d=False, stride=None, zdir="z", offset=None, **given):
+        """Lines where `Z` has the same value, each at its height, or all of them at `offset` like a shadow. `zdir` asks for those
+        of `X` or `Y`. With `extend3d` they are ribbons. `stride` changes nothing."""
+        return self._contours3("contour", X, Y, Z, args, zdir, offset, extend3d, given)
+
+    def contourf(self, X, Y, Z, *args, zdir="z", offset=None, **given):
+        """The bands between the lines of `contour`, each in the middle of its heights."""
+        return self._contours3("contourf", X, Y, Z, args, zdir, offset, False, given)
+
+    def _contours3(self, name, X, Y, Z, args, zdir, offset, ribbons, given):
+        if len(args) > 1:
+            raise TypeError(f"{name} takes X, Y, Z and then the levels")
+        given, filled = given | ({"levels": args[0]} if args else {}), name == "contourf"
+        stand = axis_of(zdir), None if offset is None else float(offset), bool(ribbons)
+
+        def make():
+            rows, cols, z = matrix(Z, "Z")
+            x, y = numbers(X), numbers(Y)
+            if stand[0] != 2:  # then all three are fields
+                x = x if len(x) == len(z) else numbers(nm.broadcast_to(x, (rows, cols)))
+                y = y if len(y) == len(z) else numbers(nm.broadcast_to(y.reshape(-1, 1), (rows, cols)))
+                x, y, z = (y, z, x) if stand[0] == 0 else (z, x, y)
+            return self.figure._core.contours3(self._index, x, y, rows, cols, z, filled, stand)
+
+        return self._contour_set(name, make, filled, given)
+
+    def tricontour(self, *args, extend3d=False, stride=None, zdir="z", offset=None, **given):
+        """Contour lines of heights at points that are not on a grid, in space as those of `contour`."""
+        return self._tricontours3("tricontour", args, zdir, offset, extend3d, given)
+
+    def tricontourf(self, *args, zdir="z", offset=None, **given):
+        """The bands between the lines of `tricontour`."""
+        return self._tricontours3("tricontourf", args, zdir, offset, False, given)
+
+    def _tricontours3(self, name, args, zdir, offset, ribbons, given):
+        if zdir != "z":
+            raise NotImplementedError(f"vizers has {name} only of the heights: zdir='z'")
+        found, args = triangulation(args, given)
+        if len(args) not in (1, 2):
+            raise TypeError(f"{name} takes triangles, heights, and then the levels")
+        given, filled = given | ({"levels": args[1]} if len(args) == 2 else {}), name == "tricontourf"
+        stand = 2, None if offset is None else float(offset), bool(ribbons)
+        make = lambda: self.figure._core.tricontours3(self._index, found._core, numbers(args[0]), filled, stand)
+        return self._contour_set(name, make, filled, given)
+
+    def clabel(self, CS, *args, **given):
+        """Writes the numbers on contour lines."""
+        return super().clabel(CS, *args, **given)
+
+    # ------------------------------------------------------------------------------------------------------- your own
+
+    def add_collection3d(self, col, zs=0, zdir="z", autolim=True):
+        """Puts a `Poly3DCollection` or a `Line3DCollection` of your own into the chart, or a flat `PolyCollection` or
+        `LineCollection` across `zdir`, at `zs` along it, which is one for all or one for each."""
+        if not autolim:
+            raise NotImplementedError("vizers always shows all of a collection: set the limits yourself")
+        if getattr(col, "_width", 3) == 2 and col.axes is None:
+            stood(col, zs, zdir)
+        return super().add_collection(col)
+
+    add_collection = add_collection3d
+
+    def bar3d(self, x, y, z, dx, dy, dz, color=None, *, shade=True, lightsource=None, **given):
         """Boxes with a corner at `x`, `y`, `z` and the sizes `dx`, `dy`, `dz`. `x` and `y` may be names."""
-        look = take("bar3d", {"color": color, "shade": bool(shade)} | given, Poly3DCollection._keys)
+        light = light_of(shade, lightsource)
+        look = take("bar3d", {"color": color, "light": light} | given, Poly3DCollection._keys)
         corner, sizes = tuple(flat(v) for v in (x, y, z)), [numbers(v) for v in (dx, dy, dz)]
         return self._add(Poly3DCollection, self.figure._core.bars3(self._index, corner, sizes), look)
 
-    plot3D, scatter3D = plot, scatter
+    plot3D, scatter3D, quiver3D, stem3D = plot, scatter, quiver, stem
+    contour3D, contourf3D = contour, contourf
 
     # ------------------------------------------------------------------------------------------------------- axes
 
@@ -299,16 +492,10 @@ class Axes3D:
 
 def _flat_only(name):
     def refuse(self, *args, **given):
-        instead = ": take bar3d" if name == "bar" else ""
-        raise NotImplementedError(f"{name} is a chart on a page, and these axes are in space{instead}")
+        raise NotImplementedError(f"{name} is a chart on a page, and these axes are in space")
 
     refuse.__name__, refuse._refuses = name, True
     return refuse
-
-
-def _only_up(name, zdir):
-    if zdir != "z":
-        raise NotImplementedError(f"vizers has no zdir={zdir!r} of {name}: give x, y and z in their own order")
 
 
 def _shape(Z):
@@ -326,17 +513,6 @@ def _steps(name, given):
             raise ValueError(f"{name} takes {axis}count or {axis}stride, not both")
     found = {"steps": strides, "most": counts}
     return {k: [None if n is None else int(n) for n in v] for k, v in found.items() if v != [None, None]}, given
-
-
-def _named(**given):
-    return [k for k, v in given.items() if v is not None]
-
-
-def _are_numbers(c, n):
-    if c is None or isinstance(c, str) or not many(c):
-        return False
-    c = values(c)
-    return not isinstance(c, list) and c.ndim == 1 and len(c) == n
 
 
 MIXINS = []

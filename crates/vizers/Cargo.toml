@@ -12,6 +12,7 @@ categories = ["visualization", "graphics", "science"]
 
 [dependencies]
 chrono = { version = "0.4", default-features = false, optional = true }
+delaunator = "1"
 flate2 = "1.1"
 gif = { version = "0.14", default-features = false, features = ["std"] }
 harfrust = "0.16"
@@ -25,6 +26,7 @@ skrifa = "0.50"
 softbuffer = { version = "0.4", default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"], optional = true }
 subsetter = { version = "0.2", default-features = false }
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
+zune-jpeg = "0.5"
 winit = { version = "0.30", default-features = false, features = ["rwh_06", "wayland", "wayland-csd-adwaita", "wayland-dlopen", "x11"], optional = true }
 
 [features]

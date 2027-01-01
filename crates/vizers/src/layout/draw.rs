@@ -1,6 +1,7 @@
 //! Every line and letter of a figure.
 
 use std::cell::OnceCell;
+use std::sync::Arc;
 
 use rayon::prelude::*;
 
@@ -12,20 +13,20 @@ use super::measure::{
     page_rect, written,
 };
 use super::numbers::Tick;
-use super::{around, bars, polar};
-use crate::artists::{self, Bars, Common, Line, Text};
+use super::{around, polar};
+use crate::artists::{self, BarPlace, Bars, Common, Edge, Line, Text};
 use crate::axes::{Align, Axes, Site};
 use crate::axis::Mark;
+use crate::backend::Image;
 use crate::color::{Color, Paint};
-use crate::figure::Figure;
+use crate::figure::{Figure, Pasted};
 use crate::geom::{Path, Point, Rect, Step};
 use crate::hatch::Hatch;
 use crate::legend::Legend;
-use crate::scene::{Clip, Scene, Shape, Stroke};
+use crate::scene::{Clip, Picture, Scene, Shape, Stroke};
 use crate::space::{Space, View};
 use crate::style::{Dash, Look, Marker, Style};
 use crate::text::{self, CAP, LINE, Weight};
-use std::sync::Arc;
 
 /// Everything within the edge of the page.
 fn within(figure: &Figure) -> Rect {
@@ -83,7 +84,8 @@ pub fn scenes(pages: &[Page], style: &Style) -> Vec<Scene> {
     (pages, laid)
         .into_par_iter()
         .map(|((figure, limits), laid)| {
-            let mut shapes = Vec::new();
+            let mut shapes: Vec<Shape> =
+                figure.pictures.iter().map(|p| pasted(p, figure)).collect();
             let charts = figure.axes.iter().zip(*limits).zip(&laid.charts);
             let charts: Vec<Chart> = charts
                 .enumerate()
@@ -129,9 +131,9 @@ pub fn scenes(pages: &[Page], style: &Style) -> Vec<Scene> {
                 }
                 chart.draw(&mut shapes);
             }
-            bars::draw(figure, &charts, style, &mut shapes);
             let whole = Rect::new(0.0, 0.0, page.w, page.h);
             artists::on_figure(&figure.texts, style, whole, &mut shapes);
+            shared_bars(figure, &charts, style, &mut shapes);
             Scene {
                 width: page.w,
                 height: page.h,
@@ -141,6 +143,88 @@ pub fn scenes(pages: &[Page], style: &Style) -> Vec<Scene> {
             }
         })
         .collect()
+}
+
+/// The room beside a rectangle that begins so far from it and is so wide.
+fn strip(of: Rect, side: Edge, from: f64, wide: f64) -> Rect {
+    match side {
+        Edge::Left => Rect::new(of.x - from - wide, of.y, wide, of.h),
+        Edge::Above => Rect::new(of.x, of.y - from - wide, of.w, wide),
+        Edge::Right => Rect::new(of.right() + from, of.y, wide, of.h),
+        Edge::Below => Rect::new(of.x, of.bottom() + from, of.w, wide),
+    }
+}
+
+/// The bars that stand beside several charts, or in charts of their own.
+fn shared_bars(figure: &Figure, charts: &[Chart], style: &Style, out: &mut Vec<Shape>) {
+    for shared in &figure.bars {
+        let Some(colors) = shared.colors(figure, style) else {
+            continue;
+        };
+        match &shared.place {
+            BarPlace::Inside(i) => {
+                if let Some(chart) = charts.get(*i) {
+                    colors.fill(&shared.bar, chart, chart.rect, out);
+                }
+            }
+            BarPlace::Beside(all) => {
+                let of: Vec<&Chart> = all.iter().filter_map(|i| charts.get(*i)).collect();
+                let Some(first) = of.first() else { continue };
+                // Around the charts, and around all that is written beside them.
+                let around = |far: bool| {
+                    let edge = |c: &&Chart| {
+                        let (r, m) = (c.rect, if far { c.m.margin } else { [0.0; 4] });
+                        [
+                            r.x - m[0],
+                            r.y - m[1],
+                            -(r.right() + m[2]),
+                            -(r.bottom() + m[3]),
+                        ]
+                    };
+                    let least = |a: [f64; 4], b: [f64; 4]| [0, 1, 2, 3].map(|i| a[i].min(b[i]));
+                    let [x, y, r, b] = of.iter().map(edge).fold([f64::INFINITY; 4], least);
+                    Rect::new(x, y, -r - x, -b - y)
+                };
+                let (near, far) = (around(false), around(true));
+                let side = shared.bar.side;
+                let reach = [
+                    near.x - far.x,
+                    near.y - far.y,
+                    far.right() - near.right(),
+                    far.bottom() - near.bottom(),
+                ][side.index()];
+                let from = reach + SIDE_GAP + figure.room_before(shared, style);
+                let room = colors.room(&shared.bar, style);
+                colors.beside(&shared.bar, first, strip(near, side, from, room), out);
+            }
+        }
+    }
+}
+
+/// A picture that has its pixels on the page.
+fn pasted(picture: &Pasted, figure: &Figure) -> Shape {
+    let point = 72.0 / figure.dpi;
+    let image = &picture.image;
+    let (w, h) = (
+        f64::from(image.width) * point,
+        f64::from(image.height) * point,
+    );
+    let bottom = page_rect(figure).h - picture.at[1] * point;
+    let image = if picture.alpha < 1.0 {
+        let mut faded = Image::clone(image);
+        let (pixels, _) = faded.pixels.as_chunks_mut::<4>();
+        for p in pixels {
+            p[3] = (f64::from(p[3]) * picture.alpha.max(0.0)).round() as u8;
+        }
+        Arc::new(faded)
+    } else {
+        Arc::clone(image)
+    };
+    Shape::from(Picture {
+        image,
+        area: Rect::new(picture.at[0] * point, bottom - h, w, h),
+        smooth: false,
+    })
 }
 
 /// What stands around the charts of a figure or a panel.
@@ -473,13 +557,9 @@ impl Chart<'_> {
         marks.flat.sort_by(|a, b| a.0.total_cmp(&b.0));
         out.extend(marks.flat.into_iter().map(|m| m.1));
         marks.bodies.into_shapes(out);
+        self.color_bars(out);
         if self.ax.grid_over && !self.ax.hide_axes && self.space.is_flat() {
             self.grid(out);
-        }
-        let mut x = self.rect.right() + (self.m.margin[2] - self.m.sides_width());
-        for &(i, width) in &self.m.sides {
-            self.ax.artists[i].draw_side(self, Rect::new(x, self.rect.y, width, self.rect.h), out);
-            x += width + SIDE_GAP;
         }
         self.words(out);
     }
@@ -491,7 +571,7 @@ impl Chart<'_> {
                 .face
                 .filter(|_| self.space.is_flat() && !self.ax.hide_axes)
         };
-        self.ax.face.or_else(usual).filter(|c| c.a > 0)
+        self.ax.face.or_else(usual)
     }
 
     /// The colour that the data is seen on.
@@ -511,11 +591,6 @@ impl Chart<'_> {
         places.get(i)?.as_ref()
     }
 
-    /// The room that is taken left, above, right and below.
-    pub(super) fn margin(&self) -> [f64; 4] {
-        self.m.margin
-    }
-
     /// Where the room under the chart ends.
     pub(crate) fn bottom(&self) -> f64 {
         self.rect.bottom() + self.m.margin[3]
@@ -525,6 +600,21 @@ impl Chart<'_> {
     fn covered(&self) -> bool {
         let mut shown = self.ax.artists.iter().filter(|a| a.common().visible);
         shown.any(|a| a.covers())
+    }
+
+    /// The bars that belong to artists of this chart, one further out than the other.
+    fn color_bars(&self, out: &mut Vec<Shape>) {
+        let mut used = self.m.within;
+        for &(i, side, room) in &self.m.bars {
+            let Some(colors) = self.ax.colors_of(i, self.style) else {
+                continue;
+            };
+            let used = &mut used[side.index()];
+            if let Some(bar) = colors.own() {
+                colors.beside(bar, self, strip(self.rect, side, *used, room), out);
+            }
+            *used += room + SIDE_GAP;
+        }
     }
 
     /// Where a point of the data is, and the key to draw it by. `None` for what is not finite.
@@ -704,22 +794,14 @@ impl Chart<'_> {
 
     /// The colour of lines and points: the one that was asked for, or that of the series.
     pub fn color(&self, paint: Option<Paint>, common: &Common) -> Color {
-        match paint {
-            Some(Paint::Fixed(color)) => color,
-            Some(Paint::Cycle(i)) => self.style.look(i).color,
-            None => self.look(common).color,
-        }
-        .fade(common.alpha)
+        let color = paint.map_or_else(|| self.look(common).color, |p| self.style.color(p));
+        color.fade(common.alpha)
     }
 
     /// The colour of areas, such as bars.
     pub fn area_color(&self, paint: Option<Paint>, common: &Common) -> Color {
-        match paint {
-            Some(Paint::Fixed(color)) => color,
-            Some(Paint::Cycle(i)) => self.style.look(i).area,
-            None => self.look(common).area,
-        }
-        .fade(common.alpha)
+        let color = paint.map_or_else(|| self.look(common).area, |p| self.style.area_color(p));
+        color.fade(common.alpha)
     }
 
     /// Whether a point is inside the limits of a flat chart. In space, ask [`holds`](Self::holds).

@@ -734,3 +734,18 @@ fn a_grid_may_lie_over_the_data() {
     let (lines, bars) = first(&f);
     assert!(lines > bars);
 }
+
+#[test]
+fn bars_of_colours_stand_beside_several_charts_or_fill_one() {
+    let mut figure = Figure::subplots(1, 3);
+    let z = Matrix::new(2, 2, vec![1.0, 2.0, 3.0, 4.0]).unwrap();
+    figure.ax(0).imshow(z).unwrap();
+    figure.colorbar(0, 0, &[0, 1]).unwrap().label = "both".into();
+    figure.colorbar_in(0, 0, 2).unwrap().label = "alone".into();
+    let svg = figure.scene().to_svg();
+    for word in ["both", "alone", "4"] {
+        assert!(svg.contains(word), "{word}");
+    }
+    assert!(figure.colorbar(0, 7, &[0]).is_err());
+    assert!(figure.colorbar(0, 0, &[9]).is_err());
+}

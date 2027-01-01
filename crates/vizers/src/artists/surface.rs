@@ -1,12 +1,17 @@
-use super::{Artist, Common, Scope, common_setters};
+use std::borrow::Cow;
+
+use super::scale::{Shaded, Shades};
+use super::{Artist, Colors, Common, Scope, common_setters};
 use crate::axes::Axes;
 use crate::color::{Color, Paint};
 use crate::colormap::Colormap;
 use crate::data::Data;
 use crate::error::{Error, Result};
 use crate::geom::{Path, Point, Rect};
-use crate::layout::{Chart, Extent, FaceLook, Marks};
+use crate::layout::{Chart, Extent, FaceLook, Light, Marks};
+use crate::norm::Norm;
 use crate::scene::{Shape, Stroke};
+use crate::style::{Look, Style};
 
 /// Points of a sheet in space, row by row.
 #[derive(Clone, Debug, PartialEq)]
@@ -97,13 +102,13 @@ pub struct Surface {
     pub sheet: Sheet,
     /// One colour for all of it, in place of colours for the heights.
     pub color: Option<Paint>,
-    /// Colours from the lowest height to the highest. `None` takes light and dark shades of the colour of the series.
-    pub map: Option<Colormap>,
-    /// The heights at the two ends of the colours, where they are not those of the data.
-    pub range: (Option<f64>, Option<f64>),
+    /// How many there are in a row, and a colour for each face, in place of those.
+    cells: Option<(usize, Vec<Color>)>,
+    /// How heights become colours. Without a map of their own, they are light and dark shades of the colour of the series.
+    shades: Shades,
     pub edge: Option<Color>,
     pub edge_width: f64,
-    pub shade: bool,
+    pub light: Light,
     /// Faces are made of every so many rows and columns. `None` takes all of them, up to 200 faces each way.
     pub steps: [Option<usize>; 2],
     pub common: Common,
@@ -126,8 +131,26 @@ impl Surface {
         self
     }
 
+    /// A colour for each face: that of the corner with the smallest numbers of its row and its column. There may be as many as
+    /// points, or one less each way.
+    pub fn set_cells(&mut self, columns: usize, colors: Vec<Color>) -> Result<&mut Self> {
+        let rows = colors.len().checked_div(columns).unwrap_or(0);
+        if rows * columns != colors.len()
+            || rows + 1 < self.sheet.rows()
+            || columns + 1 < self.sheet.columns
+        {
+            return Err(Error::value(format!(
+                "{rows} by {columns} colours for a surface of {} by {} points",
+                self.sheet.rows(),
+                self.sheet.columns
+            )));
+        }
+        self.cells = Some((columns, colors));
+        Ok(self)
+    }
+
     pub fn map(&mut self, map: Colormap) -> &mut Self {
-        self.map = Some(map);
+        self.shades.map = Some(map);
         self
     }
 
@@ -136,51 +159,13 @@ impl Surface {
         (self.edge, self.edge_width) = (Some(color), width);
         self
     }
-
-    /// The heights of the first and the last colour.
-    fn ends(&self) -> (f64, f64) {
-        let heights = || self.sheet.z.iter().copied().filter(|z| z.is_finite());
-        (
-            (self.range.0).unwrap_or_else(|| heights().fold(f64::INFINITY, f64::min)),
-            (self.range.1).unwrap_or_else(|| heights().fold(f64::NEG_INFINITY, f64::max)),
-        )
-    }
-
-    fn colors(&self, chart: &Chart) -> Ramp {
-        match (&self.map, self.color) {
-            (Some(map), _) => Ramp::Map(map.clone()),
-            // The caller makes it transparent, as it does the colours of a map.
-            (None, Some(_)) => Ramp::Stops(vec![chart.area_color(
-                self.color,
-                &Common {
-                    alpha: 1.0,
-                    ..self.common.clone()
-                },
-            )]),
-            (None, None) => shades(chart.look(&self.common).area, chart.style.paper),
-        }
-    }
 }
 
-/// The colours of a surface from its lowest height to its highest.
-enum Ramp {
-    Map(Colormap),
-    /// Evenly apart, with everything between two of them blended.
-    Stops(Vec<Color>),
-}
-
-impl Ramp {
-    fn at(&self, t: f64) -> Color {
-        let stops = match self {
-            Self::Map(map) => return map.at(t),
-            Self::Stops(stops) => stops,
-        };
-        let place = t.clamp(0.0, 1.0) * (stops.len() - 1) as f64;
-        let i = place as usize;
-        match stops.get(i + 1) {
-            Some(&next) => blend(stops[i], next, place - i as f64),
-            None => stops[i],
-        }
+/// The map of heights, or light and dark shades of the colour of the series without one.
+pub(super) fn ramp<'a>(own: &'a Shades, style: &Style, look: &Look) -> Cow<'a, Colormap> {
+    match &own.map {
+        Some(map) => Cow::Borrowed(map),
+        None => Cow::Owned(shades(look.area, style.paper)),
     }
 }
 
@@ -196,7 +181,7 @@ fn blend(a: Color, b: Color, t: f64) -> Color {
 
 /// A colour from near the paper, through itself, to a darker one on a light slide and a lighter one on a dark slide: what is
 /// higher stands out more on any.
-fn shades(color: Color, paper: Color) -> Ramp {
+fn shades(color: Color, paper: Color) -> Colormap {
     let sum = |c: Color| u32::from(c.r) + u32::from(c.g) + u32::from(c.b);
     let white = Color::hex(0xffffff);
     let end = if sum(paper) > 382 {
@@ -205,7 +190,8 @@ fn shades(color: Color, paper: Color) -> Ramp {
         blend(color, white, 0.5)
     };
     let low = blend(paper, color, 0.25);
-    Ramp::Stops(vec![low, blend(low, color, 0.6), color, end])
+    let stops = [low, blend(low, color, 0.6), color, end];
+    Colormap::blended("shades", &stops).unwrap_or_else(|_| unreachable!("it has colours"))
 }
 
 impl Axes {
@@ -221,13 +207,13 @@ impl Axes {
         let sheet = self.sheet(x.into(), y.into(), z.into(), columns)?;
         let common = self.common(1.0);
         Ok(self.add(Surface {
+            shades: Shades::new(&sheet.z)?,
             sheet,
             color: None,
-            map: None,
-            range: (None, None),
+            cells: None,
             edge: None,
             edge_width: 0.5,
-            shade: true,
+            light: Light::Viewer,
             steps: [None, None],
             common,
         }))
@@ -270,6 +256,24 @@ impl Axes {
     }
 }
 
+impl Shaded for Surface {
+    fn shades(&self) -> &Shades {
+        &self.shades
+    }
+
+    fn shades_mut(&mut self) -> &mut Shades {
+        &mut self.shades
+    }
+
+    fn numbers(&self) -> Option<&[f64]> {
+        Some(&self.sheet.z)
+    }
+
+    fn set_norm(&mut self, norm: Norm) -> Result<()> {
+        self.shades.fit(norm, &self.sheet.z)
+    }
+}
+
 impl Artist for Surface {
     fn common(&self) -> &Common {
         &self.common
@@ -280,16 +284,24 @@ impl Artist for Surface {
     }
 
     fn shades_end(&self) -> Option<(f64, f64)> {
-        let open = self.range.0.is_none() || self.range.1.is_none();
-        open.then(|| self.ends()).filter(|(lo, hi)| lo <= hi)
+        self.shades.ends()
     }
 
     fn end_shades(&mut self, ends: (f64, f64)) {
-        self.range = (self.range.0.or(Some(ends.0)), self.range.1.or(Some(ends.1)));
+        self.shades.end_at(ends);
+    }
+
+    fn colors(&self, style: &Style, look: &Look) -> Option<Colors<'_>> {
+        if self.color.is_some() || self.cells.is_some() {
+            return None;
+        }
+        let mut shades = self.shades.clone();
+        shades.map = Some(ramp(&self.shades, style, look).into_owned());
+        Some(shades.owned_colors(style, self.common.alpha))
     }
 
     fn has_own_color(&self) -> bool {
-        self.color.is_some() || self.map.is_some()
+        self.color.is_some() || self.cells.is_some() || self.shades.map.is_some()
     }
 
     fn extent(&self, axis: usize, _: Scope, extent: &mut Extent) {
@@ -297,10 +309,18 @@ impl Artist for Surface {
     }
 
     fn draw(&self, chart: &Chart, marks: &mut Marks) {
-        let (s, map) = (&self.sheet, self.colors(chart));
+        let (s, map) = (
+            &self.sheet,
+            ramp(&self.shades, chart.style, &chart.look(&self.common)),
+        );
+        // The faces are made transparent, whatever they are coloured by.
+        let whole = Common {
+            alpha: 1.0,
+            ..self.common.clone()
+        };
+        let one = self.color.map(|c| chart.area_color(Some(c), &whole));
         let [rows, columns] = [(s.rows(), 0), (s.columns, 1)]
             .map(|(n, i)| every(n, self.steps[i].unwrap_or_else(|| step_for(n, Self::MOST))));
-        let (lo, hi) = self.ends();
         let edge = self
             .edge
             .filter(|e| e.a > 0 && self.edge_width > 0.0)
@@ -317,18 +337,18 @@ impl Artist for Surface {
                     s.at(r[1], c[0]),
                 ];
                 let height = corners.iter().map(|p| p[2]).sum::<f64>() / 4.0;
-                let part = if hi > lo {
-                    (height - lo) / (hi - lo)
-                } else {
-                    0.5
+                let color = match (&self.cells, one) {
+                    (Some((n, colors)), _) => colors[r[0] * n + c[0]],
+                    (None, Some(color)) => color,
+                    (None, None) => map.at(self.shades.fitted().apply(height)),
                 };
                 marks.face(
                     chart,
                     &corners,
                     &FaceLook {
-                        fill: map.at(part).fade(self.common.alpha),
+                        fill: color.fade(self.common.alpha),
                         edge: edge.clone(),
-                        shade: self.shade,
+                        light: self.light,
                     },
                 );
             }
@@ -336,7 +356,8 @@ impl Artist for Surface {
     }
 
     fn sample(&self, chart: &Chart, area: Rect, out: &mut Vec<Shape>) {
-        let map = self.colors(chart);
+        let map = ramp(&self.shades, chart.style, &chart.look(&self.common));
+        let one = self.color.map(|c| chart.area_color(Some(c), &self.common));
         let side = area.h;
         let x = area.x + (area.w - side) / 2.0;
         // The colours of the heights, in four steps.
@@ -344,7 +365,7 @@ impl Artist for Surface {
             let part = f64::from(i) / 4.0;
             out.push(Shape::filled(
                 Path::rect(Rect::new(x + part * side, area.y, side / 4.0, side)),
-                map.at(part + 0.125).fade(self.common.alpha),
+                one.unwrap_or_else(|| map.at(part + 0.125).fade(self.common.alpha)),
             ));
         }
     }

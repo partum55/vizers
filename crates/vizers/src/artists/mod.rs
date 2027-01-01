@@ -7,23 +7,35 @@
 mod areas;
 mod arrows;
 mod bar_labels;
+mod barbs;
 mod bars;
 mod bars3;
+mod blend;
 mod boxes;
+mod color_bar;
 mod contours;
 mod error_bars;
+mod events;
+mod faces;
 mod gone;
 mod group;
 mod guides;
 mod heat;
+mod hexes;
+mod histograms;
 mod line;
+mod mesh;
 mod patch;
 mod patches;
 mod pie;
 mod scale;
 mod scatter;
 mod segments;
+mod signals;
+mod stairs;
 mod stems;
+mod strands;
+mod streams;
 mod surface;
 mod table;
 mod text;
@@ -33,30 +45,42 @@ use std::any::Any;
 use std::fmt::Debug;
 
 pub use areas::Area;
-pub use arrows::{ArrowKey, Arrows, KeyGround, KeySide, Length, Pivot};
+pub use arrows::{ArrowHead, ArrowKey, ArrowUnit, Arrows, KeyGround, KeySide, Length, Pivot};
 pub use bar_labels::BarLabels;
+pub use barbs::Barbs;
 pub use bars::Bars;
 pub use bars3::Bars3;
-pub use boxes::{Boxes, LineLook};
-pub use contours::{Contours, Levels, LineLabels};
+pub use blend::Blend;
+pub use boxes::{BoxPart, Boxes, LineLook};
+pub use color_bar::{BarOf, BarPlace, ColorBar, Colors, Edge, SharedBar};
+pub use contours::{Contours, Levels, LineLabels, Stand, grid_places};
 pub use error_bars::ErrorBars;
+pub use events::Events;
+pub use faces::{Faces, Sides};
 use gone::Gone;
 pub(crate) use group::{ink_on, on};
 pub use guides::{Endless, Guide, Toward};
-pub use heat::{Blend, Heat};
+pub use heat::Heat;
+pub use hexes::{Hexes, Reduce};
+pub use histograms::{HistKind, HistLook};
 pub use line::{Every, Line};
+pub use mesh::Mesh;
 pub use patch::Patch;
 pub use patches::{Patches, Pointer};
-pub use pie::{Pie, PieLabels, Wedge, WedgeWords};
-pub use scale::{ColorBar, ColorScale, Edge, Shaded, Shades};
+pub use pie::{Pie, PieLabels, Shadow, Wedge, WedgeWords};
+pub use scale::{Shaded, Shades};
 pub use scatter::Scatter;
 pub use segments::Segments;
+pub use signals::Reading;
+pub use stairs::Stairs;
 pub use stems::Stems;
+pub use strands::Strands;
+pub use streams::Streams;
 pub use surface::{Sheet, Surface, Wires};
 pub use table::{Table, TableCell, TablePlace};
 pub use text::{Across, Ground, Panel, PanelShape, Spot, Text, Up};
 pub(crate) use text::{Set, on_figure, places};
-pub use violins::{Side, Violins};
+pub use violins::{Side, ViolinPart, Violins};
 
 use crate::axes::Axes;
 use crate::error::{Error, Result};
@@ -65,7 +89,7 @@ use crate::hatch::Hatch;
 use crate::layout::{Chart, Extent, Limits, Marks};
 use crate::scale::Scale;
 use crate::scene::Shape;
-use crate::style::Style;
+use crate::style::{Look, Style};
 
 /// Something that can be in a chart.
 pub trait Artist: Object + Debug + Send + Sync {
@@ -123,14 +147,9 @@ pub trait Artist: Object + Debug + Send + Sync {
         false
     }
 
-    /// The bar of its colours, if it has one.
-    fn bar(&self) -> Option<&ColorBar> {
+    /// What a colour bar of it shows, if it draws numbers as colours.
+    fn colors(&self, _style: &Style, _look: &Look) -> Option<Colors<'_>> {
         None
-    }
-
-    /// The room that it needs beside the chart, such as for a colour bar. It is for the height of a bar that lies.
-    fn side(&self, _style: &Style) -> f64 {
-        0.0
     }
 
     /// The room that it needs under everything that is written below a chart of this width, such as for a table.
@@ -168,9 +187,6 @@ pub trait Artist: Object + Debug + Send + Sync {
 
     /// The middles of its markers on the page. Words beside one of them are read as its name.
     fn points(&self, _chart: &Chart, _out: &mut Vec<Point>) {}
-
-    /// Draws into that room.
-    fn draw_side(&self, _chart: &Chart, _area: Rect, _out: &mut Vec<Shape>) {}
 }
 
 /// What an artist may ask about where it is before anything has a place.
@@ -277,6 +293,18 @@ impl Axes {
         let own = fresh.iter().filter(|a| a.has_own_color()).count();
         self.next_series = self.next_series.saturating_sub(own);
         self.fresh = self.artists.len();
+    }
+
+    /// Makes the last artist one series with another one: it has the same look, and takes none from the cycle.
+    pub fn follow(&mut self, artist: usize) {
+        let Some(series) = self.artists.get(artist).map(|a| a.common().series) else {
+            return;
+        };
+        if let Some(last) = self.artists.last_mut() {
+            last.common_mut().series = series;
+            self.next_series = self.next_series.saturating_sub(1);
+            self.fresh = self.artists.len();
+        }
     }
 
     /// Puts an artist into the chart.

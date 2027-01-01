@@ -231,6 +231,189 @@ ax.bar3d(X, Y, np.zeros_like(X), 0.8, 0.8, X + Y + 1, shade=True, color='steelbl
 ax.set_xticks([0, 1, 2, 3], ['a', 'b', 'c', 'd'])
 ax.set_zticks([0, 2, 4])
 """,
+    "colours by numbers": """
+s = plt.scatter(x, x, c=x, cmap='viridis', s=20, vmin=0, vmax=4, edgecolors='none')
+plt.colorbar(s, label='n')
+plt.scatter(x, x, c=x + 1, norm='log')
+""",
+    "histograms": """
+n, bins, patches = plt.hist([noise, noise + 1], bins=8, label=['a', 'b'], color=['r', 'g'])
+assert len(n) == 2 and len(patches) == 2
+plt.hist(noise, bins='auto', histtype='step', cumulative=True, density=True, label='step', linewidth=2)
+plt.hist([noise, noise], stacked=True, histtype='stepfilled', orientation='vertical')
+plt.hist(noise, weights=np.ones_like(noise) / len(noise), rwidth=0.8, align='left')
+plt.hist(['a', 'b', 'a'])
+""",
+    "counts of pairs": """
+h, xs, ys, im = plt.hist2d(noise, noise[::-1], bins=(10, 12), cmin=1, cmap='Blues')
+assert np.asarray(h).shape == (10, 12)
+plt.colorbar(im)
+hb = plt.hexbin(noise, noise[::-1], gridsize=20, cmap='inferno', bins='log', mincnt=1)
+plt.hexbin(noise, noise, C=noise, reduce_C_function=np.std, gridsize=(5, 3), linewidths=0.2, extent=(-3, 3, -3, 3))
+plt.colorbar(hb, label='log10(N)')
+""",
+    "stairs": "plt.stairs([1, 3, 2]); plt.stairs([1, 2], [0, 2, 3], fill=True, baseline=[0.5, 1], color='r', label='s')",
+    "events": """
+plt.eventplot([[1, 2, 3], [2, 4]], colors=['C0', 'C1'], lineoffsets=[1, 3], linelengths=[1, 0.5], linewidths=2)
+plt.eventplot([1, 2, 4], orientation='vertical', lineoffsets=8)
+""",
+    "shares": "plt.ecdf(noise, label='a'); plt.ecdf(noise, complementary=True, orientation='horizontal', color='k')",
+    "bars in groups": """
+plt.gca().grouped_bar([[1, 2, 3], [3, 2, 1]], tick_labels=['a', 'b', 'c'], labels=['x', 'y'], colors=['r', 'b'])
+plt.legend()
+""",
+    "zeros": "plt.spy(np.eye(9)); plt.figure(); plt.spy(np.eye(9), marker='o', markersize=3)",
+    "wind": """
+X, Y = np.meshgrid(x, x)
+plt.barbs(X, Y, X * 10, Y * -9, length=6, pivot='middle')
+plt.barbs(x, x, x, x, x, cmap='viridis', flip_barb=True, sizes=dict(emptybarb=0.25, spacing=0.2, height=0.3))
+plt.barbs(x, x, flagcolor='r', barbcolor=['b', 'g'][0], barb_increments=dict(half=10, full=20, flag=100))
+""",
+    "jet": "plt.imshow(np.eye(3), cmap='jet')",
+    "gouraud": "plt.pcolormesh(x, x, np.eye(5), shading='gouraud')",
+    "streamplot": """
+Y, X = np.mgrid[-3:3:100j, -3:3:100j]
+U, V = -1 - X**2 + Y, 1 + X - Y**2
+speed = np.sqrt(U**2 + V**2)
+fig, axs = plt.subplots(1, 2)
+strm = axs[0].streamplot(X, Y, U, V, color=U, linewidth=2, cmap='autumn')
+fig.colorbar(strm.lines)
+axs[1].streamplot(X, Y, U, V, density=0.6, color='k', linewidth=5 * speed / speed.max())
+""",
+    "triangles": """
+r, angles = np.meshgrid(np.linspace(0.3, 1, 6), np.linspace(0, 2 * np.pi, 24, endpoint=False))
+px, py = (r * np.cos(angles)).flatten(), (r * np.sin(angles)).flatten()
+plt.gca().set_aspect('equal')
+tcf = plt.tricontourf(px, py, px * py, levels=7)
+plt.colorbar(tcf)
+plt.tricontour(px, py, px * py, colors='k', levels=7)
+plt.triplot(px, py, 'bo-', lw=1)
+plt.tripcolor(px, py, px * py, shading='gouraud')
+""",
+    "signals": """
+dt = 0.01
+t = np.arange(0, 10, dt)
+s = 0.1 * np.sin(2 * np.pi * t) + np.random.default_rng(1).normal(size=t.size)
+fig, axs = plt.subplots(2, 3)
+axs[0, 0].psd(s, NFFT=512, Fs=1 / dt)
+axs[0, 1].magnitude_spectrum(s, Fs=1 / dt, scale='dB', color='C1')
+Pxx, freqs, bins, im = axs[0, 2].specgram(s, NFFT=256, Fs=1 / dt)
+axs[1, 0].xcorr(s, s, usevlines=True, maxlags=50, normed=True, lw=2)
+axs[1, 1].cohere(s, t, NFFT=256, Fs=1 / dt)
+axs[1, 2].csd(s, t, NFFT=256, Fs=1 / dt)
+assert Pxx.shape == (129, len(bins))
+""",
+    "a bar below": "plt.colorbar(plt.imshow(np.eye(3)), orientation='horizontal', label='units')",
+    "a bar of its own": "fig, ax = plt.subplots(1, 2); fig.colorbar(ax[0].imshow(np.eye(3)), cax=ax[1], orientation='vertical')",
+    "a shared bar": """
+fig, axs = plt.subplots(2, 2)
+for ax in axs.flat:
+    pcm = ax.pcolormesh(np.random.default_rng(1).random((20, 20)), cmap='RdBu_r')
+fig.colorbar(pcm, ax=axs[1, :], location='bottom', shrink=0.6)
+fig.colorbar(pcm, ax=axs, extend='both').set_ticks([0, 0.5, 1], labels=['low', 'middle', 'high'])
+""",
+    "a bar of nothing": """
+import importlib
+cm, colors = (importlib.import_module(plt.__name__.replace('pyplot', m)) for m in ('cm', 'colors'))
+fig, ax = plt.subplots(layout='constrained') if 'matplotlib' in plt.__name__ else plt.subplots()
+fig.colorbar(cm.ScalarMappable(norm=colors.Normalize(vmin=5, vmax=10), cmap='cool'), ax=ax, orientation='horizontal', label='Some Units')
+bar = fig.colorbar(cm.ScalarMappable(colors.BoundaryNorm([1, 2, 4, 8], 256), 'viridis'), ax=ax, spacing='proportional', drawedges=True)
+bar.ax.set_ylabel('steps')
+""",
+    "a surface with a bar": """
+X, Y = np.meshgrid(x, x)
+fig = plt.figure()
+surf = fig.add_subplot(projection='3d').plot_surface(X, Y, X * Y, cmap='coolwarm', linewidth=0, antialiased=False)
+fig.colorbar(surf, shrink=0.5, aspect=5)
+""",
+    "triangles in space": """
+r, angles = np.linspace(0.125, 1.0, 8), np.linspace(0, 2 * np.pi, 36, endpoint=False)[..., np.newaxis]
+px, py = np.append(0, (r * np.cos(angles)).flatten()), np.append(0, (r * np.sin(angles)).flatten())
+ax = plt.figure().add_subplot(projection='3d')
+ax.plot_trisurf(px, py, np.sin(-px * py), linewidth=0.2, antialiased=True)
+ax.tricontour(px, py, np.sin(-px * py), cmap='coolwarm')
+ax.view_init(elev=45.0)
+""",
+    "contours in space": """
+X, Y = np.meshgrid(np.linspace(-30, 30, 30), np.linspace(-30, 30, 30))
+Z = 90 * np.exp(-((X / 12) ** 2) - (Y / 12) ** 2)
+ax = plt.figure().add_subplot(projection='3d')
+ax.plot_surface(X, Y, Z, edgecolor='royalblue', lw=0.5, rstride=8, cstride=8, alpha=0.3)
+ax.contourf(X, Y, Z, zdir='z', offset=-100, cmap='coolwarm')
+ax.contour(X, Y, Z, zdir='x', offset=-40, cmap='coolwarm')
+ax.contour(X, Y, Z, zdir='y', offset=40, cmap='coolwarm')
+ax.contour(X, Y, Z, extend3d=True, cmap='coolwarm')
+ax.set(xlim=(-40, 40), ylim=(-40, 40), zlim=(-100, 100), xlabel='X', ylabel='Y', zlabel='Z')
+""",
+    "arrows in space": """
+X, Y, Z = np.meshgrid(np.arange(-0.8, 1, 0.4), np.arange(-0.8, 1, 0.4), np.arange(-0.8, 1, 0.8))
+ax = plt.figure().add_subplot(projection='3d')
+ax.quiver(X, Y, Z, np.sin(X), np.cos(Y), Z, length=0.1, normalize=True, arrow_length_ratio=0.5, color='r')
+""",
+    "voxels": """
+i, j, k = np.indices((8, 8, 8))
+cube1, cube2 = (i < 3) & (j < 3) & (k < 3), (i >= 5) & (j >= 5) & (k >= 5)
+link = abs(i - j) + abs(j - k) + abs(k - i) <= 2
+colors = np.empty(link.shape, dtype=object)
+colors[link], colors[cube1], colors[cube2] = 'red', 'blue', 'green'
+ax = plt.figure().add_subplot(projection='3d')
+ax.voxels(cube1 | cube2 | link, facecolors=colors, edgecolor='k')
+""",
+    "stems and bars in space": """
+theta = np.linspace(0, 2 * np.pi, 20)
+fig, (ax, bx) = plt.subplots(1, 2, subplot_kw=dict(projection='3d'))
+ax.stem(np.cos(theta), np.sin(theta), theta, linefmt='grey', markerfmt='D', bottom=np.pi, orientation='x')
+for c, z in zip(['r', 'g'], [1, 0]):
+    bx.bar(x, x + 1, zs=z, zdir='y', color=c, alpha=0.8)
+bx.errorbar(x, x, x, zerr=0.2, yerr=0.1, errorevery=2, fmt='o', capsize=2)
+bx.plot(x, x, zs=0, zdir='z', label='curve in (x, y)')
+bx.scatter(x, x, zs=0, zdir='y', c='k', depthshade=False)
+bx.legend()
+bx.view_init(elev=20.0, azim=-35, roll=0)
+""",
+    "polygons in space": """
+cols, art = lib('collections'), lib('mpl_toolkits.mplot3d.art3d', 'art3d')
+ax = plt.figure().add_subplot(projection='3d')
+verts = [[(0, 0), *zip(x, np.sin(x + k) + 2), (4, 0)] for k in range(4)]
+ax.add_collection3d(cols.PolyCollection(verts, facecolors=['r', 'g', 'b', 'y'], alpha=0.7), zs=range(4), zdir='y')
+ax.add_collection3d(art.Poly3DCollection([[(0, 0, 0), (1, 0, 0), (0, 1, 1)]], edgecolors='k', facecolors='c'))
+ax.add_collection3d(art.Line3DCollection([[(0, 0, 0), (1, 0, 2)], [(0, 1, 0), (1, 1, 2)]], colors=['r', 'b']))
+ax.fill_between(x, 0, np.sin(x), x, 1, np.cos(x), alpha=0.5, edgecolor='k')
+ax.set(xlim=(0, 4), ylim=(0, 4), zlim=(0, 4))
+""",
+    "a line of many colours": """
+t = np.linspace(0, 3 * np.pi, 200)
+points = np.array([t, np.sin(t)]).T.reshape(-1, 1, 2)
+segments = np.concatenate([points[:-1], points[1:]], axis=1)
+fig, ax = plt.subplots()
+lc = lib('collections').LineCollection(segments, cmap='viridis', norm=lib('colors').Normalize(-1, 1))
+lc.set_array(np.cos(t[:-1]))
+lc.set_linewidth(2)
+line = ax.add_collection(lc)
+fig.colorbar(line, ax=ax)
+ax.set_xlim(t.min(), t.max())
+ax.set_ylim(-1.1, 1.1)
+""",
+    "light on a map": """
+Z = np.add.outer(np.sin(np.linspace(0, 6, 40)), np.cos(np.linspace(0, 6, 50)))
+ls = lib('colors').LightSource(azdeg=315, altdeg=45)
+fig, axs = plt.subplots(1, 2)
+axs[0].imshow(ls.hillshade(Z, vert_exag=10), cmap='gray')
+axs[1].imshow(ls.shade(Z, cmap=plt.get_cmap('gist_earth'), vert_exag=10, blend_mode='soft'))
+X, Y = np.meshgrid(np.arange(50), np.arange(40))
+ax = plt.figure().add_subplot(projection='3d')
+rgb = ls.shade(Z, cmap=plt.get_cmap('gist_earth'), vert_exag=0.1, blend_mode='soft')
+ax.plot_surface(X, Y, Z, rstride=1, cstride=1, facecolors=rgb, linewidth=0, antialiased=False, shade=False)
+""",
+    "a legend of numbers": """
+fig, ax = plt.subplots()
+scatter = ax.scatter(noise[:45], noise[45:90], c=np.arange(45) % 4, s=np.arange(45) * 5, alpha=0.6)
+ax.legend(*scatter.legend_elements(), loc='lower left')
+scatter.legend_elements(prop='sizes', num=5, fmt='$ {x:.2f}', func=lambda s: np.sqrt(s / 0.3) / 3, color=scatter.cmap(0.7))
+assert scatter.norm.vmax == 3
+scatter.norm.vmax = 5
+assert scatter.get_clim() == (0, 5)
+""",
     "log scale": "plt.plot(x, x); plt.yscale('log'); plt.semilogx(x + 1, x); plt.loglog(x + 1, x + 1, base=2); plt.xscale('symlog', linthresh=1)",
     "two axes": """
 fig, ax1 = plt.subplots()
@@ -376,25 +559,25 @@ NOT_YET = {
     "a filled half": "plt.plot(x, x, 'o', fillstyle='left')",
     "a sketch": "plt.plot(x, x, marker='$a$')",
     "vertices of a table": "plt.table([['a']], edges='BRTL')",
-    "gouraud": "plt.pcolormesh(x, x, np.eye(5), shading='gouraud')",
-    "two bars": "im = plt.imshow(np.eye(3)); plt.colorbar(im); plt.colorbar(im)",
-    "jet": "plt.imshow(np.eye(3), cmap='jet')",
-    "streamplot": "plt.streamplot(x, x, np.ones((5, 5)), np.ones((5, 5)))",
-    "colour map": "plt.scatter(x, x, c=x, cmap='viridis')",
-    "contours in space": "plt.figure().add_subplot(projection='3d').contour(*np.meshgrid(x, x), np.eye(5))",
     "serifs": "plt.rcParams['font.family'] = 'serif'; plt.plot(x, x)",
-    "step histogram": "plt.hist(noise, histtype='step')",
 }
 
 
 def run(module, code):
     plt = importlib.import_module(module)
     plt.close("all")
+
+    def lib(name, ours=None):
+        """A module beside pyplot."""
+        full = name if "." in name else f"matplotlib.{name}"
+        return importlib.import_module(full if "matplotlib" in module else f"vizers.{ours or name}")
+
     names = {
         "plt": plt,
         "np": np,
         "io": io,
         "importlib": importlib,
+        "lib": lib,
         "x": np.arange(5),
         "noise": np.random.default_rng(0).normal(size=300),
     }

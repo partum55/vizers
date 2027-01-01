@@ -1,4 +1,4 @@
-use crate::artists::{Artist, same_length};
+use crate::artists::{Artist, Colors, same_length};
 use crate::axis::Axis;
 use crate::color::Color;
 use crate::data::Data;
@@ -282,6 +282,12 @@ impl Axes {
             marker: turn.marker.unwrap_or(look.marker),
             hollow: false,
         }
+    }
+
+    /// What a colour bar of artist `i` shows.
+    pub(crate) fn colors_of(&self, i: usize, style: &Style) -> Option<Colors<'_>> {
+        let artist = self.artists.get(i)?;
+        artist.colors(style, &self.look(style, artist.common().series))
     }
 
     /// The axis in this direction: 0, 1 or 2.

@@ -1,6 +1,6 @@
 //! The files that a picture can be written to.
 
-use std::io::{Cursor, Write as _};
+use std::io::Write as _;
 use std::path::Path as FilePath;
 
 use flate2::Compression;
@@ -175,56 +175,6 @@ impl Image {
                 format.name()
             ))),
         }
-    }
-
-    /// The pixels of a PNG or a WebP.
-    pub fn read(bytes: &[u8]) -> Result<Self> {
-        let wrong = |e: &dyn std::fmt::Display| {
-            Error::value(format!("this is not a picture that can be read: {e}"))
-        };
-        if bytes.starts_with(b"RIFF") {
-            let mut reader =
-                image_webp::WebPDecoder::new(Cursor::new(bytes)).map_err(|e| wrong(&e))?;
-            let (width, height) = reader.dimensions();
-            let size = reader.output_buffer_size().unwrap_or(0);
-            let mut pixels = vec![0; size];
-            reader.read_image(&mut pixels).map_err(|e| wrong(&e))?;
-            if !reader.has_alpha() {
-                let (rgb, _) = pixels.as_chunks::<3>();
-                pixels = rgb.iter().flat_map(|[r, g, b]| [*r, *g, *b, 255]).collect();
-            }
-            return Ok(Self {
-                width,
-                height,
-                pixels,
-            });
-        }
-        let mut decoder = png::Decoder::new(Cursor::new(bytes));
-        decoder.set_transformations(png::Transformations::normalize_to_color8());
-        let mut reader = decoder.read_info().map_err(|e| wrong(&e))?;
-        let size = reader
-            .output_buffer_size()
-            .ok_or_else(|| wrong(&"it is too large"))?;
-        let mut pixels = vec![0; size];
-        let info = reader.next_frame(&mut pixels).map_err(|e| wrong(&e))?;
-        pixels.truncate(info.buffer_size());
-        let pixels = match info.color_type {
-            png::ColorType::Rgba => pixels,
-            png::ColorType::Rgb => {
-                let (rgb, _) = pixels.as_chunks::<3>();
-                rgb.iter().flat_map(|[r, g, b]| [*r, *g, *b, 255]).collect()
-            }
-            png::ColorType::GrayscaleAlpha => {
-                let (grey, _) = pixels.as_chunks::<2>();
-                grey.iter().flat_map(|[g, a]| [*g, *g, *g, *a]).collect()
-            }
-            _ => pixels.iter().flat_map(|g| [*g, *g, *g, 255]).collect(),
-        };
-        Ok(Self {
-            width: info.width,
-            height: info.height,
-            pixels,
-        })
     }
 }
 

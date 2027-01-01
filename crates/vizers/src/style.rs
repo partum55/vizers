@@ -562,6 +562,22 @@ fn colors(colors: [u32; 8]) -> Vec<Look> {
 }
 
 impl Style {
+    /// This colour for lines and points.
+    pub(crate) fn color(&self, paint: Paint) -> Color {
+        match paint {
+            Paint::Fixed(color) => color,
+            Paint::Cycle(i) => self.look(i).color,
+        }
+    }
+
+    /// This colour for areas, such as bars.
+    pub(crate) fn area_color(&self, paint: Paint) -> Color {
+        match paint {
+            Paint::Fixed(color) => color,
+            Paint::Cycle(i) => self.look(i).area,
+        }
+    }
+
     /// The names of the built-in styles.
     pub const NAMES: [&str; 4] = ["simple", "dark", "mono", "minimal"];
 

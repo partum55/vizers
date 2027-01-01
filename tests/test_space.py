@@ -194,7 +194,7 @@ def test_gaps_and_one_value_a_row(ax):
 
 def test_colors(ax):
     x, y = grid(8)
-    assert "#440154" in _hex(ax, lambda: ax.scatter([0, 1], [0, 1], [0, 1], c=[1, 2]))
+    assert "#440154" in _hex(ax, lambda: ax.scatter([0, 1], [0, 1], [0, 1], c=[1, 2], cmap="viridis"))
     assert "#440154" in _hex(ax, lambda: ax.plot_surface(x, y, nm.maximum(x, 0), cmap="viridis", shade=False))
     assert "#ff0000" in _hex(ax, lambda: ax.plot_surface(x, y, x, color="red", shade=False, edgecolor="none"))
     assert "#0000ff" in _hex(ax, lambda: ax.plot_surface(x, y, x, edgecolor="blue", linewidth=0.5))
@@ -251,16 +251,14 @@ def test_clear_keeps_the_axes_in_space(ax):
 
 def test_what_is_not_there_says_so(ax):
     for call in [
-        lambda: ax.bar([1], [1]),
         lambda: ax.hist([1, 2]),
-        lambda: ax.plot([0], [0], [0], zdir="x"),
+        lambda: ax.view_init(vertical_axis="x"),
         lambda: ax.set_aspect(2),
     ]:
         with pytest.raises(NotImplementedError):
             call()
     for call in [
-        lambda: ax.view_init(roll=10),
-        lambda: ax.plot_surface(*grid(3), grid(3)[0], facecolors=["r"]),
+        lambda: ax.plot_surface(*grid(3), grid(3)[0], hatch="/"),
         lambda: ax.scatter([0], [0], [0], cmap="viridis"),
     ]:
         with pytest.raises(TypeError):
