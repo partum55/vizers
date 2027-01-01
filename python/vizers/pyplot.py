@@ -8,7 +8,7 @@ from .colors import colormaps as cm
 from .colors import get_cmap
 
 __all__ = [
-    "axes", "axis", "bar", "cla", "clf", "close", "cm", "figure", "gca", "gcf", "get_cmap", "get_fignums", "grid", "hist", "legend",
+    "axes", "axis", "bar", "cla", "clf", "close", "cm", "figlegend", "figtext", "figure", "gca", "gcf", "get_cmap", "get_fignums", "grid", "hist", "legend",
     "plot",
     "savefig", "scatter", "show", "style", "subplot", "subplots", "subplots_adjust", "suptitle", "tick_params",
     "tight_layout", "title", "xlabel", "xlim", "xticks", "ylabel", "ylim", "yticks",
@@ -113,7 +113,15 @@ def savefig(fname, **kwargs):
 
 
 def suptitle(t, **kwargs):
-    gcf().suptitle(t, **kwargs)
+    return gcf().suptitle(t, **kwargs)
+
+
+def figtext(x, y, s, fontdict=None, **kwargs):
+    return gcf().text(x, y, s, fontdict, **kwargs)
+
+
+def figlegend(*args, **kwargs):
+    return gcf().legend(*args, **kwargs)
 
 
 def tight_layout(**_):
@@ -140,20 +148,20 @@ def hist(x, bins=None, range=None, density=False, **kwargs):
     return gca().hist(x, bins, range, density, **kwargs)
 
 
-def title(label, **kwargs):
-    gca().set_title(label, **kwargs)
+def title(label, *args, **kwargs):
+    return gca().set_title(label, *args, **kwargs)
 
 
-def xlabel(label, **kwargs):
-    gca().set_xlabel(label, **kwargs)
+def xlabel(label, *args, **kwargs):
+    return gca().set_xlabel(label, *args, **kwargs)
 
 
-def ylabel(label, **kwargs):
-    gca().set_ylabel(label, **kwargs)
+def ylabel(label, *args, **kwargs):
+    return gca().set_ylabel(label, *args, **kwargs)
 
 
 def legend(*args, **kwargs):
-    gca().legend(*args, **kwargs)
+    return gca().legend(*args, **kwargs)
 
 
 def grid(visible=None, which="major", axis="both", **kwargs):

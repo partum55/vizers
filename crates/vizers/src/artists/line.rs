@@ -249,6 +249,30 @@ impl Artist for Line {
         Some(Box::new(tween::lines(self, to.get()?, t, style)))
     }
 
+    fn obstacles(&self, chart: &Chart, out: &mut Vec<Rect>) {
+        const STEP: f64 = 5.0;
+        let Some(stroke) = self.stroke(chart) else {
+            return;
+        };
+        let place = |i: usize| {
+            let at = [self.x[i], self.y[i], self.z.as_ref().map_or(0.0, |z| z[i])];
+            chart.place(at, 0.0).map(|p| p.0)
+        };
+        let points: Vec<Point> = (0..self.x.len()).filter_map(place).collect();
+        let wide = stroke.width.max(STEP);
+        for pair in thin(&points, STEP).windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            let steps = ((b.x - a.x).hypot(b.y - a.y) / STEP)
+                .ceil()
+                .clamp(1.0, 500.0);
+            for k in 0..steps as u32 {
+                let t = (f64::from(k) + 0.5) / steps;
+                let p = Point::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+                out.push(Rect::new(p.x - wide / 2.0, p.y - wide / 2.0, wide, wide));
+            }
+        }
+    }
+
     fn sample_width(&self, text_size: f64) -> f64 {
         1.5 * text_size
     }

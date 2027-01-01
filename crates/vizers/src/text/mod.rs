@@ -14,8 +14,10 @@ use skrifa::instance::{LocationRef, Size};
 use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::{FontRef, GlyphId, MetadataProvider};
 
+use crate::color::Color;
 use crate::error::Result;
 use crate::geom::{Path, Point, Step};
+use crate::scene::Shape;
 use parse::Piece;
 
 /// The height of a capital letter or a digit, per size.
@@ -177,6 +179,15 @@ impl Line {
         ] {
             *length *= scale;
         }
+    }
+
+    /// It as a shape from the origin; `None` if there is nothing to see.
+    pub fn shape(&self, color: Color) -> Option<Shape> {
+        (!self.path.is_empty()).then(|| Shape {
+            text: Some(self.text.clone()),
+            letters: self.letters.clone(),
+            ..Shape::filled(self.path.clone(), color)
+        })
     }
 
     pub fn size(&self) -> f64 {

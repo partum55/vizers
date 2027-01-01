@@ -7,6 +7,7 @@ mod convert;
 mod fields;
 mod space;
 mod stats;
+mod text;
 
 use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
@@ -14,6 +15,7 @@ use pyo3::types::PyBytes;
 use vizers::{Axes, Axis, Background, Legend, LineFormat, Output, Scene, Share, Style};
 
 use crate::convert::{Floats, align, background, size, style, wrong};
+use crate::text::Words;
 
 #[pyclass(module = "vizers._vizers")]
 pub struct Figure(pub vizers::Figure);
@@ -72,7 +74,7 @@ impl Figure {
             }
             "dpi" => self.0.dpi = size(value)?,
             "style" => self.0.style = style(value)?,
-            "title" => self.0.title = value.extract()?,
+            "title" => self.0.title = value.extract::<Words>()?.0,
             _ => return Err(PyValueError::new_err(format!("a figure has no {key:?}"))),
         }
         Ok(())
@@ -109,8 +111,12 @@ impl Figure {
 
     /// Empties the figure.
     fn clear(&mut self) {
-        self.0.axes.clear();
-        self.0.title.clear();
+        self.0 = vizers::Figure {
+            size: self.0.size,
+            dpi: self.0.dpi,
+            style: self.0.style.clone(),
+            ..vizers::Figure::new()
+        };
     }
 
     /// Empties one axes, which keeps its place.
@@ -146,7 +152,7 @@ impl Figure {
     fn set_axes(&mut self, ax: usize, key: &str, value: &Bound<'_, PyAny>) -> PyResult<()> {
         let ax = self.axes(ax)?;
         match key {
-            "title" => ax.title = value.extract()?,
+            "title" => ax.title = value.extract::<Words>()?.0,
             "title_align" => ax.title_align = align(&value.extract::<String>()?)?,
             "hide_axes" => ax.hide_axes = value.extract()?,
             "aspect" => ax.aspect = value.extract()?,
@@ -168,7 +174,7 @@ impl Figure {
     ) -> PyResult<()> {
         let axis = self.axis(ax, axis)?;
         match key {
-            "label" => axis.label = value.extract()?,
+            "label" => axis.label = value.extract::<Words>()?.0,
             "limits" => {
                 let (first, last) = value.extract()?;
                 axis.set_limits(first, last);

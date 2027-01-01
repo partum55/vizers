@@ -1,5 +1,7 @@
 //! Every line and letter of a figure.
 
+use std::cell::OnceCell;
+
 use rayon::prelude::*;
 
 use super::around;
@@ -10,7 +12,7 @@ use super::measure::{
     Direct, Measure, Page, SIDE_GAP, TICK_GAP, arrange, bar_label, end_label, line_ends, stacked,
     title_gap, wrap, written,
 };
-use crate::artists::{Bars, Common, Line};
+use crate::artists::{self, Bars, Common, Line, Text};
 use crate::axes::{Align, Axes};
 use crate::color::{Color, Paint};
 use crate::geom::{Path, Point, Rect};
@@ -78,6 +80,7 @@ pub fn scenes(pages: &[Page], style: &Style) -> Vec<Scene> {
                     space: Space::new(ax.view, *rect),
                     page: Rect::new(0.0, 0.0, width, height),
                     m,
+                    texts: OnceCell::new(),
                 })
                 .collect();
             for chart in &charts {
@@ -88,6 +91,8 @@ pub fn scenes(pages: &[Page], style: &Style) -> Vec<Scene> {
             {
                 block.draw(asked, chart, &figure.axes, at, &mut shapes);
             }
+            let whole = Rect::new(0.0, 0.0, width, height);
+            artists::on_figure(&figure.texts, style, whole, &mut shapes);
             Scene {
                 width,
                 height,
@@ -118,20 +123,9 @@ fn write_turned(
     color: Color,
     degrees: f64,
 ) {
-    if line.path.is_empty() {
-        return;
-    }
     let back = Point::new(-align * line.width, 0.0);
-    let shape = Shape {
-        text: Some(line.text.clone()),
-        letters: line
-            .letters
-            .iter()
-            .map(|l| l.moved(1.0, 0.0, back))
-            .collect(),
-        ..Shape::filled(line.path.translated(-align * line.width, 0.0), color)
-    };
-    shapes.push(shape.moved(1.0, degrees, at));
+    let shape = line.shape(color);
+    shapes.extend(shape.map(|s| s.moved(1.0, 0.0, back).moved(1.0, degrees, at)));
 }
 
 /// Writes lines over each other from `top`, at the left, in the middle or at the right of a rectangle. Gives where they end.
@@ -202,6 +196,8 @@ pub struct Chart<'a> {
     /// The whole figure.
     pub page: Rect,
     pub(super) m: &'a Measure,
+    /// Where the words of the artists are, by their numbers, from when they are first asked for.
+    pub(super) texts: OnceCell<Vec<Option<artists::Set>>>,
 }
 
 /// Where something is on the page, and the key to draw it by.
@@ -285,6 +281,16 @@ impl Chart<'_> {
             x += width + SIDE_GAP;
         }
         self.words(out);
+    }
+
+    /// Where words that are one of the artists are.
+    pub(crate) fn words_of(&self, text: &Text) -> Option<&artists::Set> {
+        let all = &self.ax.artists;
+        let i = all
+            .iter()
+            .position(|a| a.get::<Text>().is_some_and(|t| std::ptr::eq(t, text)))?;
+        let places = self.texts.get_or_init(|| artists::places(self, all));
+        places.get(i)?.as_ref()
     }
 
     /// Whether something covers the whole chart.

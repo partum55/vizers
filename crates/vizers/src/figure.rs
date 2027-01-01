@@ -1,5 +1,6 @@
 use std::path::Path as FilePath;
 
+use crate::artists::Text;
 use crate::axes::{Align, Axes, Cell, Places};
 use crate::color::Color;
 use crate::error::{Error, Result};
@@ -82,6 +83,8 @@ pub struct Figure {
     pub title_align: Align,
     /// The names in all charts, together over them or beside them.
     pub legend: Option<Legend>,
+    /// What is written on it, over the charts.
+    pub texts: Vec<Text>,
     pub axes: Vec<Axes>,
 }
 
@@ -95,6 +98,7 @@ impl Default for Figure {
             title_font: Font::default(),
             title_align: Align::Left,
             legend: None,
+            texts: Vec::new(),
             axes: Vec::new(),
         }
     }

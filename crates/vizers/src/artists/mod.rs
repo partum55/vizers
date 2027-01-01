@@ -19,6 +19,7 @@ mod scale;
 mod scatter;
 mod stems;
 mod surface;
+mod text;
 mod violins;
 
 use std::any::Any;
@@ -38,6 +39,8 @@ pub use scale::{ColorBar, Shaded, Shades};
 pub use scatter::Scatter;
 pub use stems::Stems;
 pub use surface::{Sheet, Surface, Wires};
+pub use text::{Across, Ground, Panel, PanelShape, Spot, Text, Up};
+pub(crate) use text::{Set, on_figure, places};
 pub use violins::{Side, Violins};
 
 use crate::axes::Axes;
@@ -127,6 +130,9 @@ pub trait Artist: Object + Debug + Send + Sync {
     ) -> Option<Box<dyn Artist>> {
         None
     }
+
+    /// What words that look for a place should not cover, as boxes on the page.
+    fn obstacles(&self, _chart: &Chart, _out: &mut Vec<Rect>) {}
 
     /// Draws into that room.
     fn draw_side(&self, _chart: &Chart, _area: Rect, _out: &mut Vec<Shape>) {}

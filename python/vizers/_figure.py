@@ -134,44 +134,6 @@ class Axes(*_charts.MIXINS):
         counts, edges, index = self.figure._core.histogram(self._index, data, bins, range, bool(density))
         return numbers(counts), numbers(edges), self._add(BarContainer, index, look)
 
-    # ------------------------------------------------------------------------------------------------------ words
-
-    def set_title(self, label, loc="left", **rest):
-        only("set_title", rest)
-        self._set("title_align", loc)
-        self._set("title", str(label))
-
-    def set_xlabel(self, label, **rest):
-        only("set_xlabel", rest)
-        self._axis(0, "label", str(label))
-
-    def set_ylabel(self, label, **rest):
-        only("set_ylabel", rest)
-        self._axis(1, "label", str(label))
-
-    def legend(self, *args, loc=None, frameon=None, ncols=None, ncol=None, **rest):
-        """Names the series above the chart, or inside it at `loc`.
-
-        `frameon`, `ncols` and `ncol` change nothing: there is no frame, and the names take the room that there is.
-        """
-        only("legend", [k for k in rest if k not in ("labels", "handles")])
-        handles = rest.get("handles") or (args[0] if len(args) == 2 else None)
-        labels = rest.get("labels") or (args[-1] if args else None)
-        if handles is not None:
-            handles = list(handles)
-            for artist in self._artists:
-                if all(artist is not h for h in handles):
-                    artist._put("label", "")
-        if labels is not None:
-            shown = handles or [a for a in self._artists if not a._label.startswith("_")]
-            for artist, label in zip(shown, labels):
-                artist.set_label(label)
-        self._set("legend", "best" if loc in (None, 0) else loc)
-
-    def get_legend_handles_labels(self):
-        named = [a for a in self._artists if a._label and not a._label.startswith("_")]
-        return named, [a._label for a in named]
-
     # ------------------------------------------------------------------------------------------------------- axes
 
     def _set_limits(self, axis, low, high):
@@ -393,10 +355,6 @@ class Figure(*_charts.FIGURE_MIXINS):
         if nrows == 1 or ncols == 1:
             return AxesRow(charts)
         return AxesGrid(rows)
-
-    def suptitle(self, t, **rest):
-        only("suptitle", rest)
-        self._core.set("title", str(t))
 
     def clear(self):
         self._core.clear()

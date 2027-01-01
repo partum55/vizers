@@ -12,6 +12,7 @@ use crate::{Figure, added, fields, stats};
 pub type Setter = fn(&mut (dyn Artist + 'static), &str, &Bound<'_, PyAny>) -> PyResult<bool>;
 
 pub const SETTERS: &[Setter] = &[
+    crate::text::text,
     common,
     line,
     scatter,
@@ -40,7 +41,7 @@ fn common(
 ) -> PyResult<bool> {
     let a = artist.common_mut();
     match key {
-        "label" => a.label = value.extract()?,
+        "label" => a.label = value.extract::<crate::text::Words>()?.0,
         "alpha" => a.alpha = value.extract()?,
         "zorder" => a.zorder = value.extract()?,
         "visible" => a.visible = value.extract()?,
