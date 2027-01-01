@@ -17,4 +17,5 @@ All notable changes to this project will be documented in this file.
 - Charts in space with `projection="3d"`: lines, points, surfaces, wireframes and boxes. What is in front hides what is behind,
   also where surfaces cross, in PNG and SVG alike.
 - `vizers.animation`: `FuncAnimation`, and `Transition` between states of a chart with easing.
-- Animations as transparent GIF, as MP4 and as animated PNG, with axes that stand still and nothing to install.
+- Animations as transparent GIF, as MP4 and as animated PNG, with axes and colours that stand still and nothing to
+  install.

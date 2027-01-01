@@ -207,6 +207,14 @@ impl Artist for Arrows {
         &mut self.common
     }
 
+    fn shades_end(&self) -> Option<(f64, f64)> {
+        self.numbers.as_ref().and(self.shades.ends())
+    }
+
+    fn end_shades(&mut self, ends: (f64, f64)) {
+        self.shades.end_at(ends);
+    }
+
     fn extent(&self, axis: usize, _: Scope, extent: &mut Extent) {
         let (at, by) = match axis {
             0 => (&self.x, &self.u),

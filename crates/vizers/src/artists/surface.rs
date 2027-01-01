@@ -122,6 +122,15 @@ impl Surface {
         self
     }
 
+    /// The heights of the first and the last colour.
+    fn ends(&self) -> (f64, f64) {
+        let heights = || self.sheet.z.iter().copied().filter(|z| z.is_finite());
+        (
+            (self.range.0).unwrap_or_else(|| heights().fold(f64::INFINITY, f64::min)),
+            (self.range.1).unwrap_or_else(|| heights().fold(f64::NEG_INFINITY, f64::max)),
+        )
+    }
+
     fn colors(&self, chart: &Chart) -> Ramp {
         match (&self.map, self.color) {
             (Some(map), _) => Ramp::Map(map.clone()),
@@ -255,6 +264,15 @@ impl Artist for Surface {
         &mut self.common
     }
 
+    fn shades_end(&self) -> Option<(f64, f64)> {
+        let open = self.range.0.is_none() || self.range.1.is_none();
+        open.then(|| self.ends()).filter(|(lo, hi)| lo <= hi)
+    }
+
+    fn end_shades(&mut self, ends: (f64, f64)) {
+        self.range = (self.range.0.or(Some(ends.0)), self.range.1.or(Some(ends.1)));
+    }
+
     fn extent(&self, axis: usize, _: Scope, extent: &mut Extent) {
         self.sheet.extent(axis, extent);
     }
@@ -263,9 +281,7 @@ impl Artist for Surface {
         let (s, map) = (&self.sheet, self.colors(chart));
         let [rows, columns] = [(s.rows(), 0), (s.columns, 1)]
             .map(|(n, i)| every(n, self.steps[i].unwrap_or_else(|| step_for(n, Self::MOST))));
-        let finite = || s.z.iter().copied().filter(|z| z.is_finite());
-        let lo = (self.range.0).unwrap_or_else(|| finite().fold(f64::INFINITY, f64::min));
-        let hi = (self.range.1).unwrap_or_else(|| finite().fold(f64::NEG_INFINITY, f64::max));
+        let (lo, hi) = self.ends();
         let edge = self
             .edge
             .filter(|e| e.a > 0 && self.edge_width > 0.0)

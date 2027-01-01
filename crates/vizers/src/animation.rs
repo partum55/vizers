@@ -1,5 +1,7 @@
 //! A figure as a function of time, and its way into a file.
 
+use std::borrow::Cow;
+use std::collections::HashMap;
 use std::path::Path as FilePath;
 
 use rayon::prelude::*;
@@ -126,19 +128,19 @@ impl Transition {
                 )));
             }
         }
-        let first = self
-            .states
+        let states = with_same_shades(&self.states);
+        let first = states
             .first()
             .ok_or_else(|| Error::value("a transition needs at least one state"))?;
         let style = &first.style;
         // Everything in between is between the states, so their limits hold for it too.
-        let limits = layout::limits_of_all(&self.states, style);
+        let limits = layout::limits_of_all(&states, style);
         let steps = (self.seconds * self.fps).round().max(1.0) as usize;
 
         let mut shots: Vec<(Figure, Vec<Limits>, f64)> = Vec::new();
-        for (i, state) in self.states.iter().enumerate() {
+        for (i, state) in states.iter().enumerate() {
             if i > 0 {
-                let way = Passage::new(&self.states[i - 1], state);
+                let way = Passage::new(&states[i - 1], state);
                 shots.par_extend((1..steps).into_par_iter().map(|k| {
                     let t = self.easing.at(k as f64 / steps as f64);
                     let limits = between(&limits[i - 1], &limits[i], t);
@@ -275,9 +277,43 @@ impl Film {
     }
 }
 
+/// Figures whose colours for numbers hold the data of all of them, as their axes do: a colour is the same number in each.
+fn with_same_shades(figures: &[Figure]) -> Cow<'_, [Figure]> {
+    let mut all: HashMap<(usize, usize), (f64, f64)> = HashMap::new();
+    let mut differ = false;
+    for figure in figures {
+        for (i, ax) in figure.axes.iter().enumerate() {
+            for (k, artist) in ax.artists.iter().enumerate() {
+                let Some(own) = artist.shades_end() else {
+                    continue;
+                };
+                let ends = all.entry((i, k)).or_insert(own);
+                differ |= *ends != own;
+                *ends = (ends.0.min(own.0), ends.1.max(own.1));
+            }
+        }
+    }
+    if !differ {
+        return Cow::Borrowed(figures);
+    }
+    let mut figures = figures.to_vec();
+    for figure in &mut figures {
+        for (i, ax) in figure.axes.iter_mut().enumerate() {
+            for (k, artist) in ax.artists.iter_mut().enumerate() {
+                if let (Some(_), Some(ends)) = (artist.shades_end(), all.get(&(i, k))) {
+                    artist.end_shades(*ends);
+                }
+            }
+        }
+    }
+    Cow::Owned(figures)
+}
+
 /// Figures that follow each other, as shapes in the style of the first. The axes hold the data of all of them and have the same
-/// place on every page, so they stand still while the data moves. Limits that were set are each figure's own.
+/// place on every page, so they stand still while the data moves, and colours for numbers hold all data too. Limits that were set
+/// are each figure's own.
 pub fn frames(figures: &[Figure]) -> Vec<Scene> {
+    let figures = &with_same_shades(figures)[..];
     let Some(style) = figures.first().map(|f| &f.style) else {
         return Vec::new();
     };
@@ -293,6 +329,9 @@ pub fn frames(figures: &[Figure]) -> Vec<Scene> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::artists::Shaded;
+    use crate::matrix::Matrix;
+    use crate::norm::Norm;
     use crate::style::Style;
 
     const STYLES: [&str; 4] = ["simple", "dark", "mono", "minimal"];
@@ -384,6 +423,54 @@ mod tests {
                     "{word}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn a_colour_is_the_same_number_in_every_frame() {
+        let figure = |high: f64, max: Option<f64>| {
+            let mut f = Figure::subplots(1, 2);
+            let z = Matrix::new(2, 2, vec![0.0, high, 1.0, 2.0]).unwrap();
+            let heat = f.ax(0).imshow(z.clone()).unwrap();
+            heat.set_norm(Norm::linear(None, max)).unwrap();
+            f.ax(1).contourf(&[0.0, 1.0], &[0.0, 1.0], z).unwrap();
+            f
+        };
+        let ends = |f: &Figure| {
+            let of = |i: usize| f.axes[i].artists[0].shades_end();
+            (of(0), of(1).unwrap().1)
+        };
+        let all = [figure(3.0, None), figure(9.0, None)];
+        for f in with_same_shades(&all).iter() {
+            assert_eq!(ends(f).0, Some((0.0, 9.0)));
+            assert!(ends(f).1 >= 9.0);
+        }
+        // What was asked for stays.
+        let all = [figure(3.0, Some(5.0)), figure(9.0, Some(5.0))];
+        for f in with_same_shades(&all).iter() {
+            assert_eq!(ends(f).0, Some((0.0, 5.0)));
+        }
+    }
+
+    #[test]
+    fn names_are_as_small_in_every_frame() {
+        let figure = |last: &str| {
+            let mut f = Figure::subplots(1, 1);
+            f.size = (4.6, 3.0);
+            let names = ["перший рік", "другий рік", "третій рік", last];
+            f.ax(0).bar(names, [1.0, 2.0, 3.0, 4.0]).unwrap();
+            f
+        };
+        let wide = |scene: &Scene| {
+            let name = |s: &&crate::Shape| s.text.as_deref() == Some("другий рік");
+            let shape = scene.shapes.iter().find(name).unwrap();
+            shape.path.bounds().unwrap().w
+        };
+        let (short, long) = (figure("четвертий"), figure("четвертий рік"));
+        let alone = |f: &Figure| wide(&frames(std::slice::from_ref(f))[0]);
+        assert!(alone(&long) < alone(&short));
+        for page in &frames(&[short, long.clone()]) {
+            assert!((wide(page) - alone(&long)).abs() < 1e-9);
         }
     }
 

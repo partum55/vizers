@@ -536,6 +536,14 @@ impl Artist for Contours {
         &mut self.common
     }
 
+    fn shades_end(&self) -> Option<(f64, f64)> {
+        self.shades.ends()
+    }
+
+    fn end_shades(&mut self, ends: (f64, f64)) {
+        self.shades.end_at(ends);
+    }
+
     fn extent(&self, axis: usize, _: Scope, extent: &mut Extent) {
         match axis {
             0 => self.x.iter().for_each(|v| extent.add(*v)),

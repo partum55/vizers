@@ -15,7 +15,8 @@
   &nbsp;|&nbsp; <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-vizers draws lines, points, bars, histograms, heat maps, contours and arrows to PNG and SVG. It is the third of a family, after
+vizers draws lines, points, bars and histograms, statistical charts, heat maps, contours and arrows, and charts in space, to PNG
+and SVG, and moves them in GIF and MP4. It is the third of a family, after
 [numers](https://github.com/partum55/numers) (NumPy) and [sciers](https://github.com/partum55/sciers) (SciPy). It is young:
 [COMPATIBILITY.md](COMPATIBILITY.md) says what is there and what is not.
 
@@ -41,6 +42,16 @@ for one file.
 **`minimal`**, with the numbers on the chart in place of the axes:
 
 ![Three charts in the style minimal](docs/assets/minimal.png)
+
+## More kinds
+
+Box plots, violins, error bars, bands, stacked areas, pies, steps and stems:
+
+![Nine statistical charts](docs/assets/stats-simple.png)
+
+Matrices, contours and arrows, with colour bars:
+
+![A correlation matrix, filled contours and a field of arrows](docs/assets/fields.png)
 
 ## In space
 
@@ -92,8 +103,6 @@ figure.save("chart.png")?;
 - **Animations for slides.** See below.
 
 ![A histogram of two groups](docs/assets/hist.png)
-
-![A correlation matrix, filled contours and a field of arrows](docs/assets/fields.png)
 
 ## Animations
 

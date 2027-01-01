@@ -210,3 +210,54 @@ def test_what_is_wrong_is_said(tmp_path):
     with pytest.raises(ValueError, match="needs something"):
         Transition(fig)
     assert not list(tmp_path.iterdir())
+
+
+X, Y = np.meshgrid(np.linspace(-3, 3, 12), np.linspace(-3, 3, 12))
+WAVE = np.sin(X) * np.cos(Y)
+
+
+def test_a_colour_is_the_same_number_in_every_frame():
+    fig, ax = small()
+    image = ax.imshow(WAVE * 0.1)
+    fig.colorbar(image)
+    _, frames = play(FuncAnimation(fig, lambda i: image.set_data(WAVE * (i + 1) / 4), frames=4))
+    # The picture gets stronger, and the bar with its numbers stands still.
+    assert len({f.tobytes() for f, _ in frames}) == 4
+    right = {f.crop((122, 0, 180, 120)).tobytes() for f, _ in frames}
+    assert len(right) == 1
+
+
+@pytest.mark.parametrize(
+    "draw",
+    [
+        lambda ax, i: ax.contourf(X, Y, WAVE + i),
+        lambda ax, i: ax.quiver(X, Y, WAVE + i, X),
+        lambda ax, i: ax.boxplot([[1, 2, 3 + i], [2, 3, 9]], tick_labels=["a", "b"]),
+        lambda ax, i: ax.violinplot([[1, 2, 3 + i], [2, 3, 9]]),
+        lambda ax, i: ax.pie([1, 2 + i, 3], labels=["a", "b", "c"]),
+        lambda ax, i: ax.fill_between([0, 1], [0, 1], [2, 3 + i]),
+        lambda ax, i: ax.errorbar([0, 1], [0, 1 + i], yerr=0.5),
+    ],
+    ids=["contourf", "quiver", "boxplot", "violinplot", "pie", "band", "errorbar"],
+)
+def test_every_kind_of_chart_moves(draw):
+    fig, ax = small()
+
+    def frame(i):
+        ax.cla()
+        draw(ax, i)
+
+    assert len({f.tobytes() for f, _ in play(FuncAnimation(fig, frame, frames=3))[1]}) == 3
+    frame(0)
+    way = Transition(fig, lambda: frame(2), seconds=0.2, hold=0.1)
+    assert len({f.tobytes() for f, _ in play(way)[1]}) >= 4
+
+
+def test_a_camera_moves():
+    fig = plt.figure(figsize=(3, 2), dpi=60)
+    ax = fig.add_subplot(projection="3d")
+    ax.plot_surface(X, Y, WAVE, cmap="viridis")
+    turn = FuncAnimation(fig, lambda i: ax.view_init(30, 40 * i), frames=5)
+    assert len({f.tobytes() for f, _ in play(turn)[1]}) == 5
+    way = Transition(fig, lambda: ax.view_init(60, 120), seconds=0.2, hold=0.1)
+    assert len({f.tobytes() for f, _ in play(way)[1]}) >= 5

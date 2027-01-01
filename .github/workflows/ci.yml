@@ -44,6 +44,9 @@ jobs:
       - name: Arrays of numers
         if: runner.os == 'Linux'
         run: cargo test -p vizers --features numers --test charts
+      - name: Videos
+        if: runner.os == 'Linux'
+        run: cargo test -p vizers --features mp4 --lib
 
   msrv:
     runs-on: ubuntu-latest

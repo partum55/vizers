@@ -121,6 +121,20 @@ impl Shades {
         &self.fitted
     }
 
+    /// The limits that come from data, if one does.
+    pub(super) fn ends(&self) -> Option<(f64, f64)> {
+        let open = self.norm.min.is_none() || self.norm.max.is_none();
+        let bands = matches!(self.norm.spread, Spread::Bands(_));
+        (open && !bands).then(|| (self.fitted.min(), self.fitted.max()))
+    }
+
+    /// Takes what the norm leaves open from these limits.
+    pub(super) fn end_at(&mut self, (min, max): (f64, f64)) {
+        if let Ok(fitted) = self.norm.fit([min, max]) {
+            self.fitted = fitted;
+        }
+    }
+
     /// The same for thin marks on the slide: a style's own map keeps away from the colours that can't be seen there.
     pub(super) fn for_marks(data: &[f64]) -> Result<Self> {
         Ok(Self {
