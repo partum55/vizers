@@ -1,8 +1,9 @@
 use std::path::Path as FilePath;
+use std::sync::Arc;
 
 use crate::artists::SharedBar;
 use crate::axes::{Align, Axes, Cell, Inset, Places, Spot};
-use crate::backend::{About, FileFormat};
+use crate::backend::{About, FileFormat, Image};
 use crate::color::Color;
 use crate::error::{Error, Result};
 use crate::font::Font;
@@ -85,6 +86,16 @@ impl Output {
     }
 }
 
+/// A picture on the page, behind the charts.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pasted {
+    pub image: Arc<Image>,
+    /// How many pixels it is from the left and from the bottom of the page. There are [`dpi`](Figure::dpi) of them in an inch.
+    pub at: [f64; 2],
+    /// How much of it is seen, from 0 to 1.
+    pub alpha: f64,
+}
+
 /// A page with one or more charts.
 #[derive(Clone, Debug)]
 pub struct Figure {
@@ -109,6 +120,8 @@ pub struct Figure {
     pub axes: Vec<Axes>,
     /// Colour bars beside several charts, or in charts of their own.
     pub bars: Vec<SharedBar>,
+    /// Pictures behind the charts.
+    pub pictures: Vec<Pasted>,
     /// Parts of the page that divide their own room.
     pub panels: Vec<Panel>,
 }
@@ -129,6 +142,7 @@ impl Default for Figure {
             face: None,
             axes: Vec::new(),
             bars: Vec::new(),
+            pictures: Vec::new(),
             panels: Vec::new(),
         }
     }
@@ -182,6 +196,26 @@ impl Figure {
         });
         let last = self.axes.len() - 1;
         &mut self.axes[last]
+    }
+
+    /// Puts a picture on the page, pixel by pixel, with its left bottom corner so many pixels from that of the page.
+    pub fn figimage(&mut self, image: Image, x: f64, y: f64) -> &mut Pasted {
+        self.pictures.push(Pasted {
+            image: Arc::new(image),
+            at: [x, y],
+            alpha: 1.0,
+        });
+        let last = self.pictures.len() - 1;
+        &mut self.pictures[last]
+    }
+
+    /// Makes the page as large as a picture is with its pixels.
+    pub fn fit(&mut self, image: &Image) -> &mut Self {
+        self.size = (
+            f64::from(image.width) / self.dpi,
+            f64::from(image.height) / self.dpi,
+        );
+        self
     }
 
     /// A chart over chart `of`, at a rectangle in parts of it from its left top corner.

@@ -120,23 +120,42 @@ impl Scene {
             FileFormat::Pdf => pdf::pdf(std::slice::from_ref(self), info),
             FileFormat::Eps => Ok(postscript::draw(self, true).into_bytes()),
             FileFormat::Ps => Ok(postscript::draw(self, false).into_bytes()),
-            FileFormat::Jpeg => jpeg(&image()?, dpi, self.paper, about.quality.unwrap_or(QUALITY)),
-            FileFormat::Tiff => tiff(&image()?, dpi),
-            FileFormat::Webp => webp(&image()?),
+            _ => image()?.to_bytes(format, dpi, about, self.paper),
+        }
+    }
+}
+
+impl Image {
+    /// The pixels as the bytes of a file, with so many of them in an inch. `paper` is behind them where a format has no
+    /// transparency.
+    pub fn to_bytes(
+        &self,
+        format: FileFormat,
+        dpi: f64,
+        about: &About,
+        paper: Color,
+    ) -> Result<Vec<u8>> {
+        match format {
+            FileFormat::Png => write_png_about(self, dpi, &about.info),
+            FileFormat::Jpeg => jpeg(self, dpi, paper, about.quality.unwrap_or(QUALITY)),
+            FileFormat::Tiff => tiff(self, dpi),
+            FileFormat::Webp => webp(self),
             FileFormat::Gif => {
-                let image = image()?;
                 let setup = Setup {
-                    size: (image.width, image.height),
+                    size: (self.width, self.height),
                     dpi,
                     fps: 1.0,
                     repeat: false,
-                    paper: self.paper,
+                    paper,
                 };
                 let mut film = super::Format::Gif.writer(setup)?;
-                film.push(&image, 1.0)?;
+                film.push(self, 1.0)?;
                 film.finish()
             }
-            FileFormat::Raw => Ok(image()?.pixels),
+            FileFormat::Raw => Ok(self.pixels.clone()),
+            _ => Err(Error::value(
+                "pixels go into PNG, JPEG, TIFF, WebP, GIF and raw files",
+            )),
         }
     }
 }

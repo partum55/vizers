@@ -1,5 +1,7 @@
 //! Every line and letter of a figure.
 
+use std::sync::Arc;
+
 use rayon::prelude::*;
 
 use super::around;
@@ -12,11 +14,12 @@ use super::measure::{
 };
 use crate::artists::{BarPlace, Bars, Common, Edge, Line};
 use crate::axes::{Align, Axes, Spot};
+use crate::backend::Image;
 use crate::color::{Color, Paint};
-use crate::figure::Figure;
+use crate::figure::{Figure, Pasted};
 use crate::geom::{Path, Point, Rect};
 use crate::legend::Legend;
-use crate::scene::{Scene, Shape, Stroke};
+use crate::scene::{Picture, Scene, Shape, Stroke};
 use crate::space::Space;
 use crate::style::{Marker, Style};
 use crate::text::{self, CAP, LINE, Weight};
@@ -49,7 +52,8 @@ pub fn scenes(pages: &[Page], style: &Style) -> Vec<Scene> {
     (pages, laid)
         .into_par_iter()
         .map(|((figure, limits), laid)| {
-            let mut shapes = Vec::new();
+            let mut shapes: Vec<Shape> =
+                figure.pictures.iter().map(|p| pasted(p, figure)).collect();
             let charts = figure.axes.iter().zip(*limits).zip(&laid.charts);
             let charts: Vec<Chart> = charts
                 .map(|((ax, limits), (rect, m))| Chart {
@@ -150,6 +154,32 @@ fn shared_bars(figure: &Figure, charts: &[Chart], style: &Style, out: &mut Vec<S
             }
         }
     }
+}
+
+/// A picture that has its pixels on the page.
+fn pasted(picture: &Pasted, figure: &Figure) -> Shape {
+    let point = 72.0 / figure.dpi;
+    let image = &picture.image;
+    let (w, h) = (
+        f64::from(image.width) * point,
+        f64::from(image.height) * point,
+    );
+    let bottom = page_rect(figure).h - picture.at[1] * point;
+    let image = if picture.alpha < 1.0 {
+        let mut faded = Image::clone(image);
+        let (pixels, _) = faded.pixels.as_chunks_mut::<4>();
+        for p in pixels {
+            p[3] = (f64::from(p[3]) * picture.alpha.max(0.0)).round() as u8;
+        }
+        Arc::new(faded)
+    } else {
+        Arc::clone(image)
+    };
+    Shape::from(Picture {
+        image,
+        area: Rect::new(picture.at[0] * point, bottom - h, w, h),
+        smooth: false,
+    })
 }
 
 /// What stands around the charts of a figure or a panel.

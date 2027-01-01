@@ -29,3 +29,4 @@ rayon = "1.10"
 skrifa = "0.50"
 subsetter = { version = "0.2", default-features = false }
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
+zune-jpeg = "0.5"

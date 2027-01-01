@@ -143,7 +143,7 @@ pub fn colormap(value: &Bound<'_, PyAny>) -> PyResult<Colormap> {
 }
 
 /// A kind with its numbers, the limits, and whether values are kept inside them.
-fn norm(value: &Bound<'_, PyAny>) -> PyResult<Norm> {
+pub fn norm(value: &Bound<'_, PyAny>) -> PyResult<Norm> {
     let (kind, numbers, min, max, clip): (String, Vec<f64>, Option<f64>, Option<f64>, bool) =
         value.extract()?;
     let norm = match (kind.as_str(), numbers.as_slice()) {

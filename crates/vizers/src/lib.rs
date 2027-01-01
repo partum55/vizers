@@ -42,14 +42,14 @@ pub use artists::{
 };
 pub use axes::{Align, Axes, Cell, Corner, Inset, Places, Spot};
 pub use axis::{Axis, Ticks};
-pub use backend::{About, FileFormat, Format, Image, pdf};
+pub use backend::{About, FileFormat, Format, Image, Pixels, pdf};
 pub use color::{Color, Paint};
 pub use colormap::Colormap;
 pub use contour::{Curve, Field, Grid};
 pub use data::{Bins, Data, Histogram, bin_edges, histogram};
 pub use easing::Easing;
 pub use error::{Error, Result};
-pub use figure::{Background, Figure, Output, Share};
+pub use figure::{Background, Figure, Output, Pasted, Share};
 pub use font::{Font, FontSize};
 pub use geom::{Path, Point, Rect, Step};
 pub use grid::{Gaps, GridSpec, Panel, Tile, tiles};

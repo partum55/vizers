@@ -5,9 +5,10 @@ import functools
 from . import _charts, cm, style
 from ._figure import Axes, Figure
 from .colors import get_cmap
+from .image import imread, imsave
 
 __all__ = [
-    "axes", "axis", "bar", "cla", "clf", "close", "cm", "figure", "gca", "gcf", "get_cmap", "get_fignums", "grid", "legend",
+    "axes", "axis", "bar", "cla", "clf", "close", "cm", "figimage", "figure", "gca", "gcf", "get_cmap", "get_fignums", "grid", "imread", "imsave", "legend",
     "plot",
     "savefig", "scatter", "show", "style", "subplot", "subplots", "subplots_adjust", "suptitle", "tick_params",
     "tight_layout", "title", "xlabel", "xlim", "xticks", "ylabel", "ylim", "yticks",
@@ -182,6 +183,10 @@ def clf():
 
 def cla():
     gca().clear()
+
+
+def figimage(X, *args, **kwargs):
+    return gcf().figimage(X, *args, **kwargs)
 
 
 def savefig(fname, **kwargs):

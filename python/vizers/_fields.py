@@ -1,25 +1,16 @@
 """Matrices, contours and arrows: numbers as colours."""
 
-import math
 
 from ._artist import _SHADES, ScalarMappable, only, take
 from ._colorbar import Colorbar, colorbar, extend_parts
 from ._data import many, numbers, values
 from .colors import Colormap
-
-
-def _array(data):
-    """Numbers in two or more dimensions. What is `None` or hidden by a mask is a gap."""
-    if hasattr(data, "mask") and hasattr(data, "filled"):
-        return values(data.astype(float).filled(math.nan))
-    if isinstance(data, (list, tuple)):
-        data = [[math.nan if v is None else v for v in row] if isinstance(row, (list, tuple)) else row for row in data]
-    return values(data)
+from .image import Images, bytes_of, rows_of_numbers
 
 
 def _matrix(data, name="the matrix"):
     """Rows, columns, and all numbers."""
-    data = _array(data)
+    data = rows_of_numbers(data)
     shape = getattr(data, "shape", ())
     if len(shape) != 2 or not all(shape):
         raise TypeError(f"{name} has rows and columns of numbers, and not the shape {tuple(shape)}")
@@ -50,7 +41,7 @@ class QuadMesh(ScalarMappable):
 
     _keys = ScalarMappable._keys | {"edgecolor": "edge", "linewidth": "edge_width", "values": "values"}
 
-    def set_array(self, data):
+    def setrows_of_numbers(self, data):
         self._put("data", _matrix(data))
 
 
@@ -88,7 +79,7 @@ class TriMesh(ScalarMappable):
 
     _keys = ScalarMappable._keys | {"edgecolor": "edge", "linewidth": "edge_width"}
 
-    def set_array(self, data):
+    def setrows_of_numbers(self, data):
         self._put("values", numbers(data))
 
 
@@ -157,12 +148,10 @@ class Fields:
         if look.get("blend") in ("none", "antialiased", "auto"):
             look["blend"] = "nearest"
         place = None if extent is None else [float(v) for v in extent], origin != "lower"
-        data = _array(X)
+        data = rows_of_numbers(X)
         if getattr(data, "ndim", 0) == 3 and data.shape[2] in (3, 4):
             rows, cols, parts = data.shape
-            # Whole numbers go to 255, others to 1.
-            whole = getattr(getattr(X, "dtype", None), "kind", "f") in "iu"
-            byte = [min(max(v if whole else v * 255, 0), 255) for v in data.reshape(-1).tolist()]
+            byte = bytes_of(X, data).tolist()
             if parts == 3:
                 byte = [v for i in range(0, len(byte), 3) for v in (*byte[i : i + 3], 255.0)]
             for name in _SHADES.values():
@@ -322,7 +311,7 @@ class Fields:
         own = ("numbers", "widths", "heads", "head_size")
         look = take("streamplot", given, {k: v for k, v in LineCollection._keys.items() if k not in own})
         # Grids that are written in full have the same row, or the same column, over and over.
-        x, y = _array(x), _array(y)
+        x, y = rows_of_numbers(x), rows_of_numbers(y)
         x, y = x[0] if x.ndim == 2 else x, y[:, 0] if y.ndim == 2 else y
         density = [float(d) for d in density] if many(density) else [float(density)] * 2
         starts = None if start_points is None else [[float(v) for v in p] for p in start_points]
@@ -362,7 +351,7 @@ class FigureFields:
 
 
 MIXINS = [Fields]
-FIGURE_MIXINS = [FigureFields]
+FIGURE_MIXINS = [FigureFields, Images]
 PYPLOT = [
     "clabel",
     "colorbar",

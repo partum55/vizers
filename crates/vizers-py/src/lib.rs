@@ -6,6 +6,7 @@ mod artists;
 mod bins;
 mod convert;
 mod fields;
+mod images;
 mod layout;
 mod signals;
 mod space;
@@ -293,6 +294,7 @@ fn _vizers(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<animation::Film>()?;
     fields::register(m)?;
     bins::register(m)?;
+    images::register(m)?;
     signals::register(m)?;
     m.add_function(wrap_pyfunction!(split_format, m)?)?;
     m.add_function(wrap_pyfunction!(check_style, m)?)?;
