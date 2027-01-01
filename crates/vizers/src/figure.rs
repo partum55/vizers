@@ -380,9 +380,18 @@ impl Figure {
 
     /// Gives chart `i` the limits of chart `of` too, along `x` (0) or `y` (1).
     pub fn share(&mut self, i: usize, of: usize, axis: usize) {
-        if i != of && i < self.axes.len() && of < self.axes.len() {
-            self.axes[i].share[axis] = Some(of);
+        if i >= self.axes.len() || of >= self.axes.len() {
+            return;
         }
+        // If that one has its limits from this one already, they have one axis.
+        let mut leader = Some(of);
+        while let Some(known) = leader {
+            if known == i {
+                return;
+            }
+            leader = self.axes[known].share[axis];
+        }
+        self.axes[i].share[axis] = Some(of);
     }
 
     /// The figure as shapes, in its own style.

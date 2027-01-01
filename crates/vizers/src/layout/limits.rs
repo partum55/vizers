@@ -304,6 +304,10 @@ mod tests {
         let limits = f.limits(&Style::simple());
         assert_eq!(limits[0].ends[1], limits[1].ends[1]);
         assert_eq!(limits[1].ends[1], (-5.5, 5.5));
+        // In a ring too, where each asks for the limits of the next one.
+        f.share(0, 1, 1);
+        f.share(0, 0, 1);
+        assert_eq!(f.limits(&Style::simple())[0].ends[1], (-5.5, 5.5));
     }
 
     #[test]

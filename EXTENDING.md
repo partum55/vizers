@@ -17,6 +17,8 @@ several people can add some at once without touching the same lines.
    - One value does for all (`data.for_all(n)`, `alike([x, y, z])`) where matplotlib says so.
 2. **Binding:** `crates/vizers-py/src/<kind>.rs` with `#[pymethods] impl Figure { ... }` (several such blocks are fine) and a
    setter for `set_artist` that is listed in `artists::SETTERS`. Add `mod <kind>;` in `lib.rs`.
+   What an artist says when it is asked, such as `get_color`, is in `state.rs` (`get_artist`), and in Python in `_state.py`: give
+   the class `CollectionState` or `PatchState` if it has an inside and an edge.
 3. **Python:** `python/vizers/_<group>.py` with a class whose methods become those of `Axes`, `MIXINS = [ThatClass]` and
    `PYPLOT = ["kind", ...]`, and its name in `_charts.py`. That gives `ax.kind()` and `plt.kind()`. Use `take` for keyword
    arguments and `only` to refuse what is not there: an argument is never ignored in silence. `self._add(Class, index, look)`
@@ -47,6 +49,7 @@ along an axis are in the core. If you write a loop or a formula in Python, it is
 | text | `chart.label(words, at, align, bold)` |
 | pixels | `Shape::from(Picture { image, area, smooth })`: an `Image` of RGBA rows that fills a rectangle |
 | to cut at the limits | `clip: chart.clip(points)` |
+| the look from the cycle | `chart.look(&self.common)`, and not `chart.style.look`: a chart may have a cycle of its own |
 | other looks | `chart.style`: `ink` for titles, `muted` for axes, `paper` for what parts marks, sizes |
 
 Use the style and not colours of your own, and look at the result in all four styles. Units are points of 1/72 inch, `y` down.

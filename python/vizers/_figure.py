@@ -154,6 +154,9 @@ class Axes(*_charts.MIXINS):
         labels = rest.get("labels") or (args[-1] if args else None)
         if handles is not None:
             handles = list(handles)
+            for handle in handles:
+                if handle.axes is None:
+                    self._name_only(handle)
             for artist in self._artists:
                 if all(artist is not h for h in handles):
                     artist._put("label", "")

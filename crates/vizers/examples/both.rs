@@ -81,7 +81,8 @@ const CHARTS: &[(&str, Chart)] = &[
                 .color(Color::parse("gold")?)
                 .edge(Color::hex(0), 2.0);
             ax.add_patch(Patch::wedge([2.0, 4.0], 1.2, 30.0, 300.0, 0.5))
-                .color(red);
+                .color(red)
+                .alpha(0.8);
             ax.add_patch(Patch::arc([6.0, 4.0], 2.0, 1.0, 0.0, 200.0))
                 .edge(red, 2.0)
                 .dash(Dash::Dashed);
