@@ -1,10 +1,12 @@
 //! Colours for numbers.
 //!
 //! vizers has maps of its own, built here in OKLab so that lightness changes evenly: `azure`, `glow` for dark slides, `ink`
-//! in greys, and `balance` and `balance_dark` with two hues that meet in grey. Beside them are published tables under the
-//! names that matplotlib has for them. Any name with `_r` at its end is the same map the other way round. There is no
-//! rainbow on purpose: its steps look larger and smaller than they are.
+//! in greys, and `balance` and `balance_dark` with two hues that meet in grey. Beside them are all maps that matplotlib has,
+//! under its names. Any name with `_r` at its end is the same map the other way round. `jet` and the other rainbows are
+//! there for old code: their steps look larger and smaller than they are, so take another map for new charts.
 
+mod formulas;
+mod more;
 mod tables;
 
 use crate::color::Color;
@@ -90,15 +92,32 @@ impl Colormap {
         let key = match name {
             "grey" => "gray",
             "Grays" => "Greys",
+            "gist_gray" | "gist_grey" => "gray",
+            "gist_yarg" | "gist_yerg" => "binary",
             _ => name,
         };
+        if name == "twilight_shifted" {
+            // It starts in the middle of the other.
+            let mut map = Self::named("twilight")?;
+            let half = map.stops.len() / 2;
+            map.stops.rotate_left(half);
+            map.stops.reverse();
+            map.name = name.into();
+            return Ok(map);
+        }
         let find = |set: &[(&str, &str)]| Some(parse(set.iter().find(|m| m.0 == key)?.1));
         let own = OWN.iter().find(|m| m.0 == key).map(|(_, stops)| {
             let t = |i| i as f64 / (STEPS - 1) as f64;
             (0..STEPS).map(|i| oklch(at_stops(stops, t(i)))).collect()
         });
         let blend = |colors: Vec<Color>| between(&colors, STEPS);
+        let lines = more::LINES.iter().find(|m| m.0 == key);
+        let lines = lines.map(|(_, parts)| tabled(|t| parts.map(|p| on_lines(p, t))));
         own.or_else(|| find(tables::LISTED))
+            .or_else(|| find(more::SMOOTH))
+            .or_else(|| find(more::GROUPS))
+            .or(lines)
+            .or_else(|| formulas::named(key).map(tabled))
             .or_else(|| find(tables::BREWER).map(blend))
             .or_else(|| find(SIMPLE).map(blend))
             .map(|stops| Self::from_stops(key, stops))
@@ -113,8 +132,18 @@ impl Colormap {
     /// What [`named`](Self::named) knows.
     pub fn names() -> Vec<&'static str> {
         let own = OWN.iter().map(|m| m.0);
-        let rest = [tables::LISTED, tables::BREWER, SIMPLE];
-        own.chain(rest.into_iter().flatten().map(|m| m.0)).collect()
+        let rest = [
+            tables::LISTED,
+            tables::BREWER,
+            SIMPLE,
+            more::SMOOTH,
+            more::GROUPS,
+        ];
+        own.chain(rest.into_iter().flatten().map(|m| m.0))
+            .chain(["twilight_shifted"])
+            .chain(more::LINES.iter().map(|m| m.0))
+            .chain(formulas::NAMES.iter().copied())
+            .collect()
     }
 
     /// A map that blends evenly from each of these colours to the next.
@@ -273,6 +302,27 @@ fn between(colors: &[Color], n: usize) -> Vec<Color> {
     (0..n).map(step).collect()
 }
 
+/// The colours of a map that gives red, green and blue for each place, in all its steps.
+fn tabled(parts: impl Fn(f64) -> [f64; 3]) -> Vec<Color> {
+    let byte = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    let step = |i: usize| {
+        let [r, g, b] = parts(i as f64 / (STEPS - 1) as f64).map(byte);
+        Color { r, g, b, a: 255 }
+    };
+    (0..STEPS).map(step).collect()
+}
+
+/// The height at `t` of a line through points.
+fn on_lines(points: &[(f64, f64)], t: f64) -> f64 {
+    let reached = |w: &[(f64, f64)]| t <= w[1].0 && w[1].0 > w[0].0;
+    let i = points.windows(2).position(reached);
+    let (a, b) = match i {
+        Some(i) => (points[i], points[i + 1]),
+        None => return points.last().map_or(0.0, |p| p.1),
+    };
+    a.1 + (b.1 - a.1) * (t - a.0) / (b.0 - a.0)
+}
+
 /// Lightness, chroma and hue at `t`, on straight lines between stops.
 fn at_stops(stops: &[Stop], t: f64) -> [f64; 3] {
     let i = stops
@@ -349,13 +399,13 @@ mod tests {
     fn every_name_is_a_full_opaque_map() {
         for name in Colormap::names() {
             let map = Colormap::named(name).unwrap();
-            assert_eq!(map.stops.len(), STEPS, "{name}");
+            assert!(!map.stops.is_empty(), "{name}");
             assert!(map.stops.iter().all(|c| c.a == 255), "{name}");
             let back = Colormap::named(&format!("{name}_r")).unwrap();
             assert_eq!((back.at(0.0), back.at(1.0)), (map.at(1.0), map.at(0.0)));
             assert_eq!(back.reversed(), map);
         }
-        let wrong = Colormap::named("jet").unwrap_err().to_string();
+        let wrong = Colormap::named("rainbows").unwrap_err().to_string();
         assert!(wrong.contains("azure"), "{wrong}");
     }
 

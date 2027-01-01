@@ -87,7 +87,15 @@ def test_maps_of_ones_own():
     assert plt.cm.viridis == colors.colormaps["viridis"] == plt.get_cmap("viridis")
     assert plt.get_cmap("viridis", 5).N == 5
     with pytest.raises(KeyError, match="azure"):
-        colors.colormaps["jet"]
+        colors.colormaps["rainbows"]
+
+
+def test_every_map_of_matplotlib_is_there():
+    for name, theirs in mpl.colormaps.items():
+        ours = colors.colormaps[name]
+        assert ours.N == theirs.N, name
+        off = np.array([ours(i) for i in range(ours.N)]) - [theirs(i) for i in range(theirs.N)]
+        assert np.abs(off).max() * 255 < 1.01, name
 
 
 NORMS = {
@@ -438,7 +446,7 @@ def test_the_styles_have_maps_of_their_own():
     ax.imshow([[1.0, 0.0], [0.0, 0.0]])
     assert abs(inside(fig)[50, 50] / 255 - np.array(colors.colormaps["magma"](1.0))).max() < 0.01
     with pytest.raises(ValueError, match="no colour map"):
-        plt.subplots(style={"colormap": "jet"})
+        plt.subplots(style={"colormap": "rainbows"})
 
 
 def test_maps_of_matplotlib_are_taken():

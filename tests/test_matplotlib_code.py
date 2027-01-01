@@ -187,6 +187,7 @@ plt.barbs(X, Y, X * 10, Y * -9, length=6, pivot='middle')
 plt.barbs(x, x, x, x, x, cmap='viridis', flip_barb=True, sizes=dict(emptybarb=0.25, spacing=0.2, height=0.3))
 plt.barbs(x, x, flagcolor='r', barbcolor=['b', 'g'][0], barb_increments=dict(half=10, full=20, flag=100))
 """,
+    "jet": "plt.imshow(np.eye(3), cmap='jet')",
     "gouraud": "plt.pcolormesh(x, x, np.eye(5), shading='gouraud')",
     "streamplot": """
 Y, X = np.mgrid[-3:3:100j, -3:3:100j]
@@ -229,7 +230,6 @@ NOT_YET = {
     "a bar below": "plt.colorbar(plt.imshow(np.eye(3)), orientation='horizontal')",
     "a bar of its own": "fig, ax = plt.subplots(1, 2); fig.colorbar(ax[0].imshow(np.eye(3)), cax=ax[1])",
     "hatches": "plt.contourf(np.outer(x, x), hatches=['/', None])",
-    "jet": "plt.imshow(np.eye(3), cmap='jet')",
     "log scale": "plt.plot(x, x); plt.yscale('log')",
     "twinx": "fig, ax = plt.subplots(); ax.twinx()",
     "dates": "plt.plot(np.array(['2026-01-01', '2026-01-02'], dtype='datetime64[D]'), [1, 2])",
