@@ -16,6 +16,9 @@ const GAP: f64 = 20.0;
 /// Between the chart and the words at its ticks.
 pub const TICK_GAP: f64 = 7.0;
 
+/// How small names along an axis may get before they are turned, of the size that they have.
+const SMALLEST: f64 = 0.78;
+
 /// Between the chart and what is beside it.
 pub const SIDE_GAP: f64 = 12.0;
 
@@ -321,10 +324,16 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64) -> Measure
             .collect();
     }
 
-    // Names that would touch are turned.
-    let crowded = ticks[0].windows(2).any(|t| {
-        (t[1].unit - t[0].unit).abs() * w < (t[0].line.width + t[1].line.width) / 2.0 + 0.4 * size
+    // Names that would touch are written a little smaller, and turned if that is not enough.
+    let scale = ticks[0].windows(2).fold(1.0, |scale: f64, t| {
+        let step = (t[1].unit - t[0].unit).abs() * w;
+        scale.min(step / ((t[0].line.width + t[1].line.width) / 2.0 + 0.4 * size))
     });
+    let crowded = scale < SMALLEST;
+    if flat && !crowded && scale < 1.0 && ax.x.rotation.is_none() {
+        ticks[0].iter_mut().for_each(|t| t.line.shrink(scale, 1.0));
+        ticks[1].iter_mut().for_each(|t| t.line.shrink(scale, 0.5));
+    }
     let rotation =
         ax.x.rotation
             .unwrap_or(if crowded && flat { 35.0 } else { 0.0 });
@@ -590,6 +599,15 @@ pub fn arrange(
         .iter()
         .map(|ax| Rect::new(0.0, 0.0, 0.8 * full(ax, 1), 0.75 * full(ax, 0)))
         .collect();
+    // As large as fits with this aspect.
+    let shape = |rect: &Rect, ax: &Axes, limits: &Limits| {
+        let Some(aspect) = ax.aspect.filter(|a| *a > 0.0 && ax.view == View::Flat) else {
+            return (rect.w, rect.h);
+        };
+        let [(x0, x1), (y0, y1), _] = limits.ends;
+        let wanted = (y1 - y0).abs() * aspect / (x1 - x0).abs();
+        (rect.w.min(rect.h / wanted), rect.h.min(rect.w * wanted))
+    };
     let mut measures = Vec::new();
     // What fits depends on the size, and the size on what is written. Three rounds settle it.
     for _ in 0..3 {
@@ -598,7 +616,10 @@ pub fn arrange(
             .iter()
             .zip(limits)
             .zip(&rects)
-            .map(|((ax, limits), r)| measure(ax, limits, style, r.w, r.h))
+            .map(|((ax, limits), r)| {
+                let (w, h) = shape(r, ax, limits);
+                measure(ax, limits, style, w, h)
+            })
             .collect();
         let rows = Tracks::new(figure, &measures, 0, [1, 3], area.y, area.h);
         let columns = Tracks::new(figure, &measures, 1, [0, 2], area.x, area.w);
@@ -614,15 +635,11 @@ pub fn arrange(
         .zip(limits)
         .zip(&mut measures)
     {
-        if let (Some(aspect), View::Flat) = (ax.aspect.filter(|a| *a > 0.0), ax.view) {
-            // As large as fits, at the left where the title is.
-            let [(x0, x1), (y0, y1), _] = limits.ends;
-            let wanted = (y1 - y0).abs() * aspect / (x1 - x0).abs();
-            let (w, h) = (rect.w.min(rect.h / wanted), rect.h.min(rect.w * wanted));
-            let down = (rect.h - h) / 2.0;
-            *rect = Rect::new(rect.x, rect.y + down, w, h);
-            m.title_top += down;
-        }
+        // At the left, where the title is.
+        let (w, h) = shape(rect, ax, limits);
+        let down = (rect.h - h) / 2.0;
+        *rect = Rect::new(rect.x, rect.y + down, w, h);
+        m.title_top += down;
     }
     rects.into_iter().zip(measures).collect()
 }
