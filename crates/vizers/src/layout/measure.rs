@@ -62,6 +62,8 @@ pub struct Measure {
     pub title_top: f64,
     /// Room that is needed left, above, right and below.
     pub margin: [f64; 4],
+    /// What of the room on the right is there already, since the chart does not fill its place.
+    free: f64,
 }
 
 /// A series in a legend.
@@ -506,6 +508,7 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64, agreed: Ag
         sides,
         title_top: 0.0,
         margin,
+        free: 0.0,
     }
 }
 
@@ -562,7 +565,8 @@ impl Tracks {
         for (ax, m) in figure.axes.iter().zip(measures) {
             let [first, last] = Self::ends(ax.cell, direction).map(|l| Self::find(&lines, l));
             before[first] = before[first].max(m.margin[sides[0]]);
-            after[last] = after[last].max(m.margin[sides[1]]);
+            let free = if direction == 1 { m.free } else { 0.0 };
+            after[last] = after[last].max(m.margin[sides[1]] - free);
         }
         let gaps = GAP * (lines.len() - 2) as f64;
         let words: f64 = before.iter().chain(&after).sum();
@@ -622,7 +626,9 @@ fn measure_alike(pages: &[Page], i: usize, style: &Style, rects: &[Vec<Rect>]) -
             .map(|((figure, limits), rects)| {
                 let ax = figure.axes.get(i)?;
                 let (w, h) = shape(&rects[i], ax, &limits[i]);
-                Some(measure(ax, &limits[i], style, w, h, agreed))
+                let mut m = measure(ax, &limits[i], style, w, h, agreed);
+                m.free = rects[i].w - w;
+                Some(m)
             })
             .collect()
     };
@@ -669,13 +675,15 @@ fn measure_alike(pages: &[Page], i: usize, style: &Style, rects: &[Vec<Rect>]) -
     }
 
     let (mut margin, mut beside, mut drop) = ([0.0_f64; 4], 0.0_f64, 0.0_f64);
+    let free = all.iter().flatten().map(|m| m.free);
+    let free = free.fold(f64::INFINITY, f64::min);
     for m in all.iter().flatten() {
         (0..4).for_each(|k| margin[k] = margin[k].max(m.margin[k]));
         (beside, drop) = (beside.max(m.beside), drop.max(m.drop));
     }
     let mut all: Vec<Measure> = all.into_iter().flatten().collect();
     for m in &mut all {
-        (m.margin, m.beside, m.drop) = (margin, beside, drop);
+        (m.margin, m.beside, m.drop, m.free) = (margin, beside, drop, free);
     }
     all
 }

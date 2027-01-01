@@ -2,7 +2,7 @@
 
 use vizers::{
     Align, Animation, Axes, Bins, Camera, Cell, Color, Dash, Figure, Image, Legend, Marker, Rect,
-    Scene, Shape, Style, Ticks, View,
+    Scene, Shaded, Shape, Style, Ticks, View,
 };
 
 fn pixel(image: &Image, x: f64, y: f64) -> [u8; 4] {
@@ -513,4 +513,33 @@ fn names_shrink_before_they_are_turned() {
     for b in [&wide, &close] {
         assert!(b.windows(2).all(|b| b[0].right() + 2.0 < b[1].x), "{b:?}");
     }
+}
+
+#[test]
+fn a_chart_with_an_aspect_leaves_no_room_twice() {
+    let right = |f: &Figure| {
+        let scene = f.scene();
+        let bounds = scene.shapes.iter().filter_map(|s| s.path.bounds());
+        bounds.map(|b| b.right()).fold(0.0, f64::max)
+    };
+    let mut figure = Figure::subplots(2, 1);
+    figure.size = (9.0, 6.0);
+    figure.ax(0).plot([0, 1], [0, 1]).unwrap();
+    let alone = right(&figure);
+    // The words beside a pie have room, since the pie is less wide than the line chart.
+    let pie = vizers::Pie::new([1.0, 2.0, 3.0]).names(["перша", "друга", "третя"]);
+    figure.ax(1).pie(pie).unwrap();
+    let beside = right(&figure);
+    assert!((beside - alone).abs() < 3.0, "{beside} and {alone}");
+
+    let mut figure = Figure::subplots(1, 2);
+    figure.size = (12.0, 3.0);
+    let z = vizers::Matrix::new(2, 2, vec![1.0, 2.0, 3.0, 4.0]).unwrap();
+    figure.ax(0).imshow(z).unwrap().colorbar();
+    figure.ax(1).plot([0, 1], [0, 1]).unwrap();
+    let scene = figure.scene();
+    let pictures = scene.shapes.iter().filter_map(|s| s.picture.as_ref());
+    let areas: Vec<_> = pictures.map(|p| p.area).collect();
+    assert_eq!(areas.len(), 2);
+    assert!(areas[0].right() < areas[1].x);
 }
