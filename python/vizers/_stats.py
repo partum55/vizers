@@ -17,10 +17,14 @@ def _like(value, x):
     return value.repeat(len(x)) if len(value) == 1 and len(x) != 1 else value
 
 
+def _table(data):
+    """A table of pandas as an array. An array of numers can become one of NumPy too, but NumPy may not be there."""
+    return data.to_numpy() if hasattr(data, "to_numpy") and not hasattr(data, "dtype") else data
+
+
 def _rows(data):
     """Rows of a table, or the one row that it is."""
-    if hasattr(data, "to_numpy"):
-        data = data.to_numpy()
+    data = _table(data)
     if not hasattr(data, "dtype"):
         data = list(data)
         if any(many(row) for row in data):
@@ -33,8 +37,7 @@ def _rows(data):
 
 def _groups(data):
     """Groups of values as matplotlib reads them: columns of a table, things in a list, or the one group that it is."""
-    if hasattr(data, "to_numpy"):
-        data = data.to_numpy()
+    data = _table(data)
     if getattr(data, "ndim", 0) == 2:
         data = data.T
     return _rows(data)

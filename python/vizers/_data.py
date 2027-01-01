@@ -58,7 +58,7 @@ def colors(value):
     if value and all(isinstance(v, (int, float)) for v in value):
         if len(value) in (3, 4):
             return tuple(float(v) for v in value), None
-        raise NotImplementedError("vizers has no colour maps yet: pass colours, not numbers")
+        raise NotImplementedError("numbers do not become colours here yet: pass colours")
     return None, [v if isinstance(v, str) else tuple(float(p) for p in v) for v in value]
 
 
