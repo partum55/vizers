@@ -225,6 +225,12 @@ impl Chart<'_> {
         self.words(out);
     }
 
+    /// Whether something covers the whole chart.
+    fn covered(&self) -> bool {
+        let mut shown = self.ax.artists.iter().filter(|a| a.common().visible);
+        shown.any(|a| a.covers())
+    }
+
     fn sides_width(&self) -> f64 {
         self.m.sides.iter().map(|s| s.1 + SIDE_GAP).sum::<f64>() - SIDE_GAP
     }
@@ -245,9 +251,10 @@ impl Chart<'_> {
         // Lines across help to read heights. Lines up are for points, where both coordinates matter.
         let points = self.ax.artists.iter().any(|a| a.wants_full_grid());
         let sideways = self.ax.is_sideways();
+        let free = !self.covered();
         let wanted = [
-            self.ax.x.grid.unwrap_or(points || sideways),
-            self.ax.y.grid.unwrap_or(points || !sideways),
+            self.ax.x.grid.unwrap_or(free && (points || sideways)),
+            self.ax.y.grid.unwrap_or(free && (points || !sideways)),
         ];
         let forced = [self.ax.x.grid, self.ax.y.grid].map(|g| g == Some(true));
         for i in 0..2 {
@@ -276,7 +283,7 @@ impl Chart<'_> {
     }
 
     fn axis_line(&self, marks: &mut Marks) {
-        if !self.style.axis_line || !self.space.is_flat() {
+        if !self.style.axis_line || !self.space.is_flat() || self.covered() {
             return;
         }
         let r = self.rect;

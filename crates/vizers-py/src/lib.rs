@@ -3,6 +3,7 @@
 
 mod artists;
 mod convert;
+mod fields;
 mod space;
 mod stats;
 
@@ -234,6 +235,7 @@ fn _vizers(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("__version__", version)?;
     m.add("STYLES", Style::NAMES)?;
     m.add_class::<Figure>()?;
+    fields::register(m)?;
     m.add_function(wrap_pyfunction!(histogram, m)?)?;
     m.add_function(wrap_pyfunction!(check_style, m)?)?;
     m.add_function(wrap_pyfunction!(space::mapped, m)?)?;

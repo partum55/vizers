@@ -47,7 +47,7 @@ What differs in them:
 
 ## What is not there yet
 
-- **Kinds of charts:** `imshow`, `contour` and animations.
+- **Kinds of charts:** animations.
 - **Things on a chart:** `text`, `annotate`, `axhline`, `axvline`, a second axis with `twinx`.
 - **Axes:** logarithmic ones, and dates: pass dates as strings.
 - **Colours for numbers** in a flat `scatter(c=numbers, cmap=...)`.
@@ -66,6 +66,39 @@ What differs in them:
 - **A bar is half as wide as its place** unless `width` is given, in place of 0.8.
 - **An axis starts at zero if that is near**, and has whole numbers only where all data is whole.
 - **`subplots` gives a grid of its own**, not an array: it has `shape`, `flat`, `ravel()` and indices such as `[0, 1]` and `[:, 0]`.
+
+## Matrices, contours and arrows
+
+What is not listed as an argument here raises an error, and is never ignored in silence.
+
+| Function | Arguments |
+| --- | --- |
+| `imshow`, `matshow` | `cmap`, `norm`, `vmin`, `vmax`, `aspect`, `origin`, `extent`, `alpha` (one for all), `interpolation`: `nearest`, `bilinear` or `bicubic`. Numbers, or colours as `(rows, columns, 3 or 4)` |
+| `pcolormesh`, `pcolor` | `X` and `Y` as edges or middles, in one or two dimensions; `cmap`, `norm`, `vmin`, `vmax`, `alpha`, `edgecolors`, `linewidth`, `shading`: `auto`, `flat` or `nearest` |
+| `contour`, `contourf` | `X`, `Y`, `levels`, `colors`, `cmap`, `norm`, `vmin`, `vmax`, `alpha`, `extend`, and for lines `linewidths` and one `linestyles` |
+| `clabel` | `levels`, `fontsize`, `fmt` |
+| `quiver` | `X`, `Y`, `C`, `scale`, `scale_units`: `width`, `height`, `inches` or `xy`, `angles`: `uv` or `xy`, `pivot`, `width`, `color`, `cmap`, `norm`, `alpha` |
+| `colorbar` | `label`, `ticks`, `shrink`, `extend`; `fraction`, `pad` and `aspect` change nothing |
+
+Of its own, vizers has `values=True` for `imshow` and `pcolormesh`, which writes the numbers into the cells.
+
+**Not there:** `shading="gouraud"`, `hatches`, `corner_mask=False`, `negative_linestyles`, `extent` and `origin` of contours, a
+line style for each contour, an `alpha` for each cell, other kinds of `interpolation`, `units`, `headwidth` and its like,
+`quiverkey`, `streamplot`, `tricontour`, `hexbin`, colour bars below a chart, in axes of their own (`cax`) or shared by
+several charts, and `scatter(c=numbers)`.
+
+**Different on purpose:**
+
+- The default map belongs to the style and is not viridis: `azure`, `glow` on dark slides, `ink` in `mono`. A norm about a
+  middle (`CenteredNorm`, `TwoSlopeNorm`) takes one of two hues: `balance` or `balance_dark`. `mono` has no such map.
+- There is no `jet`, `turbo` or other rainbow. `cmap=` also takes a map object of matplotlib, if you need one.
+- Cells that are large are parted by a thin gap, as the bars of a histogram are.
+- `matshow` has the numbers of the columns below and not above.
+- Lines and arrows in the map of a style leave out its palest part, which can't be seen on a slide.
+
+`vizers.colors` has `Normalize`, `LogNorm`, `SymLogNorm` (base 10), `PowerNorm`, `TwoSlopeNorm`, `CenteredNorm`,
+`BoundaryNorm`, `ListedColormap` and `LinearSegmentedColormap.from_list`. Norms can't be called. `vizers.colormaps`, `plt.cm`
+and `plt.get_cmap` have the maps.
 
 ## Charts in space
 

@@ -46,6 +46,19 @@ pub struct Line {
     pub text: String,
     pub path: Path,
     pub width: f64,
+    size: f64,
+}
+
+impl Line {
+    /// Makes it smaller. `keep` is what stays where it was: 0 is the baseline, 1 the top of capital letters.
+    pub fn shrink(&mut self, scale: f64, keep: f64) {
+        let top = self.size * CAP * keep;
+        self.path = self
+            .path
+            .map(|p| Point::new(p.x * scale, p.y * scale - top * (1.0 - scale)));
+        self.width *= scale;
+        self.size *= scale;
+    }
 }
 
 /// Lays out one line. A letter that the font lacks becomes an empty box.
@@ -69,6 +82,7 @@ pub fn line(text: &str, size: f64, weight: Weight) -> Line {
             text: text.into(),
             path: Path::new(),
             width: 0.0,
+            size,
         };
     }
     let scale = size / f64::from(face.shaping.units_per_em());
@@ -94,6 +108,7 @@ pub fn line(text: &str, size: f64, weight: Weight) -> Line {
         text: text.into(),
         path,
         width: x,
+        size,
     }
 }
 

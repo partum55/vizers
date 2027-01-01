@@ -11,7 +11,7 @@ several people can add some at once without touching the same lines.
    - `impl Axes { pub fn kind(&mut self, ...) -> Result<&mut Kind> }`, which ends in `self.add(Kind { common: self.common(zorder), ... })`.
      `self.numbers(x, y)` turns data and names into numbers;
    - `impl Artist for Kind`: `extent` (how far the data goes), `draw`, `sample` (for the legend), and where needed
-     `side`/`draw_side` (room beside the chart, for a colour bar), `wants_full_grid`, `stands_on_zero`.
+     `side`/`draw_side` (room beside the chart, for a colour bar), `wants_full_grid`, `covers`, `stands_on_zero`.
 2. **Binding:** `crates/vizers-py/src/<kind>.rs` with `#[pymethods] impl Figure { ... }` (several such blocks are fine) and a
    setter for `set_artist` that is listed in `artists::SETTERS`. Add `mod <kind>;` in `lib.rs`.
 3. **Python:** `python/vizers/_<group>.py` with a class whose methods become those of `Axes`, `MIXINS = [ThatClass]` and
@@ -42,7 +42,12 @@ Use the style and not colours of your own, and look at the result in all four st
 
 ## Colours for numbers
 
-`Colormap::named("viridis")?.at(t)` with `t` from 0 to 1. Another map is a list of stops in `colormap.rs` and its name there.
+`Colormap::named(&style.colormap)?.at(t)` with `t` from 0 to 1 is the colour that a style has for a number, and
+`style.diverging` is its map about a middle. Another map is a list of stops in `colormap.rs` and its name there.
+
+An artist that colours by numbers has a `Shades`, which holds the map, the norm and the colour bar, and implements `Shaded`.
+Then `colorbar`, `norm`, `vmin` and the rest work for it: in `fields.rs` of the binding add it to `shaded`, and in Python make
+its class a `ScalarMappable`. `artists/arrows.rs` is the example to copy.
 
 ## 3D
 

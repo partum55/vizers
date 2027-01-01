@@ -4,9 +4,12 @@ import functools
 
 from . import _charts, style
 from ._figure import Axes, Figure
+from .colors import colormaps as cm
+from .colors import get_cmap
 
 __all__ = [
-    "axes", "axis", "bar", "cla", "clf", "close", "figure", "gca", "gcf", "get_fignums", "grid", "hist", "legend", "plot",
+    "axes", "axis", "bar", "cla", "clf", "close", "cm", "figure", "gca", "gcf", "get_cmap", "get_fignums", "grid", "hist", "legend",
+    "plot",
     "savefig", "scatter", "show", "style", "subplot", "subplots", "subplots_adjust", "suptitle", "tick_params",
     "tight_layout", "title", "xlabel", "xlim", "xticks", "ylabel", "ylim", "yticks",
 ]  # fmt: skip

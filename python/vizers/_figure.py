@@ -371,7 +371,7 @@ class AxesRow(tuple):
         return AxesRow(found) if isinstance(key, slice) else found
 
 
-class Figure:
+class Figure(*_charts.FIGURE_MIXINS):
     """A page with one or more charts."""
 
     def __init__(self, figsize=None, dpi=None, style=None):

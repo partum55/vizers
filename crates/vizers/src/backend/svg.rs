@@ -93,7 +93,7 @@ fn base64(bytes: &[u8]) -> String {
     out
 }
 
-fn image(picture: &Picture) -> String {
+fn image(picture: &Picture, more: &str) -> String {
     // A picture that can't be written is left out.
     let Ok(png) = write_png(std::slice::from_ref(&*picture.image), 72.0, None) else {
         return String::new();
@@ -105,7 +105,7 @@ fn image(picture: &Picture) -> String {
         " style=\"image-rendering:pixelated\""
     };
     format!(
-        "<image x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" preserveAspectRatio=\"none\"{sharp} \
+        "<image x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" preserveAspectRatio=\"none\"{sharp}{more} \
          xlink:href=\"data:image/png;base64,{}\"/>\n",
         N(x),
         N(y),
@@ -130,14 +130,14 @@ pub fn draw(scene: &Scene) -> String {
     }
     let mut clips: Vec<Rect> = Vec::new();
     for (i, shape) in scene.shapes.iter().enumerate() {
-        if let Some(picture) = &shape.picture {
-            out += &image(picture);
+        if shape.picture.is_none() && (shape.path.is_empty() || shape.at.is_empty()) {
             continue;
         }
-        if shape.path.is_empty() || shape.at.is_empty() {
-            continue;
-        }
-        let mut more = look(shape);
+        let mut more = if shape.picture.is_some() {
+            String::new()
+        } else {
+            look(shape)
+        };
         if let Some(clip) = shape.clip {
             let known = clips.iter().position(|c| *c == clip);
             let id = known.unwrap_or_else(|| {
@@ -155,6 +155,10 @@ pub fn draw(scene: &Scene) -> String {
                 id
             });
             let _ = write!(more, " clip-path=\"url(#clip{id})\"");
+        }
+        if let Some(picture) = &shape.picture {
+            out += &image(picture, &more);
+            continue;
         }
         if let Some(text) = &shape.text {
             let _ = write!(more, " aria-label=\"{}\"", escape(text));

@@ -34,6 +34,9 @@ pub struct Style {
     pub halo: f64,
     /// Of the distance between two bars.
     pub bar_width: f64,
+    /// The name of the [`Colormap`](crate::Colormap) for numbers, and of the one for numbers about a middle.
+    pub colormap: String,
+    pub diverging: String,
 }
 
 /// What tells one series from another.
@@ -227,6 +230,8 @@ impl Style {
             marker_size: 7.2,
             halo: 0.9,
             bar_width: 0.5,
+            colormap: "azure".into(),
+            diverging: "balance".into(),
         }
     }
 
@@ -239,6 +244,8 @@ impl Style {
             muted: Color::hex(0x9c9c9c),
             grid: Some(Color::hex(0x2c2f36)),
             cycle: colors(DARK),
+            colormap: "glow".into(),
+            diverging: "balance_dark".into(),
             ..Self::simple()
         }
     }
@@ -262,6 +269,8 @@ impl Style {
                 look(0x191919, 0xb0b0b0, Dash::Dotted, Marker::Circle, true),
                 look(0x777777, 0x404040, Dash::DashDot, Marker::Square, true),
             ],
+            colormap: "ink".into(),
+            diverging: "ink".into(),
             ..Self::simple()
         }
     }
@@ -318,7 +327,10 @@ mod tests {
     #[test]
     fn styles_are_found_by_name() {
         for name in Style::NAMES {
-            assert_eq!(Style::named(name).unwrap().name, name);
+            let style = Style::named(name).unwrap();
+            assert_eq!(style.name, name);
+            assert!(crate::Colormap::named(&style.colormap).is_ok());
+            assert!(crate::Colormap::named(&style.diverging).is_ok());
         }
         assert_eq!(Style::default().name, "simple");
         assert!(

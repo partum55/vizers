@@ -76,6 +76,29 @@ ax.legend(handles, ['named'])
     "no axes": "plt.plot(x, x); plt.axis('off')",
     "axis": "plt.plot(x, x); plt.axis([0, 4, 0, 4]); plt.gca().set_aspect('equal')",
     "gaps": "plt.plot([1, 2, None, 4], [1, float('nan'), 2, 3])",
+    "a matrix": "plt.imshow(np.eye(3)); plt.colorbar(); plt.xticks(range(3), ['a', 'b', 'c'])",
+    "a picture": "plt.imshow(np.random.default_rng(0).integers(0, 255, (8, 9, 3), np.uint8)); plt.axis('off')",
+    "a confusion matrix": """
+fig, ax = plt.subplots()
+im = ax.imshow(np.diag(x), cmap='Blues', vmin=0, vmax=5, origin='lower', extent=[0, 1, 0, 1], aspect='auto')
+fig.colorbar(im, ax=ax, label='n', shrink=0.8, fraction=0.046, pad=0.04, ticks=[0, 5])
+""",
+    "a smooth matrix": "plt.imshow(np.outer(x, x), interpolation='bilinear', cmap=plt.cm.viridis, alpha=.9); plt.matshow(np.eye(2))",
+    "cells": "m = plt.pcolormesh(x, x, np.outer(x, x), shading='auto', cmap='RdBu_r', norm='linear'); plt.colorbar(m)",
+    "cells with lines": "plt.pcolormesh(np.eye(4), edgecolors='k', linewidths=1)",
+    "contours": """
+X, Y = np.meshgrid(np.linspace(-2, 2, 30), np.linspace(-1, 1, 20))
+c = plt.contour(X, Y, X**2 - Y**2, levels=[-1, 0, 1, 2], colors='k', linewidths=1)
+plt.clabel(c, fmt='%.1f', fontsize=8)
+f = plt.contourf(X, Y, X**2 - Y**2, 10, cmap='magma', extend='both')
+plt.colorbar(f)
+""",
+    "arrows": """
+X, Y = np.meshgrid(x, x)
+q = plt.quiver(X, Y, -Y, X, np.hypot(X, Y), cmap='viridis', angles='xy', scale_units='xy', scale=2, pivot='mid', width=.005)
+plt.colorbar(q)
+plt.quiver(x, x, x, x, color='r')
+""",
     "no data": "plt.plot([], []); plt.scatter([], [])",
     "figures": "a = plt.figure(1); plt.figure(2); plt.figure(1); assert plt.gcf() is a; plt.close(2); assert plt.get_fignums() == [1]",
     "a band": "plt.fill_between(x, x, 2 * x)",
@@ -89,6 +112,7 @@ t = pd.DataFrame({'city': ['Львів', 'Київ'], 'n': [1, 2]})
 plt.bar(t['city'], t['n'])
 plt.plot(t.n)
 plt.scatter(t.index, t.n)
+plt.imshow(t[['n']])
 """,
     "a surface": """
 fig = plt.figure(figsize=(8, 6))
@@ -131,7 +155,12 @@ NOT_YET = {
     "axhline": "plt.axhline(1)",
     "text": "plt.text(1, 1, 'here')",
     "annotate": "plt.annotate('here', (1, 1))",
-    "imshow": "plt.imshow(np.eye(3))",
+    "gouraud": "plt.pcolormesh(x, x, np.eye(5), shading='gouraud')",
+    "a bar below": "plt.colorbar(plt.imshow(np.eye(3)), orientation='horizontal')",
+    "a bar of its own": "fig, ax = plt.subplots(1, 2); fig.colorbar(ax[0].imshow(np.eye(3)), cax=ax[1])",
+    "hatches": "plt.contourf(np.outer(x, x), hatches=['/', None])",
+    "jet": "plt.imshow(np.eye(3), cmap='jet')",
+    "streamplot": "plt.streamplot(x, x, np.ones((5, 5)), np.ones((5, 5)))",
     "log scale": "plt.plot(x, x); plt.yscale('log')",
     "twinx": "fig, ax = plt.subplots(); ax.twinx()",
     "dates": "plt.plot(np.array(['2026-01-01', '2026-01-02'], dtype='datetime64[D]'), [1, 2])",

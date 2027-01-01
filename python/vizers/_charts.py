@@ -5,10 +5,11 @@ should have too. A module may also have `PROJECTIONS`: classes for axes that `pr
 it here.
 """
 
-from . import _space, _stats
+from . import _fields, _space, _stats
 
-_modules = [_stats, _space]
+_modules = [_stats, _fields, _space]
 
 MIXINS = [cls for module in _modules for cls in module.MIXINS]
+FIGURE_MIXINS = [cls for module in _modules for cls in getattr(module, "FIGURE_MIXINS", [])]
 PYPLOT = [name for module in _modules for name in module.PYPLOT]
 PROJECTIONS = {k: cls for module in _modules for k, cls in getattr(module, "PROJECTIONS", {}).items()}

@@ -6,6 +6,7 @@ import sys
 import numers as nm
 
 import vizers.pyplot as plt
+from vizers.colors import CenteredNorm
 
 SERIES = {
     "A": [12, 14, 13, 18, 22, 27, 31, 30, 38, 46, 53, 64],
@@ -41,10 +42,36 @@ def histogram(style):
     return fig
 
 
+def fields(style):
+    """A matrix, a surface from above and a whirl."""
+    rng = nm.random.default_rng(3)
+    fig, (matrix, surface, whirl) = plt.subplots(1, 3, figsize=(13, 3.9), style=style)
+    names = ["Вік", "Стаж", "Дохід", "Сон", "Спорт", "Кава"]
+    people = rng.normal(size=(6, 60)) + nm.outer(nm.asarray([1, 1.2, 1, -0.7, 0, 0.5]), rng.normal(size=60))
+    image = matrix.imshow(nm.corrcoef(people), norm=CenteredNorm(halfrange=1), values=True)
+    matrix.set_xticks(range(6), names)
+    matrix.set_yticks(range(6), names)
+    matrix.set_title("Кореляції")
+    fig.colorbar(image)
+
+    x, y = nm.meshgrid(nm.linspace(-3, 3, 120), nm.linspace(-2.4, 2.4, 100))
+    height = 3 * (1 - x) ** 2 * nm.exp(-(x**2) - (y + 1) ** 2)
+    height -= (2 * x - 10 * x**3 - 10 * y**5) * nm.exp(-(x**2) - y**2)
+    fig.colorbar(surface.contourf(x, y, height, levels=10), label="Висота, м")
+    surface.set_title("Рельєф")
+
+    x, y = nm.meshgrid(nm.linspace(-3, 3, 15), nm.linspace(-2, 2, 11))
+    u, v = -y - 0.2 * x, x - 0.2 * y
+    fig.colorbar(whirl.quiver(x, y, u, v, nm.hypot(u, v)), label="Швидкість, м/с")
+    whirl.set_title("Вихор")
+    return fig
+
+
 if __name__ == "__main__":
     out = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else pathlib.Path(__file__).parent / "assets")
     out.mkdir(parents=True, exist_ok=True)
     for style in plt.style.available:
         # Transparent is the default; here the pictures bring their slide, to be seen on any page.
         three_charts(style).savefig(out / f"{style}.png", dpi=130, transparent=False)
+    fields("simple").savefig(out / "fields.png", dpi=130, transparent=False)
     histogram("simple").savefig(out / "hist.png", dpi=130, transparent=False)

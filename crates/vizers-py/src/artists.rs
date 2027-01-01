@@ -6,7 +6,7 @@ use pyo3::prelude::*;
 use vizers::{Artist, Bars, Histogram, Line, Marker, Scatter};
 
 use crate::convert::{Floats, Painted, Values, dash, fixed, paints, size, wrong};
-use crate::{Figure, added, stats};
+use crate::{Figure, added, fields, stats};
 
 /// Sets one thing of an artist. Gives `false` if it has no such thing, or is of another kind.
 pub type Setter = fn(&mut (dyn Artist + 'static), &str, &Bound<'_, PyAny>) -> PyResult<bool>;
@@ -16,6 +16,10 @@ pub const SETTERS: &[Setter] = &[
     line,
     scatter,
     bars,
+    fields::shades,
+    fields::heat,
+    fields::contours,
+    fields::arrows,
     stats::boxes,
     stats::violins,
     stats::error_bars,
