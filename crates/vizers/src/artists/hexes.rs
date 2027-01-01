@@ -7,6 +7,7 @@ use crate::error::Result;
 use crate::geom::{Path, Point, Rect};
 use crate::layout::{Chart, Extent, Marks};
 use crate::norm::Norm;
+use crate::scale::Scale;
 use crate::scene::{Shape, Stroke};
 use crate::stat::{HexBins, hex_bins, quantile};
 use crate::style::{Look, Style};
@@ -14,10 +15,13 @@ use crate::style::{Look, Style};
 /// Points sorted into hexagons, coloured by how many there are in each, or by a number that they give.
 #[derive(Clone, Debug)]
 pub struct Hexes {
+    /// On the scales: where an axis is logarithmic, its powers are even steps.
     bins: HexBins,
+    /// Those that the axes had when the points were counted.
+    scales: [Scale; 2],
     /// The number of each hexagon. One that is NaN is not drawn.
     values: Vec<f64>,
-    /// The places that were counted, by axis.
+    /// The places that were counted, by axis, on the scales as the ends are.
     data: [Vec<f64>; 2],
     /// The ends of the grid along each axis, and how many steps of each axis the strips at the edges have.
     ends: [(f64, f64); 2],
@@ -73,9 +77,19 @@ const CORNERS: [[f64; 2]; 6] = [
 ];
 
 impl Hexes {
-    /// Where the hexagons are and which points each has.
-    pub fn bins(&self) -> &HexBins {
-        &self.bins
+    /// Which points each hexagon has, by their number.
+    pub fn points(&self) -> &[Vec<usize>] {
+        &self.bins.points
+    }
+
+    /// The middle of each hexagon.
+    pub fn middles(&self) -> impl Iterator<Item = [f64; 2]> {
+        self.bins.middles.iter().map(|m| self.back(*m))
+    }
+
+    /// From places on the scales to those of the data.
+    fn back(&self, at: [f64; 2]) -> [f64; 2] {
+        [0, 1].map(|axis| self.scales[axis].back(at[axis]))
     }
 
     pub fn values(&self) -> &[f64] {
@@ -152,6 +166,7 @@ impl Hexes {
             let (lo, hi) = self.ends[axis];
             let at = |i: usize| {
                 let v = lo + (hi - lo) * i as f64 / values.len() as f64;
+                let v = self.scales[axis].back(v);
                 chart.limits.unit(axis, v).clamp(0.0, 1.0)
             };
             for (i, &v) in values.iter().enumerate().filter(|v| v.1.is_finite()) {
@@ -181,7 +196,8 @@ impl Hexes {
 
 impl Axes {
     /// Counts points in hexagons, `count` of them across and up. Those without a point are not drawn. `extent` is the left,
-    /// right, bottom and top end; `None` is where the data ends.
+    /// right, bottom and top end; `None` is where the data ends. They are even on the scales that the axes have now: set a
+    /// logarithmic one before.
     pub fn hexbin(
         &mut self,
         x: impl Into<Data>,
@@ -190,6 +206,10 @@ impl Axes {
         extent: Option<[f64; 4]>,
     ) -> Result<&mut Hexes> {
         let (x, y) = self.numbers(x.into(), y.into())?;
+        let scales = [self.x.scale.clone(), self.y.scale.clone()];
+        let on = |axis: usize, v: &[f64]| v.iter().map(|v| scales[axis].forward(*v)).collect();
+        let (x, y): (Vec<f64>, Vec<f64>) = (on(0, &x), on(1, &y));
+        let extent = extent.map(|e| [0, 1, 2, 3].map(|i| scales[i / 2].forward(e[i])));
         let bins = hex_bins(&x, &y, count, extent)?;
         let values: Vec<f64> = bins.points.iter().map(|p| p.len() as f64).collect();
         let shades = Shades::new(&values)?;
@@ -203,6 +223,7 @@ impl Axes {
         let common = self.common_without_series(0.5);
         Ok(self.add(Hexes {
             bins,
+            scales,
             values,
             data: [x, y],
             ends,
@@ -257,8 +278,9 @@ impl Artist for Hexes {
         // To the corners, so that no hexagon is cut.
         let half = self.bins.step[axis] * [0.5, 1.0 / 3.0][axis];
         for (middle, _) in self.shown() {
-            extent.add(middle[axis] - half);
-            extent.add(middle[axis] + half);
+            for v in [middle[axis] - half, middle[axis] + half] {
+                extent.add(self.scales[axis].back(v));
+            }
         }
         extent.margin(0.01);
     }
@@ -267,9 +289,9 @@ impl Artist for Hexes {
         let (map, fitted) = (self.shades.map(chart.style), self.shades.fitted());
         let [dx, dy] = self.bins.step;
         for (&[x, y], value) in self.shown() {
-            let corner =
-                |c: &[f64; 2]| chart.place([x + c[0] * dx, y + c[1] * dy, 0.0], self.common.zorder);
-            let Some(places) = CORNERS.iter().map(corner).collect::<Option<Vec<_>>>() else {
+            let corners = CORNERS.map(|c| self.back([x + c[0] * dx, y + c[1] * dy]));
+            let corner = |c: &[f64; 2]| chart.place([c[0], c[1], 0.0], self.common.zorder);
+            let Some(places) = corners.iter().map(corner).collect::<Option<Vec<_>>>() else {
                 continue;
             };
             let mut points: Vec<Point> = places.iter().map(|p| p.0).collect();
@@ -292,14 +314,13 @@ impl Artist for Hexes {
                 p.x = middle.x + (p.x - middle.x) * size;
                 p.y = middle.y + (p.y - middle.y) * size;
             }
-            let corners = CORNERS.iter().map(|c| [x + c[0] * dx, y + c[1] * dy]);
             let stroke = self.edge.map(|(color, width)| Stroke {
                 round: true,
                 ..Stroke::solid(color.fade(self.common.alpha), width)
             });
             let color = map.at(fitted.apply(value)).fade(self.common.alpha);
             let shape = Shape {
-                clip: chart.clip(corners),
+                clip: chart.clip(corners.into_iter()),
                 stroke,
                 ..Shape::filled(Path::polygon(&points), color)
             };

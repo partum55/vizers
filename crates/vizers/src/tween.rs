@@ -4,6 +4,7 @@ use crate::artists::{Artist, Bars, Line, Scatter, pick};
 use crate::axes::Axes;
 use crate::color::{Color, Paint};
 use crate::figure::Figure;
+use crate::scale::Scale;
 use crate::space::{Camera, View};
 use crate::style::Style;
 
@@ -157,7 +158,7 @@ pub(crate) fn bars(a: &Bars, b: &Bars, t: f64, style: &Style) -> Bars {
             (0..n)
                 .map(|i| {
                     let own = if i < v.x.len() { &v.width } else { &o.width };
-                    pick(own, i).unwrap_or(style.bar_width)
+                    pick(own, i).unwrap_or(style.bar_width * v.step(&Scale::Linear))
                 })
                 .collect()
         };

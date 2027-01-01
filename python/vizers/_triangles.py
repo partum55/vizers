@@ -9,12 +9,20 @@ from .tri import triangulation
 class Triangles:
     """The methods of `Axes` for them."""
 
+    def _corners(self, args, given):
+        """The triangles that a call begins with, and what is left of it. Places that are dates make an axis one of dates."""
+        found, rest = triangulation(args, given)
+        if not hasattr(args[0], "triangles"):
+            for i, data in enumerate(args[:2]):
+                self._dated(i, data)
+        return found, rest
+
     def triplot(self, *args, **given):
         """The sides of triangles as thin lines: `triplot(x, y)`, `triplot(x, y, triangles)` or `triplot(T)`, and a format.
 
         Gives the lines, and the points if a marker is asked for.
         """
-        found, args = triangulation(args, given)
+        found, args = self._corners(args, given)
         if len(args) > 1:
             raise TypeError("triplot takes triangles and a format")
         look = take("triplot", parse_format(args[0] if args else ""), Line2D._keys) | take(
@@ -38,7 +46,7 @@ class Triangles:
         """
         if shading not in ("flat", "gouraud"):
             raise ValueError("shading is 'flat' or 'gouraud'")
-        found, args = triangulation(args, given)
+        found, args = self._corners(args, given)
         if len(args) != (facecolors is None):
             raise TypeError("tripcolor takes triangles and then numbers, or facecolors")
         look = take("tripcolor", given, TriMesh._keys)
@@ -60,7 +68,7 @@ class Triangles:
         return self._tricontours("tricontourf", args, given)
 
     def _tricontours(self, name, args, given):
-        found, args = triangulation(args, given)
+        found, args = self._corners(args, given)
         if len(args) not in (1, 2):
             raise TypeError(f"{name} takes triangles, numbers for the points, and then the levels")
         filled = name == "tricontourf"

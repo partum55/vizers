@@ -146,6 +146,7 @@ impl Bars {
             Weight::SemiBold
         };
         let (along_w, value_w) = if self.sideways { (h, w) } else { (w, h) };
+        let rects = self.rects(style, limits.scale(across));
         let mut found = Vec::new();
         for i in (0..self.x.len()).filter(|&i| self.height[i].is_finite() && self.x[i].is_finite())
         {
@@ -153,7 +154,7 @@ impl Bars {
             if words.is_empty() {
                 continue;
             }
-            let [left, right, bottom, top] = self.bar(i, style.bar_width);
+            let [left, right, bottom, top] = rects[i];
             let (sides, ends) = if self.sideways {
                 ([bottom, top], [left, right])
             } else {

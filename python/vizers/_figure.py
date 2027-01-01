@@ -5,60 +5,10 @@ import pathlib
 
 from . import _charts, _layout, _vizers
 from ._artist import BarContainer, Line2D, PathCollection, only, scatter_look, take
-from ._data import flat, many, numbers, parse_format, values
+from ._axis import Spines
+from ._data import flat, numbers, parse_format, values
 from ._settings import rcParams
 from ._stats import _bar_errors
-
-_SIDES = ("left", "right", "top", "bottom")
-
-
-class _Spine:
-    """Lines around a chart. Their colour and width are those of the style: `axes.edgecolor` and `axes.linewidth`."""
-
-    def __init__(self, axes, names):
-        self._axes, self._names = axes, names
-
-    def set_visible(self, visible):
-        for name in self._names:
-            self._axes._frame[_SIDES.index(name)] = bool(visible)
-        self._axes._set("frame", self._axes._frame)
-
-    def get_visible(self):
-        i = _SIDES.index(self._names[0])
-        shown = self._axes._frame[i]
-        return self._axes.figure._core.frame[i] if shown is None else shown
-
-
-class _Spines:
-    def __init__(self, axes):
-        self._axes = axes
-
-    def __getitem__(self, key):
-        names = [key] if isinstance(key, str) else list(_SIDES) if key == slice(None) else list(key)
-        for name in names:
-            if name not in _SIDES:
-                raise KeyError(name)
-        return _Spine(self._axes, names)
-
-    def __getattr__(self, name):
-        if name.startswith("_"):
-            raise AttributeError(name)
-        try:
-            return self[name]
-        except KeyError:
-            raise AttributeError(name) from None
-
-    def __iter__(self):
-        return iter(_SIDES)
-
-    def keys(self):
-        return list(_SIDES)
-
-    def values(self):
-        return [self[name] for name in _SIDES]
-
-    def items(self):
-        return [(name, self[name]) for name in _SIDES]
 
 
 class Axes(*_charts.MIXINS):
@@ -68,8 +18,9 @@ class Axes(*_charts.MIXINS):
 
     def __init__(self, figure, index):
         self.figure, self._index = figure, index
-        self.spines, self._frame = _Spines(self), [None] * 4
+        self.spines = Spines(self)
         self._artists, self._legend = [], None
+        self._start_axes()
 
     def _set(self, key, value):
         self.figure._core.set_axes(self._index, key, value)
@@ -151,96 +102,13 @@ class Axes(*_charts.MIXINS):
         if width is not None:
             look["widths"] = numbers(width)
         if bottom is not None:
+            self._dated(1, bottom)
             look["bottom"] = numbers(bottom)
         look["from_edge"] = align == "edge"
         bars = self._add(BarContainer, self.figure._core.bars(self._index, flat(x), numbers(height)), look)
         return self._finish_bars(bars, flat(x), errors, 0)
 
     # ------------------------------------------------------------------------------------------------------- axes
-
-    def _set_limits(self, axis, low, high):
-        if high is None and low is not None and many(low):
-            low, high = low
-        self._axis(axis, "limits", tuple(None if v is None else float(v) for v in (low, high)))
-        return self.figure._core.limits(self._index, axis)
-
-    def set_xlim(self, left=None, right=None):
-        return self._set_limits(0, left, right)
-
-    def set_ylim(self, bottom=None, top=None):
-        return self._set_limits(1, bottom, top)
-
-    def get_xlim(self):
-        return self.figure._core.limits(self._index, 0)
-
-    def get_ylim(self):
-        return self.figure._core.limits(self._index, 1)
-
-    def _invert(self, axis):
-        self._axis(axis, "inverted", not self.figure._core.is_inverted(self._index, axis))
-
-    def invert_xaxis(self):
-        self._invert(0)
-
-    def invert_yaxis(self):
-        self._invert(1)
-
-    def _set_ticks(self, axis, ticks, labels, rotation=None, **rest):
-        only("set_ticks", [k for k in rest if k != "ha"])
-        if ticks is not None:
-            self._axis(axis, "ticks", numbers(ticks))
-        if labels is not None:
-            self.figure._core.set_tick_labels(self._index, axis, [str(v) for v in labels])
-        if rotation is not None:
-            self._rotate(axis, rotation)
-
-    def _rotate(self, axis, rotation):
-        if axis == 1:
-            raise NotImplementedError("vizers does not turn the labels of the y axis")
-        self._axis(0, "rotation", {"horizontal": 0.0, "vertical": 90.0}.get(rotation, rotation))
-
-    def set_xticks(self, ticks, labels=None, **rest):
-        self._set_ticks(0, ticks, labels, **rest)
-
-    def set_yticks(self, ticks, labels=None, **rest):
-        self._set_ticks(1, ticks, labels, **rest)
-
-    def set_xticklabels(self, labels, **rest):
-        self._set_ticks(0, None, labels, **rest)
-
-    def set_yticklabels(self, labels, **rest):
-        self._set_ticks(1, None, labels, **rest)
-
-    def tick_params(self, axis="both", labelrotation=None, rotation=None, labelbottom=None, labelleft=None, **rest):
-        only("tick_params", rest)
-        turn = labelrotation if labelrotation is not None else rotation
-        if turn is not None:
-            self._rotate(1 if axis == "y" else 0, turn)
-        for i, shown in enumerate((labelbottom, labelleft)):
-            if shown is not None:
-                self._axis(i, "hide_labels", not shown)
-
-    def grid(self, visible=None, which="major", axis="both", **rest):
-        """Draws or hides the lines behind the marks. Their look is the style's."""
-        only("grid", rest)
-        for i, name in enumerate("xy"):
-            if axis in ("both", name):
-                self._axis(i, "grid", visible is None or bool(visible))
-
-    def axis(self, arg=None):
-        if arg in ("off", False):
-            self._set("hide_axes", True)
-        elif arg in ("on", True):
-            self._set("hide_axes", False)
-        elif arg is not None and not isinstance(arg, str):
-            left, right, bottom, top = arg
-            self.set_xlim(left, right)
-            self.set_ylim(bottom, top)
-        elif arg in ("equal", "scaled"):
-            self.set_aspect("equal")
-        elif arg is not None:
-            raise NotImplementedError(f"vizers has no axis({arg!r}) yet")
-        return (*self.get_xlim(), *self.get_ylim())
 
     def set_box_aspect(self, aspect=None):
         """How high the chart is, in widths of it: 1 is a square. `None` fills the room that there is."""

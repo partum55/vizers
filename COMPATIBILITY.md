@@ -32,9 +32,9 @@ Data are lists, and arrays of numers, NumPy and pandas. Names make an axis of na
 
 | Function | Works | Not yet |
 | --- | --- | --- |
-| `hist` | one data set or several, names too; `bins` as a number, edges or any rule of NumPy, `range`, `density`, `weights`, `cumulative`, `bottom`, all four of `histtype`, `align`, `orientation`, `rwidth`, `stacked`, `color`, `label`, and for each data set a `hatch`, an edge and a line of its own. Counts equal NumPy's | `log` waits for logarithmic axes |
+| `hist` | one data set or several, names too; `bins` as a number, edges or any rule of NumPy, `range`, `density`, `weights`, `cumulative`, `bottom`, all four of `histtype`, `align`, `orientation`, `rwidth`, `stacked`, `log`, `color`, `label`, and for each data set a `hatch`, an edge and a line of its own. Counts equal NumPy's | |
 | `hist2d` | `bins` of every form, `range`, `density`, `weights`, `cmin`, `cmax`, and what `pcolormesh` takes | |
-| `hexbin` | `C`, `reduce_C_function`, `gridsize`, `bins` as `"log"`, a number or edges, `extent`, `mincnt`, `marginals`, `edgecolors`, `linewidths`, colours | `xscale`, `yscale` |
+| `hexbin` | `C`, `reduce_C_function`, `gridsize`, `bins` as `"log"`, a number or edges, `extent`, `mincnt`, `marginals`, `xscale`, `yscale`, `edgecolors`, `linewidths`, colours | |
 | `stairs` | `edges`, `orientation`, `baseline` (one, one for each, or `None`), `fill`, colours, `linewidth`, `linestyle`, `hatch` | |
 | `eventplot` | all arguments | |
 | `ecdf` | `weights`, `complementary`, `orientation`, `compress`, and what `plot` takes | |
@@ -44,7 +44,9 @@ Data are lists, and arrays of numers, NumPy and pandas. Names make an axis of na
 
 What differs in them:
 
-- `hexbin` has 30 hexagons across in place of 100, and does not draw those without a point; `mincnt=0` is the same as 1.
+- `hexbin` has 30 hexagons across in place of 100, and does not draw those without a point; `mincnt=0` is the same as 1. On an
+  axis that is logarithmic already it counts as with `xscale="log"`, so that the hexagons are even, and `get_offsets` gives
+  places in the data there, and not their powers.
 - `spy` takes the two ends of the style's map in place of white and black.
 - All rows of an `eventplot` have one colour. Bars in a group are a sliver apart (`bar_spacing=0.08`).
 - `ecdf(compress=True)` gives each value the share of all that are equal to it. matplotlib 3.11 gives it that of the first.
@@ -140,6 +142,29 @@ What differs in them:
 - Hatches have the colour of the edge, or one that can be seen on the area. Words on them stay free.
 - `arrow` without sizes is a line with a head, and its head is never crooked where the units of the axes differ.
 - A table has thin lines between the rows and no frame, and stands under the numbers and the name of the axis.
+
+## Axes
+
+| matplotlib | vizers |
+| --- | --- |
+| `set_xscale`, `xscale`, `loglog`, `semilogx`, `semilogy` | `linear`, `log`, `symlog`, `logit`, `asinh`, and `function` and `functionlog` with two functions of your own; `base`, `subs`, `linthresh`, `linscale`, `linear_width`, `nonpositive` |
+| dates | `datetime`, `date`, `numpy.datetime64`, arrays of numers, pandas with time zones and periods, wherever numbers go: also as limits and marks, and `timedelta` as the width of a bar. An axis of dates writes the larger unit once, in a second row. `vizers.dates` has the locators and formatters, `date2num` and the rest, and `set_language("uk")` for Ukrainian months |
+| `twinx`, `twiny`, `secondary_xaxis`, `secondary_yaxis` | yes |
+| `projection="polar"`, `polar`, `rgrids`, `thetagrids` | yes, with lines, points, bars, areas, contours, `pcolormesh` and the rest; `set_theta_zero_location`, `set_theta_direction`, `set_thetamin`, `set_thetamax`, `set_rlim`, `set_rorigin`, `set_rlabel_position`. |
+| `vizers.ticker` | locators and formatters, also a function and a class of your own; `minorticks_on`, `locator_params`, `ticklabel_format`, `tick_params` with `which`, sides, lengths, colours and the grid |
+| `margins`, `autoscale`, `set_xbound`, `invert_xaxis`, `axis` | yes |
+| `ax.spines` | `set_visible`, `set_color`, `set_linewidth`, `set_position` with `"zero"`, `"center"`, `("data", v)`, `("axes", v)` and `("outward", points)` |
+
+What differs in them:
+
+- Logarithmic axes write 1, 10 and 100, and powers such as 10⁷ only where there are numbers from a million on or below 0.0001. Small marks stand there by themselves.
+- Dates keep to what they are: an axis of whole days has no hours, and one alone has a day on each side.
+- The numbers of a second axis have the colour of its line, if it has one. `tick_params(colors=...)` changes it.
+- The legends of two charts over each other are one. `loc` puts each where you say.
+- Numbers are always written whole: there is no offset or `1e6` at the end of an axis. Where `scilimits` ask for powers of ten, each
+  number has its own.
+- On a polar axis bars start at the middle. Numbers of `r` stand where there is room between the angles.
+- Numbers at the `y` axis can't be turned.
 
 ## Statistical charts
 
@@ -248,9 +273,11 @@ not tried in the programs themselves:
 
 ## What is not there yet
 
-- **Kinds of charts:** polar axes, and all else that is not named on this page.
-- **Things on a chart:** a second axis with `twinx`.
-- **Axes:** logarithmic ones, and dates: pass dates as strings.
+- **Looks:** `xkcd`, markers of two colours, frames around a whole figure.
+- **Layout:** `set_anchor`.
+- **In space:** `vertical_axis` of `view_init`.
+- **Colours:** maps of two and more variables, such as `BivarColormap`.
+
 
 ## What differs
 

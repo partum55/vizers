@@ -338,7 +338,7 @@ impl Artist for Mesh {
                 ..Stroke::solid(color, 0.4)
             });
             let shape = Shape {
-                clip,
+                clip: clip.clone(),
                 stroke: seam,
                 ..Shape::filled(Path::polygon(&points), color)
             };

@@ -15,7 +15,7 @@ matplotlib.use("Agg")
 
 import vizers
 import vizers.pyplot
-from vizers import _artist, _figure, _text
+from vizers import _artist, _axis, _figure, _text
 
 ROOT = pathlib.Path(__file__).parent.parent
 NAMES = tomllib.loads((ROOT / "docs/matplotlib.toml").read_text("utf-8"))
@@ -31,7 +31,7 @@ OURS = {
     "Axes3D": _figure._KINDS["3d"],
     "Figure": vizers.Figure,
     "Line2D": _artist.Line2D,
-    "Axis": None,
+    "Axis": _axis.XAxis,
     "Legend": _text.Legend,
     "Text": _text.Text,
     "Collection": _artist.PathCollection,

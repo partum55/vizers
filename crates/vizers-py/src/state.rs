@@ -329,8 +329,8 @@ impl Figure {
         if let Some(a) = artist.get::<Bars>()
             && key == "sides"
         {
-            let sides = (0..a.x.len()).map(|i| a.sides(i, style));
-            return sides.collect::<Vec<_>>().into_bound_py_any(py);
+            let along = if a.sideways { &ax.y } else { &ax.x };
+            return a.rects(style, &along.scale).into_bound_py_any(py);
         }
         if let Some(found) = filling(ax, style, &**artist) {
             let colors = |all: Vec<Color>| all.into_iter().map(parts).collect::<Vec<_>>();
@@ -369,6 +369,7 @@ impl Figure {
         match key {
             "title" => ax.title.as_str().into_bound_py_any(py),
             "aspect" => ax.aspect.into_bound_py_any(py),
+            "zorder" => ax.zorder.into_bound_py_any(py),
             "grid_over" => ax.grid_over.into_bound_py_any(py),
             "face" => {
                 let face = ax.face.or(self.0.style.face);

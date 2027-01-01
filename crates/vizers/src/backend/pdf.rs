@@ -16,7 +16,7 @@ use subsetter::GlyphRemapper;
 use crate::color::Color;
 use crate::error::{Error, Result};
 use crate::geom::{Path, Point, Step};
-use crate::scene::{Picture, Scene, Shape, Stroke};
+use crate::scene::{Clip, Picture, Scene, Shape, Stroke};
 use crate::text::{CAP, Cut, Letters, Weight};
 
 /// From how many copies on a path is written once and placed many times.
@@ -295,10 +295,15 @@ impl Book {
             return;
         }
         out.save_state();
-        if let Some(c) = shape.clip {
-            out.rect(n(c.x), n(c.y), n(c.w), n(c.h))
-                .clip_nonzero()
-                .end_path();
+        if let Some(clip) = &shape.clip {
+            match clip {
+                Clip::Rect(c) => {
+                    out.rect(n(c.x), n(c.y), n(c.w), n(c.h));
+                }
+                Clip::Path(path) => trace(path, Point::default(), out),
+            }
+            // Even and odd, so that a ring has its hole.
+            out.clip_even_odd().end_path();
         }
         if let Some(picture) = &shape.picture {
             self.picture(picture, out);

@@ -10,7 +10,7 @@ use crate::hatch::Hatch;
 use crate::layout::{Chart, Extent, FaceLook, Light, Marks};
 use crate::matrix::Matrix;
 use crate::norm::{Norm, Spread};
-use crate::scene::{Shape, Stroke};
+use crate::scene::{Clip, Shape, Stroke};
 use crate::style::{Dash, Look, Style};
 use crate::text::CAP;
 use crate::ticks;
@@ -92,6 +92,25 @@ pub struct LineLabels {
 }
 
 common_setters!(Contours);
+
+/// A line of angles and distances with so many points that it is round on a page: one every 2 degrees.
+pub(super) fn bent(line: &[[f64; 2]], closed: bool) -> Vec<[f64; 2]> {
+    let mut points = Vec::new();
+    for (i, a) in line.iter().enumerate() {
+        points.push(*a);
+        let b = match line.get(i + 1) {
+            Some(b) => *b,
+            None if closed => line[0],
+            None => continue,
+        };
+        let parts = ((b[0] - a[0]).abs().to_degrees() / 2.0).ceil().min(360.0);
+        points.extend((1..parts as usize).map(|k| {
+            let t = k as f64 / parts;
+            [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]
+        }));
+    }
+    points
+}
 
 impl Contours {
     /// Other levels.
@@ -241,7 +260,13 @@ impl Contours {
 
     fn page(&self, curve: &Curve, chart: &Chart) -> Vec<Point> {
         let place = |p: &[f64; 2]| chart.place([p[0], p[1], 0.0], 0.0).map(|p| p.0);
-        curve.points.iter().filter_map(place).collect()
+        if !chart.space.is_round() {
+            return curve.points.iter().filter_map(place).collect();
+        }
+        bent(&curve.points, curve.closed)
+            .iter()
+            .filter_map(place)
+            .collect()
     }
 
     fn draw_bands(&self, field: &dyn Field, chart: &Chart, key: f64, marks: &mut Marks) {
@@ -476,7 +501,7 @@ impl Contours {
             .collect()
     }
 
-    fn clip(&self, chart: &Chart) -> Option<Rect> {
+    fn clip(&self, chart: &Chart) -> Option<Clip> {
         let (cols, n) = (self.z.cols, self.z.values.len());
         let all = if self.x.len() == n {
             (0..n).map(|i| [self.x[i], self.y[i]]).collect::<Vec<_>>()

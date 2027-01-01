@@ -213,9 +213,13 @@ class Fields:
         rows, cols, z = matrix(args[-1], "C")
         if smooth:
             x, y = args[:2] if len(args) == 3 else (range(cols), range(rows))
+            self._dated(0, x)
+            self._dated(1, y)
             index = self.figure._core.mesh_smooth(self._index, numbers(x), numbers(y), rows, cols, z)
             return self._add(TriMesh, index, look)
         x, y = args[:2] if len(args) == 3 else (range(cols + 1), range(rows + 1))
+        self._dated(0, x)
+        self._dated(1, y)
         index = self.figure._core.mesh(self._index, numbers(x), numbers(y), rows, cols, z)
         return self._add(QuadMesh, index, look)
 
@@ -258,6 +262,8 @@ class Fields:
             rows, cols, z = matrix(args[-1], "Z")
             if len(args) == 3:
                 x, y = args[:2]
+                self._dated(0, x)
+                self._dated(1, y)
             else:
                 ends = None if extent is None else [float(v) for v in extent]
                 down = None if origin is None else origin != "lower"

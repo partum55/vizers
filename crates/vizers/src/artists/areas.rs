@@ -219,7 +219,15 @@ impl Artist for Area {
             bottom.line_through(&points[points.len() / 2..]);
         }
         let (color, edge) = self.look(chart);
-        marks.area(key, &path, color, edge, self.hatch.as_ref(), clip, chart);
+        marks.area(
+            key,
+            &path,
+            color,
+            edge,
+            self.hatch.as_ref(),
+            clip.clone(),
+            chart,
+        );
         if self.parted {
             let line = Stroke {
                 round: true,
@@ -228,7 +236,7 @@ impl Artist for Area {
             marks.push(
                 key,
                 Shape {
-                    clip,
+                    clip: clip.clone(),
                     ..Shape::stroked(bottom, line)
                 },
             );

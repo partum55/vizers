@@ -1,5 +1,6 @@
 //! Arguments from Python as the core takes them.
 
+use crate::axes::calendar;
 use pyo3::buffer::PyBuffer;
 use std::ffi::CString;
 use std::path::PathBuf;
@@ -28,7 +29,15 @@ impl<'py> FromPyObject<'_, 'py> for Values {
 
     fn extract(obj: Borrowed<'_, 'py, PyAny>) -> PyResult<Self> {
         if let Ok(buffer) = PyBuffer::<f64>::get(&obj) {
-            return Ok(Self(Data::Numbers(buffer.to_vec(obj.py())?)));
+            let numbers = buffer.to_vec(obj.py())?;
+            // Dates say how clocks go where they are from, and in which language they are written.
+            return Ok(Self(match obj.getattr_opt("_calendar")? {
+                Some(found) => {
+                    let (shifts, language): (_, String) = found.extract()?;
+                    Data::Dates(numbers, Some(Box::new(calendar(shifts, &language)?)))
+                }
+                None => Data::Numbers(numbers),
+            }));
         }
         obj.extract().map(|names| Self(Data::Names(names)))
     }

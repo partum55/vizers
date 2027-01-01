@@ -11,6 +11,7 @@ use crate::geom::{Path, Point, Rect};
 use crate::layout::{Chart, Extent, Marks, Place};
 use crate::matrix::Matrix;
 use crate::norm::Norm;
+use crate::scale::Scale;
 use crate::scene::{Picture, Shape, Stroke};
 use crate::style::{Look, Style};
 use crate::text::{CAP, LINE};
@@ -183,52 +184,82 @@ impl Heat {
         marks: &mut Marks,
     ) {
         let fine = |length: f64| (length * FINE).ceil().clamp(1.0, 8192.0) as usize;
-        let (wide, high) = (fine(area.w), fine(area.h));
-        let (w, h, mut colors) = match &self.cells {
-            Cells::Ruled(x, y) => {
-                // Each pixel takes the cell that its middle is in.
-                let colors = self.cell_colors(chart.style);
-                let (across, down) = (owners(x, wide), owners(y, high));
-                let cells = down.iter().flat_map(|r| across.iter().map(move |c| (r, c)));
-                let pixels = cells.map(|(r, c)| colors[r * self.z.cols + c]).collect();
-                (wide, high, pixels)
+        if let Some([x, y]) = self.ruled(chart) {
+            // Each pixel that can be seen takes the cell that its middle is in.
+            let seen = [(0, &x), (1, &y)].map(|(axis, edges)| {
+                let [a, b] = [edges[0], edges[edges.len() - 1]].map(|v| chart.limits.unit(axis, v));
+                (a.min(b).clamp(0.0, 1.0), a.max(b).clamp(0.0, 1.0))
+            });
+            let r = chart.rect;
+            let area = Rect::new(
+                r.x + seen[0].0 * r.w,
+                r.bottom() - seen[1].1 * r.h,
+                (seen[0].1 - seen[0].0) * r.w,
+                (seen[1].1 - seen[1].0) * r.h,
+            );
+            if area.w <= 0.0 || area.h <= 0.0 {
+                return;
             }
-            _ => self.image(chart.style, wide, high),
-        };
+            let (wide, high) = (fine(area.w), fine(area.h));
+            let value = |axis: usize, i: usize, n: usize| {
+                let (from, to) = seen[axis];
+                let part = (i as f64 + 0.5) / n as f64;
+                chart.limits.value(axis, from + part * (to - from))
+            };
+            let across: Vec<usize> = (0..wide).map(|i| owner(&x, value(0, i, wide))).collect();
+            let down: Vec<usize> = (0..high)
+                .rev()
+                .map(|i| owner(&y, value(1, i, high)))
+                .collect();
+            let colors = self.cell_colors(chart.style);
+            let cells = down.iter().flat_map(|r| across.iter().map(move |c| (r, c)));
+            let pixels = cells.map(|(r, c)| colors[r * self.z.cols + c]).collect();
+            marks.push(key, picture(wide, pixels, area).into());
+            return;
+        }
+        let (w, h, mut colors) = self.image(chart.style, fine(area.w), fine(area.h));
         if flip[0] {
             colors.chunks_mut(w).for_each(<[Color]>::reverse);
         }
         if flip[1] {
             colors = colors.chunks(w).rev().flatten().copied().collect();
         }
-        let image = Image {
-            width: w as u32,
-            height: h as u32,
-            pixels: colors.iter().flat_map(|c| [c.r, c.g, c.b, c.a]).collect(),
-        };
+        debug_assert_eq!(colors.len(), w * h);
         let ends = [
             self.corners(0, 0)[0],
             self.corners(self.z.rows - 1, self.z.cols - 1)[2],
         ];
-        let picture = Picture {
-            image: Arc::new(image),
-            area,
-            smooth: false,
-        };
         marks.push(
             key,
             Shape {
                 clip: chart.clip(ends.into_iter()),
-                ..Shape::from(picture)
+                ..Shape::from(picture(w, colors, area))
             },
         );
+    }
+
+    /// The edges of columns and rows, unless the cells have one size on the page.
+    fn ruled(&self, chart: &Chart) -> Option<[Vec<f64>; 2]> {
+        let linear = |axis| *chart.limits.scale(axis) == Scale::Linear;
+        let edges = |ends: &[f64; 2], n: usize| {
+            let at = |i: usize| ends[0] + (ends[1] - ends[0]) * i as f64 / n as f64;
+            (0..=n).map(at).collect()
+        };
+        match &self.cells {
+            Cells::Ruled(x, y) => Some([x.clone(), y.clone()]),
+            Cells::Even(x, y) if !(linear(0) && linear(1)) => {
+                Some([edges(x, self.z.cols), edges(y, self.z.rows)])
+            }
+            _ => None,
+        }
     }
 
     /// Draws each cell as a shape of its own.
     fn draw_cells(&self, chart: &Chart, parted: bool, marks: &mut Marks) {
         let (rows, cols) = (self.z.rows, self.z.cols);
         let colors = self.cell_colors(chart.style);
-        let flat = chart.space.is_flat();
+        let round = chart.space.is_round();
+        let flat = chart.space.is_flat() && !round;
         for row in 0..rows {
             for col in 0..cols {
                 let color = colors[row * cols + col];
@@ -254,10 +285,16 @@ impl Heat {
                 let edge = self
                     .edge
                     .map(|(color, width)| Stroke::solid(color.fade(self.common.alpha), width));
+                let path = match chart.outline(&corners) {
+                    Some(path) if round => path,
+                    _ => Path::polygon(&quad),
+                };
+                // Sides that are parts of circles can't be moved, so a thin line closes the gaps.
+                let closed = (round && color.a == 255).then(|| Stroke::solid(color, 0.5));
                 let shape = Shape {
                     clip: chart.clip(corners.into_iter()),
-                    stroke: edge,
-                    ..Shape::filled(Path::polygon(&quad), color)
+                    stroke: edge.or(closed),
+                    ..Shape::filled(path, color)
                 };
                 marks.push(key, shape);
             }
@@ -391,15 +428,23 @@ fn weights(from: usize, to: usize, blend: Blend, wide: f64) -> Vec<Vec<(usize, f
     (0..to).map(one).collect()
 }
 
-/// Which cell between these edges the middle of each of `n` pixels is in.
-fn owners(edges: &[f64], n: usize) -> Vec<usize> {
-    let (first, last) = (edges[0], edges[edges.len() - 1]);
-    let up = last > first;
-    let place = |i| first + (last - first) * (i as f64 + 0.5) / n as f64;
-    let before = |v: f64| edges.partition_point(|e| if up { *e <= v } else { *e >= v });
-    (0..n)
-        .map(|i| before(place(i)).clamp(1, edges.len() - 1) - 1)
-        .collect()
+/// Which cell between these edges a value is in.
+fn owner(edges: &[f64], v: f64) -> usize {
+    let up = edges[edges.len() - 1] > edges[0];
+    let before = edges.partition_point(|e| if up { *e <= v } else { *e >= v });
+    before.clamp(1, edges.len() - 1) - 1
+}
+
+fn picture(width: usize, colors: Vec<Color>, area: Rect) -> Picture {
+    Picture {
+        image: Arc::new(Image {
+            width: width as u32,
+            height: (colors.len() / width) as u32,
+            pixels: colors.iter().flat_map(|c| [c.r, c.g, c.b, c.a]).collect(),
+        }),
+        area,
+        smooth: false,
+    }
 }
 
 /// Edges halfway between middles, and as far beyond the first and the last.
@@ -603,7 +648,7 @@ impl Artist for Heat {
         self.shades.end_at(ends);
     }
 
-    fn extent(&self, axis: usize, _: Scope, extent: &mut Extent) {
+    fn extent(&self, axis: usize, scope: Scope, extent: &mut Extent) {
         if axis > 1 {
             return extent.add(0.0);
         }
@@ -611,6 +656,11 @@ impl Artist for Heat {
             Cells::Even(x, y) => {
                 let (ends, n) = ([x, y][axis], [self.z.cols, self.z.rows][axis] as f64);
                 ends.iter().for_each(|v| extent.reach(*v));
+                if !ends.iter().all(|v| scope.scale.holds(*v)) {
+                    // From the first edge that has a place on the axis.
+                    let edge = |i: usize| ends[0] + (ends[1] - ends[0]) * i as f64 / n;
+                    (0..=n as usize).for_each(|i| extent.reach(edge(i)));
+                }
                 // Cells may be about whole numbers, or between them.
                 let step = (ends[1] - ends[0]) / n;
                 let middles = (ends[0] + step / 2.0).fract() == 0.0;
@@ -631,7 +681,7 @@ impl Artist for Heat {
             corner(self.corners(rows - 1, cols - 1)[2]),
         );
         let (true, false, (Some((a, key)), Some((b, _)))) = (
-            chart.space.is_flat(),
+            chart.space.is_flat() && !chart.space.is_round(),
             matches!(self.cells, Cells::Bent(..)),
             ends,
         ) else {
@@ -639,7 +689,7 @@ impl Artist for Heat {
         };
         let area = Rect::from_corners(a, b);
         let size = [area.w / cols as f64, area.h / rows as f64];
-        let even = matches!(self.cells, Cells::Even(..));
+        let even = self.ruled(chart).is_none();
         let parted = even
             && self.blend == Blend::None
             && self.colors.is_none()
@@ -697,8 +747,9 @@ mod tests {
         // Two rows and two columns, the second row moved to the right.
         let corners = corners_around(&[0.0, 1.0, 1.0, 2.0], 2);
         assert_eq!(corners, [-1.0, 0.0, 1.0, 0.0, 1.0, 2.0, 1.0, 2.0, 3.0]);
-        assert_eq!(owners(&[0.0, 1.0, 4.0], 4), [0, 1, 1, 1]);
-        assert_eq!(owners(&[4.0, 1.0, 0.0], 4), [0, 0, 0, 1]);
+        let middles = [0.5, 1.5, 2.5, 3.5];
+        assert_eq!(middles.map(|v| owner(&[0.0, 1.0, 4.0], v)), [0, 1, 1, 1]);
+        assert_eq!(middles.map(|v| owner(&[4.0, 1.0, 0.0], v)), [1, 0, 0, 0]);
     }
 
     #[test]

@@ -102,6 +102,53 @@ def test_hexagons_are_those_of_matplotlib(given):
     np.testing.assert_allclose(np.asarray(ours.get_array()), theirs.get_array())
 
 
+LOGS = 10 ** np.random.default_rng(1).normal(1, 0.6, (2, 900))
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        {"xscale": "log", "yscale": "log"},
+        {"xscale": "log", "gridsize": (12, 5), "extent": (0, 2, 1, 50), "mincnt": 2},
+        {"yscale": "log", "C": LOGS[0], "reduce_C_function": np.max},
+        {"yscale": "log", "C": LOGS[0], "reduce_C_function": np.std, "gridsize": 9},
+    ],
+    ids=["both", "ends", "greatest", "own"],
+)
+def test_hexagons_on_logarithmic_axes(given):
+    """The same counts as in matplotlib, and hexagons that are even on the page."""
+    ours, theirs = both(lambda ax: ax.hexbin(*LOGS, **{"mincnt": 1, "gridsize": 30} | given))
+    np.testing.assert_allclose(np.asarray(ours.get_array()), theirs.get_array())
+    places = np.array(theirs.get_offsets())
+    for axis, name in enumerate(("xscale", "yscale")):
+        if name in given:  # matplotlib has the powers there
+            places[:, axis] = 10 ** places[:, axis]
+    np.testing.assert_allclose(np.asarray(ours.get_offsets()), places, rtol=1e-6)
+    assert ours.axes.get_xscale() == given.get("xscale", "linear")
+    assert ours.axes.get_yscale() == given.get("yscale", "linear")
+
+
+def test_hexagons_go_by_the_axes_that_there_are():
+    a, b = plt.figure().subplots(1, 2)
+    a.loglog()
+    first, second = a.hexbin(*LOGS), b.hexbin(*LOGS, xscale="log", yscale="log")
+    assert first.get_array().tolist() == second.get_array().tolist()
+    with pytest.raises(ValueError, match="over zero"):
+        plt.hexbin([0, 1], [1, 2], xscale="log")
+    with pytest.raises(ValueError, match="'linear' or 'log'"):
+        plt.hexbin([1, 2], [1, 2], yscale="symlog")
+
+
+@pytest.mark.parametrize(
+    "given", [{}, {"orientation": "horizontal"}, {"histtype": "step"}, {"bins": [1, 10, 100]}], ids="abcd"
+)
+def test_counts_on_a_logarithmic_axis(given):
+    ours, theirs = both(lambda ax: (ax.hist(LOGS[0], log=True, **given), ax.get_xscale(), ax.get_yscale()))
+    assert ours[1:] == theirs[1:]
+    np.testing.assert_allclose(ours[0][0], theirs[0][0])
+    np.testing.assert_allclose(ours[0][1], theirs[0][1])
+
+
 @pytest.mark.parametrize("complementary", [False, True])
 @pytest.mark.parametrize("orientation", ["vertical", "horizontal"])
 @pytest.mark.parametrize("weights", [None, np.arange(1.0, 401)], ids=["plain", "weights"])

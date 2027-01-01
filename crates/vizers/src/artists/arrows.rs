@@ -26,7 +26,7 @@ pub struct Arrows {
     pub pivot: Pivot,
     pub color: Option<Paint>,
     /// Of the shaft, in these units; `None` leaves it to the style.
-    pub width: Option<(f64, Unit)>,
+    pub width: Option<(f64, ArrowUnit)>,
     pub head: ArrowHead,
     /// Where each points, in degrees against the clock, in place of what `u` and `v` say. One is for all.
     pub turns: Vec<f64>,
@@ -40,7 +40,7 @@ pub struct Arrows {
 
 /// What a width is counted in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Unit {
+pub enum ArrowUnit {
     /// The width of the chart.
     #[default]
     Width,
@@ -53,7 +53,7 @@ pub enum Unit {
     Both,
 }
 
-impl Unit {
+impl ArrowUnit {
     /// One of it in points, on a chart of `w` by `h`.
     fn points(self, limits: &Limits, (w, h): (f64, f64)) -> f64 {
         let long = |axis: usize| (limits.ends[axis].1 - limits.ends[axis].0).abs();
@@ -223,8 +223,8 @@ impl Arrows {
             Length::PerWidth(scale) => w * size / scale,
             Length::PerHeight(scale) => h * size / scale,
             Length::PerInch(scale) => 72.0 * size / scale,
-            Length::PerX(scale) => Unit::X.points(limits, (w, h)) * size / scale,
-            Length::PerY(scale) => Unit::Y.points(limits, (w, h)) * size / scale,
+            Length::PerX(scale) => ArrowUnit::X.points(limits, (w, h)) * size / scale,
+            Length::PerY(scale) => ArrowUnit::Y.points(limits, (w, h)) * size / scale,
         }
     }
 
@@ -294,8 +294,12 @@ impl Arrows {
             Length::PerWidth(scale) => rect.w * size / scale,
             Length::PerHeight(scale) => rect.h * size / scale,
             Length::PerInch(scale) => 72.0 * size / scale,
-            Length::PerX(scale) => Unit::X.points(chart.limits, (rect.w, rect.h)) * size / scale,
-            Length::PerY(scale) => Unit::Y.points(chart.limits, (rect.w, rect.h)) * size / scale,
+            Length::PerX(scale) => {
+                ArrowUnit::X.points(chart.limits, (rect.w, rect.h)) * size / scale
+            }
+            Length::PerY(scale) => {
+                ArrowUnit::Y.points(chart.limits, (rect.w, rect.h)) * size / scale
+            }
         };
         let turn = self.turns.get(i).or(self.turns.first()).copied();
         let way = if let Some(turn) = turn {

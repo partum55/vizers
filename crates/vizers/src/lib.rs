@@ -7,6 +7,7 @@ mod artists;
 mod axes;
 mod axis;
 mod backend;
+mod calendar;
 mod color;
 #[rustfmt::skip]
 mod color_names;
@@ -26,6 +27,7 @@ mod light;
 mod matrix;
 mod norm;
 mod order;
+mod scale;
 mod scene;
 mod setters;
 mod settings;
@@ -43,18 +45,19 @@ mod written;
 pub use animation::{Animation, Film, Frame, Transition, frames};
 pub use arrow::{Arrow, Body, Tip, Way};
 pub use artists::{
-    Across, Area, ArrowHead, ArrowKey, Arrows, Artist, BarLabels, BarOf, BarPlace, Barbs, Bars,
-    Bars3, Blend, BoxPart, Boxes, ColorBar, Colors, Common, Contours, Edge, Endless, ErrorBars,
-    Events, Every, Faces, Ground, Guide, Heat, Hexes, HistKind, HistLook, KeyGround, KeySide,
-    Length, Levels, Line, LineLabels, LineLook, Mesh, Object, Panel, PanelShape, Patch, Patches,
-    Pie, PieLabels, Pivot, Pointer, Reading, Reduce, Scatter, Scope, Segments, Shaded, Shades,
-    Shadow, SharedBar, Sheet, Side, Sides, Spot, Stairs, Stand, Stems, Strands, Streams, Surface,
-    Table, TableCell, TablePlace, Text, Toward, Unit, Up, ViolinPart, Violins, Wedge, WedgeWords,
-    Wires, grid_places,
+    Across, Area, ArrowHead, ArrowKey, ArrowUnit, Arrows, Artist, BarLabels, BarOf, BarPlace,
+    Barbs, Bars, Bars3, Blend, BoxPart, Boxes, ColorBar, Colors, Common, Contours, Edge, Endless,
+    ErrorBars, Events, Every, Faces, Ground, Guide, Heat, Hexes, HistKind, HistLook, KeyGround,
+    KeySide, Length, Levels, Line, LineLabels, LineLook, Mesh, Object, Panel, PanelShape, Patch,
+    Patches, Pie, PieLabels, Pivot, Pointer, Reading, Reduce, Scatter, Scope, Segments, Shaded,
+    Shades, Shadow, SharedBar, Sheet, Side, Sides, Spot, Stairs, Stand, Stems, Strands, Streams,
+    Surface, Table, TableCell, TablePlace, Text, Toward, Up, ViolinPart, Violins, Wedge,
+    WedgeWords, Wires, grid_places,
 };
-pub use axes::{Align, Axes, Cell, Corner, Inset, Places, Site};
-pub use axis::{Axis, Ticks};
+pub use axes::{Align, Axes, Cell, Corner, EdgeAt, Inset, Places, Site, Spine};
+pub use axis::{Axis, AxisSide, End, Mark, TickMarks, TickWay};
 pub use backend::{About, FileFormat, Format, Image, Pixels, pdf};
+pub use calendar::{Calendar, Date, Words, Zone};
 pub use color::{Color, Paint};
 pub use colormap::Colormap;
 pub use contour::{Curve, Field, Grid};
@@ -71,9 +74,10 @@ pub use legend::{Handle, Legend, Sample, Spacing};
 pub use light::{LightBlend, LightSource};
 pub use matrix::Matrix;
 pub use norm::{FittedNorm, Norm, Spread};
-pub use scene::{Picture, Scene, Shape, Stroke};
+pub use scale::{Beyond, Scale, Warp};
+pub use scene::{Clip, Picture, Scene, Shape, Stroke};
 pub use settings::Settings;
-pub use space::{Camera, Placed, Space, View};
+pub use space::{Camera, Disc, Placed, Polar, Space, View};
 pub use stat::{
     Bandwidth, Baseline, BinRule, BoxStats, Counting, Cumulative, Detrend, HexBins, Histogram2,
     Histograms, Lags, Lattice, Mode, Spectra, Spectral, Steps, Streaming, ViolinStats, Whiskers,
@@ -82,6 +86,9 @@ pub use stat::{
 };
 pub use style::{Border, Dash, Fonts, LegendLook, LineFormat, Look, Marker, Style, Turn};
 pub use text::{Cut, Glyph, Letters, Spelled, Weight, check as check_words};
+pub use ticks::dates::{Rhythm, Unit};
+pub use ticks::find::{Finder, Round, Ticks};
+pub use ticks::write::{Writer, Writing};
 pub use ticks::{labels as tick_labels, round_ticks};
 pub use triangles::Triangles;
 pub use value::Value;

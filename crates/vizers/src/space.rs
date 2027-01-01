@@ -1,6 +1,6 @@
 //! Where a point of the data is on the page. Artists ask this and nothing else, in two dimensions and in three.
 
-use crate::geom::{Point, Rect};
+use crate::geom::{Path, Point, Rect, Step};
 
 /// How an axes is looked at.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -10,6 +10,160 @@ pub enum View {
     Flat,
     /// From a camera that turns about the middle of the data.
     Orbit(Camera),
+    /// `x` around a middle, in radians, and `y` away from it.
+    Polar(Polar),
+}
+
+/// How a polar chart lies.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Polar {
+    /// Where the angle zero is, in radians against the clock from three o'clock.
+    pub zero: f64,
+    /// Whether angles go with the clock.
+    pub clockwise: bool,
+    /// The angle in degrees along which the numbers of `y` are written; `None` is where they fit.
+    pub numbers_at: Option<f64>,
+    /// The value of `y` in the middle; `None` is the least that is shown. With less there is a hole in the middle.
+    pub origin: Option<f64>,
+}
+
+impl Default for Polar {
+    fn default() -> Self {
+        Self {
+            zero: 0.0,
+            clockwise: false,
+            numbers_at: None,
+            origin: None,
+        }
+    }
+}
+
+impl Polar {
+    /// Zero on top and angles with the clock, as on a compass.
+    pub fn compass(&mut self) -> &mut Self {
+        (self.zero, self.clockwise) = (std::f64::consts::FRAC_PI_2, true);
+        self
+    }
+}
+
+/// The part of a circle that a polar chart fills, on the page.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Disc {
+    pub center: Point,
+    pub radius: f64,
+    /// The radius of the hole, as a part of `radius`.
+    pub hole: f64,
+    /// Where `x` begins, in radians against the clock from three o'clock, and how far it goes: less than zero with the clock.
+    pub start: f64,
+    pub sweep: f64,
+}
+
+impl Disc {
+    /// At a part of the sweep, and of the way from the hole to the edge.
+    pub fn at(&self, turn: f64, out: f64) -> Point {
+        let r = self.radius * (self.hole + out * (1.0 - self.hole));
+        let (sin, cos) = self.angle(turn).sin_cos();
+        Point::new(self.center.x + r * cos, self.center.y - r * sin)
+    }
+
+    pub fn angle(&self, turn: f64) -> f64 {
+        self.start + turn * self.sweep
+    }
+
+    /// Whether it goes all the way round.
+    pub fn is_whole(&self) -> bool {
+        self.sweep.abs() > std::f64::consts::TAU - 1e-6
+    }
+
+    /// The box around it if the radius is 1 and the middle is at zero: left, top, right and bottom, `y` down.
+    fn bounds(&self) -> [f64; 4] {
+        let unit = Self {
+            center: Point::new(0.0, 0.0),
+            radius: 1.0,
+            ..*self
+        };
+        let mut b = [
+            f64::INFINITY,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NEG_INFINITY,
+        ];
+        let mut add = |p: Point| {
+            b = [b[0].min(p.x), b[1].min(p.y), b[2].max(p.x), b[3].max(p.y)];
+        };
+        for turn in [0.0, 1.0] {
+            add(unit.at(turn, 0.0));
+            add(unit.at(turn, 1.0));
+        }
+        let (from, to) = (self.angle(0.0), self.angle(1.0));
+        let quarter = std::f64::consts::FRAC_PI_2;
+        let first = (from.min(to) / quarter).ceil() as i64;
+        let last = (from.max(to) / quarter).floor() as i64;
+        for k in first..=last.min(first + 4) {
+            let (sin, cos) = (k as f64 * quarter).sin_cos();
+            add(Point::new(cos, -sin));
+        }
+        b
+    }
+
+    /// How high it is for its width.
+    pub fn aspect(&self) -> f64 {
+        let [l, t, r, b] = self.bounds();
+        (b - t) / (r - l)
+    }
+
+    /// As large as fits into a rectangle.
+    fn fill(&mut self, rect: Rect) {
+        let [l, t, r, b] = self.bounds();
+        self.radius = (rect.w / (r - l)).min(rect.h / (b - t));
+        self.center = Point::new(
+            rect.x + rect.w / 2.0 - (l + r) / 2.0 * self.radius,
+            rect.y + rect.h / 2.0 - (t + b) / 2.0 * self.radius,
+        );
+    }
+
+    /// A line around it.
+    pub fn outline(&self) -> Path {
+        let mut path = self.arc(0.0, 1.0, 1.0);
+        if self.is_whole() {
+            path.0.push(Step::Close);
+            if self.hole > 0.0 {
+                // The other way round, so that it is cut out.
+                path.extend(self.arc(1.0, 0.0, 0.0));
+                path.0.push(Step::Close);
+            }
+            return path;
+        }
+        path.join(self.arc(1.0, 0.0, 0.0));
+        path.0.push(Step::Close);
+        path
+    }
+
+    /// A part of a circle from one part of the sweep to another.
+    pub fn arc(&self, from: f64, to: f64, out: f64) -> Path {
+        let r = self.radius * (self.hole + out * (1.0 - self.hole));
+        let (a, b) = (self.angle(from), self.angle(to));
+        let n = ((b - a).abs() / std::f64::consts::FRAC_PI_4)
+            .ceil()
+            .max(1.0) as usize;
+        let step = (b - a) / n as f64;
+        // How long the arms of a cubic are that is this part of a circle.
+        let arm = 4.0 / 3.0 * (step / 4.0).tan() * r;
+        let at = |angle: f64, along: f64| {
+            let (sin, cos) = angle.sin_cos();
+            Point::new(
+                self.center.x + r * cos - along * sin,
+                self.center.y - r * sin - along * cos,
+            )
+        };
+        let mut path = Path(vec![Step::Move(at(a, 0.0))]);
+        for i in 0..n {
+            let (s, e) = (a + i as f64 * step, a + (i + 1) as f64 * step);
+            path.0
+                .push(Step::Cubic(at(s, arm), at(e, -arm), at(e, 0.0)));
+        }
+        path
+    }
 }
 
 /// Where the camera of a 3D chart stands, with the angles of matplotlib's `view_init`.
@@ -57,6 +211,8 @@ pub struct Space {
     /// Points on the page for one unit of the box, and how far the middle of the box is above that of the rectangle.
     scale: f64,
     rise: f64,
+    /// Where a polar chart is.
+    pub disc: Option<Disc>,
 }
 
 /// The sides of the box, made so long that the longest is 1, and the distance that the camera really has.
@@ -122,6 +278,24 @@ impl Space {
             rect,
             scale,
             rise,
+            disc: None,
+        }
+    }
+
+    /// The same for a chart whose angles go from `ends.0` to `ends.1`, and with a hole that is this part of it.
+    pub fn round(polar: Polar, rect: Rect, ends: (f64, f64), hole: f64) -> Self {
+        let way = if polar.clockwise { -1.0 } else { 1.0 };
+        let mut disc = Disc {
+            center: Point::default(),
+            radius: 1.0,
+            hole,
+            start: polar.zero + way * ends.0,
+            sweep: way * (ends.1 - ends.0),
+        };
+        disc.fill(rect);
+        Self {
+            disc: Some(disc),
+            ..Self::new(View::Polar(polar), rect)
         }
     }
 
@@ -140,7 +314,19 @@ impl Space {
     pub fn place(&self, unit: [f64; 3]) -> Placed {
         let r = self.rect;
         match self.view {
-            View::Flat => Placed {
+            View::Polar(_) if self.disc.is_some() => Placed {
+                // Nothing is nearer than the middle.
+                point: self.disc.map_or(Point::default(), |d| {
+                    let middle = if d.hole < 1.0 {
+                        -d.hole / (1.0 - d.hole)
+                    } else {
+                        0.0
+                    };
+                    d.at(unit[0], unit[1].max(middle))
+                }),
+                depth: 0.0,
+            },
+            View::Flat | View::Polar(_) => Placed {
                 point: Point::new(r.x + unit[0] * r.w, r.bottom() - unit[1] * r.h),
                 depth: 0.0,
             },
@@ -157,8 +343,14 @@ impl Space {
         }
     }
 
+    /// Whether it lies on the page, and not in space.
     pub fn is_flat(&self) -> bool {
-        self.view == View::Flat
+        !matches!(self.view, View::Orbit(_))
+    }
+
+    /// Whether `x` goes around a middle.
+    pub fn is_round(&self) -> bool {
+        self.disc.is_some()
     }
 
     /// For each axis, the end (0 or 1) of the wall across it that is behind the data.

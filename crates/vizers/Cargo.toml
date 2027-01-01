@@ -11,6 +11,7 @@ keywords = ["plot", "chart", "matplotlib", "svg", "visualization"]
 categories = ["visualization", "graphics", "science"]
 
 [dependencies]
+chrono = { version = "0.4", default-features = false, optional = true }
 delaunator = "1"
 flate2 = "1.1"
 gif = { version = "0.14", default-features = false, features = ["std"] }
@@ -31,3 +32,5 @@ winit = { version = "0.30", default-features = false, features = ["rwh_06", "way
 [features]
 # A window to look at figures, zoom and turn them: `Figure::show`. In Rust too, for X11, Wayland, macOS and Windows.
 window = ["dep:softbuffer", "dep:winit"]
+# `Date` from the types of the crate chrono.
+chrono = ["dep:chrono"]

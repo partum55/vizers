@@ -4,7 +4,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use vizers::{
     Artist, Barbs, BinRule, Bins, Counting, Cumulative, Events, Hexes, HistKind, HistLook, Matrix,
-    Pivot, Reduce, Stairs, hex_bins, histogram2, histograms,
+    Pivot, Reduce, Stairs, histogram2, histograms,
 };
 
 use crate::convert::{Floats, Painted, Values, dash, fixed, size, wrong};
@@ -259,11 +259,18 @@ impl Figure {
     fn hexagons(&mut self, ax: usize, artist: usize) -> PyResult<(Vec<[f64; 2]>, Vec<f64>)> {
         let hexes = self.axes(ax)?.artist::<Hexes>(artist);
         let hexes = hexes.ok_or_else(|| PyValueError::new_err("these are no hexagons"))?;
-        let all = hexes.bins().middles.iter().zip(hexes.values());
+        let all = hexes.middles().zip(hexes.values());
         Ok(all
             .filter(|(_, v)| !v.is_nan())
-            .map(|(m, v)| (*m, *v))
+            .map(|(m, v)| (m, *v))
             .unzip())
+    }
+
+    /// The points in each hexagon that has some, by their number.
+    fn hexagon_points(&mut self, ax: usize, artist: usize) -> PyResult<Vec<Vec<usize>>> {
+        let hexes = self.axes(ax)?.artist::<Hexes>(artist);
+        let hexes = hexes.ok_or_else(|| PyValueError::new_err("these are no hexagons"))?;
+        Ok(hexes.points().to_vec())
     }
 
     fn stairs(&mut self, ax: usize, values: Floats, edges: Floats) -> PyResult<usize> {
@@ -374,19 +381,7 @@ fn histogram_2d(
     ))
 }
 
-/// The points in each hexagon that has some, by their number.
-#[pyfunction]
-fn hexagon_points(
-    x: Floats,
-    y: Floats,
-    count: [usize; 2],
-    extent: Option<[f64; 4]>,
-) -> PyResult<Vec<Vec<usize>>> {
-    Ok(hex_bins(&x.0, &y.0, count, extent).map_err(wrong)?.points)
-}
-
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(histogram_2d, m)?)?;
-    m.add_function(wrap_pyfunction!(hexagon_points, m)?)?;
     Ok(())
 }

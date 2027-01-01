@@ -1,3 +1,4 @@
+use super::contours::bent;
 use super::{Artist, Common, Scope, common_setters, one_or_each, pick};
 use crate::axes::Axes;
 use crate::color::{Color, Paint};
@@ -196,10 +197,11 @@ impl Artist for Stairs {
     fn draw(&self, chart: &Chart, marks: &mut Marks) {
         let key = self.common.zorder;
         let page = |line: &[[f64; 2]]| -> Vec<Point> {
-            let place = |p: &[f64; 2]| {
-                let [x, y] = self.turn(*p);
-                chart.place([x, y, 0.0], key).map(|p| p.0)
-            };
+            let mut line: Vec<[f64; 2]> = line.iter().map(|p| self.turn(*p)).collect();
+            if chart.space.is_round() {
+                line = bent(&line, false);
+            }
+            let place = |p: &[f64; 2]| chart.place([p[0], p[1], 0.0], key).map(|p| p.0);
             line.iter().filter_map(place).collect()
         };
         let parts = self.parts();
@@ -226,7 +228,8 @@ impl Artist for Stairs {
         }
         if self.filled {
             let color = chart.area_color(self.color, &self.common);
-            marks.area(key, &area, color, None, self.hatch.as_ref(), clip, chart);
+            let hatch = self.hatch.as_ref();
+            marks.area(key, &area, color, None, hatch, clip.clone(), chart);
         }
         if let Some(stroke) = self.stroke(chart) {
             marks.push(

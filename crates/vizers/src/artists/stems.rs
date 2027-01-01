@@ -232,7 +232,13 @@ impl Artist for Stems {
                     ..Stroke::solid(color, 1.0)
                 },
             );
-            marks.push(key, Shape { clip, ..line });
+            marks.push(
+                key,
+                Shape {
+                    clip: clip.clone(),
+                    ..line
+                },
+            );
         }
         if self.dash != Dash::None {
             let lines = Shape::stroked(lines, self.stroke(chart));

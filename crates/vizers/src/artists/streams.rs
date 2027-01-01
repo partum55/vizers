@@ -231,7 +231,7 @@ impl Artist for Streams {
                     marks.push(
                         key,
                         Shape {
-                            clip,
+                            clip: clip.clone(),
                             ..Shape::stroked(path, stroke)
                         },
                     );
@@ -264,6 +264,7 @@ impl Artist for Streams {
                     } else {
                         Shape::filled(path, color)
                     };
+                    let clip = clip.clone();
                     marks.push(key, Shape { clip, ..shape });
                 }
             }

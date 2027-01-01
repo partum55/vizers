@@ -24,10 +24,23 @@ Figure ──layout──▶ Scene ──backend──▶ PDF, SVG, EPS, PNG, JP
 | Window | `window` | `Viewer` is what keys and the mouse do to a figure, and needs no screen; `Screen` is the window itself. |
 | Animation | `animation`, `tween`, `easing` | A figure as a function of time, and what is between two states of one. |
 
+## Axes
+
+- A `Scale` is two functions: from a number to its place and back. `Limits::unit` is the only one that calls them for a chart, so
+  an artist knows nothing of scales. Ends, margins and steps are found on the scale and not among the numbers. Only what is
+  as wide on the page everywhere asks for them itself: bars and hexagons.
+- A date is days since 1970 in UTC, as `f64`. What makes an axis one of dates is its `Calendar`: the time zone and the words.
+- `Ticks` says where marks are and `Writing` what stands at them. Without either, `layout/numbers.rs` tries round numbers, powers
+  or units of the calendar from fine to coarse, and takes the finest whose words have room.
+- A second axis is an `Axes` of its own that is `over` another and shares its place, its margins and one pair of limits. An axis
+  in other units has a `Warp` in place of data.
+- A polar chart is a `View`. `Space` bends points, and what is straight between two of them only in the data goes through
+  `chart.outline`, which puts points between.
+
 ## 3D
 
 - Lines and points carry an optional `z`, and every `Axes` has three axes. In a flat chart the third is unused.
-- An `Axes` has a `View`: `Flat`, or `Orbit(Camera)` with an azimuth, an elevation and a perspective.
+- An `Axes` has a `View`: `Flat`, `Polar`, or `Orbit(Camera)` with an azimuth, an elevation and a perspective.
 - Artists never compute a place on the page. They ask `Space::place([x, y, z])`, which answers with a point and a depth. So
   an artist written for two dimensions is drawn in three, and there is one code path for both.
 - In a flat view things are sorted by `zorder`. In an orbit `Marks::face`, `line` and `marker` keep their corners, and `order`

@@ -3,11 +3,14 @@
 mod around;
 mod bodies;
 mod draw;
+mod frame;
 mod legend;
 mod limits;
 mod measure;
+mod numbers;
+mod polar;
 
 pub use bodies::{FaceLook, Light};
-pub use draw::{Chart, MarkerLook, MarkerStyle, Marks, Place, places, scenes};
-pub use limits::{Extent, Limits, limits, limits_of_all};
+pub use draw::{Chart, MarkerLook, MarkerStyle, Marks, Place, marks, places, scenes};
+pub use limits::{Extent, Limits, limits, limits_of_all, together};
 pub(crate) use measure::{SIDE_GAP, wrap};

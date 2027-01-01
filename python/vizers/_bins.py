@@ -8,6 +8,7 @@ from . import _vizers
 from ._artist import Artist, BarContainer, Line2D, ScalarMappable, only, take
 from ._data import colors, flat, many, numbers
 from ._fields import AxesImage, QuadMesh, matrix
+from ._settings import rcParams
 from ._stats import _groups, _sideways, _table
 
 
@@ -176,12 +177,14 @@ class Bins:
             only("hist of names", [] if bins is None and weights is None else ["bins, or weights"])
             return self._hist_names(list(x), sideways, {"color": color, "label": label} | given)
         groups = _groups(x if many(x) else [x])
+        self._dated(int(sideways), x[0] if many(x) and isinstance(x, (list, tuple)) and x and many(x[0]) else x)
         several = len(groups) > 1 or getattr(x, "ndim", 1) > 1
         rows = [] if weights is None else _groups(weights)
         paints, labels = _one_look(color, len(groups)), label
         if labels is None or isinstance(labels, str):
             labels = [labels] + [None] * (len(groups) - 1)
-        bins = 10 if bins is None else bins if isinstance(bins, str) else numbers(bins) if many(bins) else int(bins)
+        bins = rcParams["hist.bins"] if bins is None else bins
+        bins = bins if isinstance(bins, str) else numbers(bins) if many(bins) else int(bins)
         tops, edges, first = self.figure._core.hist(
             self._index,
             groups,
@@ -208,15 +211,9 @@ class Bins:
             made.append(self._add_one(kind, first + i, one))
         self.figure._core.settle(self._index)
         if log:
-            self._log_counts(sideways)
+            self._set_scale(0 if sideways else 1, "log", {"nonpositive": "clip"})
         counts = numbers(tops[0]) if not several else nm.asarray(tops, dtype=nm.float64)
         return counts, numbers(edges), made if several else made[0]
-
-    def _log_counts(self, sideways):
-        scale = getattr(self, "set_xscale" if sideways else "set_yscale", None)
-        if scale is None:
-            raise NotImplementedError("vizers has no logarithmic axes yet")
-        scale("log")
 
     def _hist_names(self, names, sideways, given):
         found = {}
@@ -234,6 +231,8 @@ class Bins:
         each = [numbers(b) if many(b) else b if isinstance(b, str) else int(b) for b in (own or [bins, bins])]
         ends = [None, None] if range is None else [None if r is None else tuple(float(v) for v in r) for r in range]
         weights = None if weights is None else numbers(weights)
+        self._dated(0, x)
+        self._dated(1, y)
         rows, cols, counts, xs, ys = _vizers.histogram_2d(
             numbers(x), numbers(y), tuple(each), ends, bool(density), weights
         )
@@ -262,10 +261,9 @@ class Bins:
         """Points counted in hexagons, or with `C` the mean of their numbers; `reduce_C_function` takes something else.
 
         `marginals` adds strips at the edges, with what the points come to along one axis alone.
-        There are 30 hexagons across unless `gridsize` says otherwise, and those without a point are not drawn.
+        There are 30 hexagons across unless `gridsize` says otherwise, and those without a point are not drawn. They are even
+        on the page: on an axis that is logarithmic already, or that `xscale` or `yscale` makes so, powers are even steps.
         """
-        if xscale != "linear" or yscale != "linear":
-            raise NotImplementedError("vizers has hexagons on even axes only")
         if "norm" not in given and isinstance(bins, str) and bins == "log":
             given, bins = given | {"norm": "log"}, None
         look = take("hexbin", given, PolyCollection._keys)
@@ -273,6 +271,16 @@ class Bins:
             del look["edge"]
         nx, ny = (int(v) for v in gridsize) if many(gridsize) else (int(gridsize), max(int(gridsize / math.sqrt(3)), 1))
         x, y, extent = flat(x), flat(y), None if extent is None else [float(v) for v in extent]
+        for i, (data, scale) in enumerate([(x, xscale), (y, yscale)]):
+            if scale == "linear":
+                continue
+            if scale != "log":
+                raise ValueError("the scale of hexagons is 'linear' or 'log'")
+            if min(numbers(data).tolist(), default=1.0) <= 0:
+                raise ValueError(f"{'xy'[i]} has numbers that are not over zero, so it cannot be logarithmic")
+            self._set_scale(i, "log", {})
+            if extent is not None:  # matplotlib takes the powers
+                extent[2 * i : 2 * i + 2] = [10.0**v for v in extent[2 * i : 2 * i + 2]]
         least = 1 if mincnt is None else max(int(mincnt), 1)
         how = _REDUCE.get(getattr(reduce_C_function, "__name__", "mean"), "own")
         C = None if C is None else numbers(C)
@@ -284,7 +292,7 @@ class Bins:
         )
         artist = self._add(PolyCollection, index, {} if bins is not None or how == "own" else look)
         if C is not None and how == "own":
-            groups = _vizers.hexagon_points(x, y, [nx, ny], extent)
+            groups = core.hexagon_points(self._index, index)
             reduced = [
                 float(reduce_C_function([C[i] for i in group])) if len(group) >= least else math.nan for group in groups
             ]
@@ -308,6 +316,7 @@ class Bins:
         """Values that each hold from one edge to the next, as an outline, or with `fill` the area under it."""
         look = take("stairs", given, StepPatch._keys)
         values = numbers(values)
+        self._dated(int(orientation == "horizontal"), edges)
         edges = numbers(range(len(values) + 1) if edges is None else edges)
         index = self.figure._core.stairs(self._index, values, edges)
         first = {"filled": bool(fill), "sideways": _sideways(orientation, None)}
@@ -347,6 +356,7 @@ class Bins:
         upright = orientation == "vertical"
         if orientation not in ("vertical", "horizontal"):
             raise ValueError("orientation is 'vertical' or 'horizontal'")
+        self._dated(int(upright), rows[0])
         first = self.figure._core.events(self._index, rows, numbers(lineoffsets), numbers(linelengths))
         made = []
         for i in range(n):
@@ -361,6 +371,7 @@ class Bins:
         """The share of values that are not above each, from 0 to 1, as a line by steps. `complementary` is the share above."""
         look = take("ecdf", given, Line2D._keys)
         sideways = _sideways(orientation, None)
+        self._dated(int(sideways), x)
         weights = None if weights is None else numbers(weights)
         index = self.figure._core.ecdf(self._index, numbers(x), weights, bool(complementary), sideways, bool(compress))
         return self._add(Line2D, index, look)

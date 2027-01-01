@@ -9,6 +9,7 @@ on:
       - "python/**"
       - "tests/**"
       - "docs/gallery.py"
+      - "docs/gallery_axes.py"
       - "docs/matplotlib.toml"
       - "Cargo.*"
       - "pyproject.toml"
@@ -42,9 +43,9 @@ jobs:
         run: cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings
       - name: Tests
         run: cargo test -p vizers --no-fail-fast
-      - name: Arrays of numers
+      - name: Arrays of numers, and dates of chrono
         if: runner.os == 'Linux'
-        run: cargo test -p vizers --features numers --test charts
+        run: cargo test -p vizers --features numers,chrono --test charts --test axes
 
   msrv:
     runs-on: ubuntu-latest

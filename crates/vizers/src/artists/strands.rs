@@ -162,14 +162,14 @@ impl Axes {
         even: bool,
     ) -> Result<&mut Strands> {
         let at = at.map(|row| match row.into() {
-            Data::Numbers(v) => Ok(v),
+            Data::Numbers(v) | Data::Dates(v, _) => Ok(v),
             Data::Names(_) => Err(Error::value("the places of arrows in space are numbers")),
         });
         let [x, y, z] = at;
         let [u, v, w] = along;
         let all = alike([x?, y?, z?, u, v, w].map(Data::Numbers)).map(|row| match row {
             Data::Numbers(v) => v,
-            Data::Names(_) => unreachable!("they are numbers"),
+            _ => unreachable!("they are numbers"),
         });
         let n = all[0].len();
         for (name, row) in ["y", "z", "u", "v", "w"].iter().zip(&all[1..]) {

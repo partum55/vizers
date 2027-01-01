@@ -6,9 +6,9 @@
 use std::f64::consts::PI;
 
 use vizers::{
-    Animation, Axes, Baseline, Bins, Camera, Color, Colormap, Dash, Easing, Every, Figure, Levels,
-    LineLabels, Marker, Matrix, Norm, Output, Paint, Patch, Pie, Result, Shaded, Share, Side,
-    Steps, Style, Transition,
+    Animation, Axes, Baseline, Bins, Camera, Color, Colormap, Dash, Date, Easing, Every, Figure,
+    Levels, LineLabels, Marker, Matrix, Norm, Output, Paint, Patch, Pie, Result, Rhythm, Scale,
+    Shaded, Share, Side, Steps, Style, Ticks, Transition, Unit, Warp, Words, Writing,
 };
 
 type Chart = fn() -> Result<Figure>;
@@ -33,6 +33,71 @@ fn chance(n: usize, seed: f64) -> Vec<f64> {
 }
 
 const CHARTS: &[(&str, Chart)] = &[
+    ("scales", || {
+        let mut figure = Figure::subplots(2, 2);
+        let x = range(1.0, 1000.0, 40);
+        let square: Vec<f64> = x.iter().map(|v| v * v).collect();
+        figure.ax(0).log_log();
+        figure.ax(0).plot(&x, &square)?;
+        let ax = figure.ax(1);
+        ax.plot(range(-500.0, 500.0, 40), &x)?;
+        ax.x.scale(Scale::sym_log(10.0));
+        ax.y.margin = Some(0.1);
+        let ax = figure.ax(2);
+        ax.bar(["a", "b", "c"], [0.02, 3.0, 400.0])?;
+        ax.y.log();
+        let ax = figure.ax(3);
+        ax.plot(&x, &x)?;
+        ax.y.scale(Scale::custom(f64::sqrt, |v| v * v));
+        ax.x.ticks(Ticks::Every {
+            step: 250.0,
+            from: 0.0,
+        });
+        ax.x.minor = Ticks::Parts(0);
+        ax.x.writing(Writing::engineering("Hz"));
+        Ok(figure)
+    }),
+    ("dates", || {
+        let mut figure = Figure::subplots(1, 2);
+        let days: Vec<Date> = (0..90)
+            .map(|i| Date::from_days(20_454.0 + f64::from(i)))
+            .collect();
+        figure.ax(0).plot(&days, range(0.0, 1.0, 90))?;
+        let months = (1..=5).map(|m| Date::new(2026, m, 1));
+        let months: Vec<Date> = months.collect::<Result<_>>()?;
+        let ax = figure.ax(1);
+        ax.bar(&months, [3, 5, 4, 6, 8])?;
+        ax.x.words(Words::ukrainian())
+            .ticks(Ticks::Dates(Rhythm::new(Unit::Month, 1)))
+            .writing(Writing::Date("%b %y".into()));
+        Ok(figure)
+    }),
+    ("second axes", || {
+        let mut figure = Figure::subplots(1, 2);
+        let ax = figure.ax(0);
+        ax.bar([1, 2, 3], [4, 6, 5])?.label("сума");
+        ax.legend();
+        let twin = figure.twin_x(0)?;
+        let ax = figure.ax(twin);
+        ax.plot([1, 2, 3], [100, 300, 200])?.label("штук");
+        ax.set_ylabel("штук");
+        ax.legend();
+        figure.ax(1).plot([0, 10], [0, 30])?;
+        let second = figure.second_y(1, Warp::new(|c| c * 1.8 + 32.0, |f| (f - 32.0) / 1.8))?;
+        figure.axes[second].set_ylabel("°F");
+        Ok(figure)
+    }),
+    ("around", || {
+        one(|ax| {
+            ax.polar().compass();
+            let turn = range(0.0, 6.0, 30);
+            let far: Vec<f64> = turn.iter().map(|t| 1.0 + t).collect();
+            ax.plot(&turn, &far)?;
+            ax.bar([0.5, 1.5, 2.5], [2, 4, 3])?;
+            ax.set_ylim(None, 8.0);
+            Ok(())
+        })
+    }),
     ("lines", || {
         one(|ax| {
             ax.plot([1, 2, 3, 4], [12, 18, 27, 64])?.label("Дохід");

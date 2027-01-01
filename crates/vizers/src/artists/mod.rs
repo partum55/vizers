@@ -45,7 +45,7 @@ use std::any::Any;
 use std::fmt::Debug;
 
 pub use areas::Area;
-pub use arrows::{ArrowHead, ArrowKey, Arrows, KeyGround, KeySide, Length, Pivot, Unit};
+pub use arrows::{ArrowHead, ArrowKey, ArrowUnit, Arrows, KeyGround, KeySide, Length, Pivot};
 pub use bar_labels::BarLabels;
 pub use barbs::Barbs;
 pub use bars::Bars;
@@ -87,6 +87,7 @@ use crate::error::{Error, Result};
 use crate::geom::{Point, Rect};
 use crate::hatch::Hatch;
 use crate::layout::{Chart, Extent, Limits, Marks};
+use crate::scale::Scale;
 use crate::scene::Shape;
 use crate::style::{Look, Style};
 
@@ -194,6 +195,8 @@ pub struct Scope<'a> {
     pub style: &'a Style,
     /// Whether the chart is flat, and not in space.
     pub flat: bool,
+    /// The scale of the axis that is asked about.
+    pub scale: &'a Scale,
 }
 
 /// What every type that can be copied gets by itself.

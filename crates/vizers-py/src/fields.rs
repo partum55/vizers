@@ -4,9 +4,9 @@ use pyo3::exceptions::{PyIndexError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyInt, PyList};
 use vizers::{
-    ArrowHead, Arrows, Artist, BarOf, BarPlace, Barbs, Blend, Color, ColorBar, Colormap, Contours,
-    Edge, Faces, Heat, Hexes, Length, Levels, LineLabels, Matrix, Mesh, Norm, Paint, Pivot,
-    Scatter, Shaded, Shades, Strands, Streams, Surface, Unit, grid_places,
+    ArrowHead, ArrowUnit, Arrows, Artist, BarOf, BarPlace, Barbs, Blend, Color, ColorBar, Colormap,
+    Contours, Edge, Faces, Heat, Hexes, Length, Levels, LineLabels, Matrix, Mesh, Norm, Paint,
+    Pivot, Scatter, Shaded, Shades, Strands, Streams, Surface, grid_places,
 };
 
 use crate::Figure;
@@ -352,12 +352,12 @@ pub fn arrows(
         "width" => {
             let (width, of): (f64, String) = value.extract()?;
             let of = match of.as_str() {
-                "width" => Unit::Width,
-                "height" => Unit::Height,
-                "inches" => Unit::Inch,
-                "x" => Unit::X,
-                "y" => Unit::Y,
-                "xy" => Unit::Both,
+                "width" => ArrowUnit::Width,
+                "height" => ArrowUnit::Height,
+                "inches" => ArrowUnit::Inch,
+                "x" => ArrowUnit::X,
+                "y" => ArrowUnit::Y,
+                "xy" => ArrowUnit::Both,
                 _ => {
                     return Err(PyValueError::new_err(format!(
                         "{of:?} is not one of 'width', 'height', 'dots', 'inches', 'x', 'y' and 'xy'"

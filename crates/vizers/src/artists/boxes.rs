@@ -393,7 +393,7 @@ impl Artist for Boxes {
                             at: vec![Point::default()],
                             fill,
                             stroke,
-                            clip,
+                            clip: clip.clone(),
                             ..Shape {
                                 path,
                                 ..Shape::default()
@@ -449,7 +449,7 @@ impl Artist for Boxes {
             let hatch = pick_hatch(&self.hatches, i);
             if self.bodies && hatch.is_some() {
                 let fill = fill.unwrap_or(area.fade(0.0));
-                marks.area(key, &body, fill, line_around, hatch, clip, chart);
+                marks.area(key, &body, fill, line_around, hatch, clip.clone(), chart);
             } else if self.bodies {
                 push(marks, body, fill, line_around);
             }

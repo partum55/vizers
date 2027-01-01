@@ -9,7 +9,7 @@ use flate2::write::ZlibEncoder;
 
 use crate::color::Color;
 use crate::geom::{Path, Point, Step};
-use crate::scene::{Picture, Scene, Shape, Stroke};
+use crate::scene::{Clip, Picture, Scene, Shape, Stroke};
 
 /// At most three decimals, and none that say nothing.
 struct N(f64);
@@ -107,8 +107,11 @@ fn write(shape: &Shape, paper: Color, out: &mut String) {
         .filter(|s| s.width > 0.0 && s.color.a > 0);
     let fill = shape.fill.filter(|c| c.a > 0);
     out.push_str("gsave\n");
-    if let Some(c) = shape.clip {
+    if let Some(Clip::Rect(c)) = &shape.clip {
         let _ = writeln!(out, "{} {} {} {} rectclip", N(c.x), N(c.y), N(c.w), N(c.h));
+    } else if let Some(Clip::Path(path)) = &shape.clip {
+        trace(path, Point::default(), out);
+        out.push_str("eoclip newpath\n");
     }
     if let Some(image) = &shape.picture {
         picture(image, paper, out);

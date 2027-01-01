@@ -146,8 +146,10 @@ mod tests {
         let ticks = [0, 1, 2].map(|_| {
             (0..5)
                 .map(|i| Tick {
+                    value: f64::from(i),
                     unit: f64::from(i) / 4.0,
                     line: line(&format!("-{i}.25")),
+                    under: Vec::new(),
                 })
                 .collect::<Vec<_>>()
         });

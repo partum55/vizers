@@ -2,7 +2,8 @@ use std::path::Path as FilePath;
 use std::sync::Arc;
 
 use crate::artists::{SharedBar, Text};
-use crate::axes::{Align, Axes, Cell, Inset, Places, Site};
+use crate::axes::{Align, Axes, Cell, Inset, Over, Places, Site};
+use crate::axis::{Axis, AxisSide, Mark};
 use crate::backend::{About, FileFormat, Image};
 use crate::color::Color;
 use crate::error::{Error, Result};
@@ -11,6 +12,7 @@ use crate::geom::Rect;
 use crate::grid::{Gaps, GridSpec, Subfigure, tiles};
 use crate::layout::{self, Limits};
 use crate::legend::Legend;
+use crate::scale::{Scale, Warp};
 use crate::scene::Scene;
 use crate::space::View;
 use crate::style::Style;
@@ -378,7 +380,117 @@ impl Figure {
     ///
     /// If there are not so many; [`axes`](Self::axes) can be asked without.
     pub fn ax(&mut self, i: usize) -> &mut Axes {
+        self.go_on(i);
         &mut self.axes[i]
+    }
+
+    /// Lets the colours of charts that lie over each other follow one another.
+    pub fn go_on(&mut self, i: usize) {
+        let under = |k: usize| {
+            self.axes
+                .get(k)
+                .map(|ax| ax.over.as_ref().map_or(k, |o| o.of))
+        };
+        let Some(own) = under(i) else { return };
+        let all = (0..self.axes.len()).filter(|k| *k != i && under(*k) == Some(own));
+        for k in all.collect::<Vec<_>>() {
+            self.axes[k].settle();
+            let next = self.axes[k].next_series;
+            let own = &mut self.axes[i].next_series;
+            *own = next.max(*own);
+        }
+    }
+
+    /// A chart over chart `of`, with the same `x` and a `y` of its own at the right. Gives its number.
+    pub fn twin_x(&mut self, of: usize) -> Result<usize> {
+        self.lay_over(of, 1, None)
+    }
+
+    /// The same with a `y` in common and an `x` of its own above.
+    pub fn twin_y(&mut self, of: usize) -> Result<usize> {
+        self.lay_over(of, 0, None)
+    }
+
+    /// The `x` axis of chart `of` in other units, above it: Fahrenheit beside Celsius. `warp` goes from the numbers of the chart
+    /// to those of the new axis. Gives the number of an axes that has nothing but this axis.
+    pub fn second_x(&mut self, of: usize, warp: Warp) -> Result<usize> {
+        self.lay_over(of, 0, Some(warp))
+    }
+
+    /// The same for `y`, at the right.
+    pub fn second_y(&mut self, of: usize, warp: Warp) -> Result<usize> {
+        self.lay_over(of, 1, Some(warp))
+    }
+
+    fn lay_over(&mut self, of: usize, axis: usize, warp: Option<Warp>) -> Result<usize> {
+        let under = (self.axes.get(of)).ok_or_else(|| Error::value("there is no such chart"))?;
+        if under.view != crate::space::View::Flat {
+            return Err(Error::value("only a flat chart can have a second axis"));
+        }
+        // Over the one at the bottom, whichever of them was asked.
+        let base = match &under.over {
+            Some(over) if over.warp.is_none() => over.of,
+            Some(_) => return Err(Error::value("a second axis can't have one of its own")),
+            None => of,
+        };
+        let shared = 1 - axis;
+        let own = Axis {
+            side: AxisSide::Far,
+            ..Axis::default()
+        };
+        let other = Axis {
+            side: AxisSide::None,
+            names: under.axis(shared).names.clone(),
+            ..Axis::default()
+        };
+        let (x, y) = if axis == 0 {
+            (own, other)
+        } else {
+            (other, own)
+        };
+        let mut ax = Axes {
+            x,
+            y,
+            place: under.place,
+            panel: under.panel,
+            next_series: under.next_series,
+            over: Some(Over {
+                of: base,
+                axis,
+                warp,
+            }),
+            ..Axes::default()
+        };
+        ax.share[shared] = Some(of);
+        if ax.over.as_ref().is_some_and(|o| o.warp.is_some()) {
+            // It belongs to the chart that was asked, and not to the one under that.
+            ax.over = ax.over.map(|o| Over { of, ..o });
+            ax.share[axis] = Some(of);
+        }
+        self.axes.push(ax);
+        Ok(self.axes.len() - 1)
+    }
+
+    /// The charts that lie over this one.
+    pub(crate) fn over(&self, base: usize) -> Vec<&Axes> {
+        let over = (0..self.axes.len()).filter(|i| *i != base && self.base(*i) == base);
+        over.map(|i| &self.axes[i]).collect()
+    }
+
+    /// The chart at the bottom of those that lie over each other.
+    pub(crate) fn base(&self, mut i: usize) -> usize {
+        for _ in 0..self.axes.len() {
+            match &self.axes[i].over {
+                Some(over) if over.of < self.axes.len() && over.of != i => i = over.of,
+                _ => break,
+            }
+        }
+        i
+    }
+
+    /// The chart whose place on the page chart `i` has.
+    pub(crate) fn under(&self, i: usize) -> &Axes {
+        &self.axes[self.base(i)]
     }
 
     /// Gives chart `i` the limits of chart `of` too, along `x` (0) or `y` (1).
@@ -408,6 +520,21 @@ impl Figure {
         layout::scenes(&[(self, &limits)], style)
             .pop()
             .unwrap_or_default()
+    }
+
+    /// Gives an axis of chart `i`, 0 for `x`, a scale: in all charts that have it together.
+    pub fn set_scale(&mut self, i: usize, axis: usize, scale: Scale) -> &mut Self {
+        if i < self.axes.len() {
+            for k in layout::together(self, i, axis) {
+                self.axes[k].axis_mut(axis).scale = scale.clone();
+            }
+        }
+        self
+    }
+
+    /// The marks along an axis of chart `i`, 0 for `x`, as they are drawn.
+    pub fn marks(&self, i: usize, axis: usize) -> Vec<Mark> {
+        layout::marks(self, &self.limits(&self.style), &self.style, i, axis)
     }
 
     /// Where the data of each chart is on the page, in points.

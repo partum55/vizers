@@ -5,6 +5,7 @@ import math
 import numers as nm
 
 from ._artist import Line2D, only, scatter_look, take
+from ._axis import Axis
 from ._bodies import (
     Line3D,
     Line3DCollection,
@@ -33,15 +34,16 @@ class Axes3D:
 
     def __init__(self, figure, index):
         super().__init__(figure, index)
+        self.zaxis = Axis(self, 2)
         self.view_init()
 
     def __init_subclass__(cls, **rest):
         """Refuses the charts that lie on a page: in space they would be drawn as something else than was asked for."""
         super().__init_subclass__(**rest)
-        from . import _charts
+        from . import _axis, _charts
 
         for name in ("bar", "hist", *_charts.PYPLOT):
-            if name not in Axes3D.__dict__ and callable(getattr(cls, name, None)):
+            if name not in _axis.PYPLOT and name not in Axes3D.__dict__ and callable(getattr(cls, name, None)):
                 setattr(cls, name, _flat_only(name))
 
     # ----------------------------------------------------------------------------------------------------- camera
@@ -381,8 +383,90 @@ class Axes3D:
     def get_zlim(self):
         return self.figure._core.limits(self._index, 2)
 
+    def set_xlim3d(self, *args, **given):
+        return self.set_xlim(*args, **given)
+
+    def set_ylim3d(self, *args, **given):
+        return self.set_ylim(*args, **given)
+
+    set_zlim3d, get_zlim3d = set_zlim, get_zlim
+
+    def get_xlim3d(self):
+        return self.get_xlim()
+
+    def get_ylim3d(self):
+        return self.get_ylim()
+
+    def get_zaxis(self):
+        return self.zaxis
+
+    def set_axis_on(self):
+        self.axis("on")
+
     def invert_zaxis(self):
         self._invert(2)
+
+    def set_zinverted(self, inverted):
+        self.zaxis.set_inverted(inverted)
+
+    def get_zinverted(self):
+        return self.zaxis.get_inverted()
+
+    zaxis_inverted = get_zinverted
+
+    def set_zscale(self, value, **given):
+        self._set_scale(2, value, given)
+
+    def get_zscale(self):
+        return self._kind_of(2)[0]
+
+    def semilogz(self, *args, **given):
+        """`plot` with a logarithmic `z`."""
+        self.set_zscale("log", **{k: given.pop(k) for k in ("base", "subs", "nonpositive") if k in given})
+        return self.plot(*args, **given)
+
+    def set_zbound(self, lower=None, upper=None):
+        self._bound(2, lower, upper)
+
+    def get_zbound(self):
+        return tuple(sorted(self.get_zlim()))
+
+    def set_zmargin(self, m):
+        self._margin(2, m)
+
+    def get_zmargin(self):
+        return self._get_margin(2)
+
+    def get_autoscalez_on(self):
+        return self._follows(2)
+
+    def set_autoscalez_on(self, b):
+        if not b or not self._follows(2):
+            self.autoscale(bool(b), "z")
+
+    def get_zticks(self, *, minor=False):
+        return self.zaxis.get_ticklocs(minor=minor)
+
+    def get_zticklabels(self, minor=False, which=None):
+        return self.zaxis.get_ticklabels(minor, which)
+
+    def get_zmajorticklabels(self):
+        return self.zaxis.get_majorticklabels()
+
+    def get_zminorticklabels(self):
+        return self.zaxis.get_minorticklabels()
+
+    def zaxis_date(self, tz=None):
+        """Shows the numbers of `z` as dates: days since 1970."""
+        self.zaxis.axis_date(tz)
+
+    def sharez(self, other):
+        """Gives this chart the limits of `z` of another one."""
+        self.figure._core.share(self._index, other._index, 2)
+
+    def shareview(self, other):
+        """Puts the camera where that of another chart is now."""
+        self.view_init(other.elev, other.azim)
 
     def set_zticks(self, ticks, labels=None, **rest):
         self._set_ticks(2, ticks, labels, **rest)
