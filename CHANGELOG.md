@@ -22,6 +22,14 @@ All notable changes to this project will be documented in this file.
 - From Rust everything that Python has: shared axes of a grid, formats such as `"r--o"`, outputs in another style or on a
   background, norms and colour maps by name, names of boxes and violins, and matplotlib's setters.
 - A test that draws the same charts from Rust and from Python, and compares the files.
+- Shapes in the numbers of the axes: `vizers.patches` with `Rectangle`, `Circle`, `Ellipse`, `Polygon`, `Wedge`, `Arc` and
+  `RegularPolygon`, and `ax.add_patch`.
+- What charts and artists say of themselves: `get_color`, `get_linewidth`, `get_xlabel`, `get_xbound`, `ax.lines`, `plt.getp`,
+  `plt.findobj` and some 150 more, and `plt.setp`. `artist.remove()` takes one out.
+- Markers with a face and an edge of their own and only at some points (`markevery`), `drawstyle`, a cycle of looks for one
+  chart (`set_prop_cycle`), a grid over the data (`set_axisbelow(False)`), and `sharex` and `sharey` between any two charts.
+- `AsinhNorm`, `FuncNorm`, `from_levels_and_colors`, and functions of `vizers.colors` such as `to_rgb`, `to_hex` and `rgb_to_hsv`.
+- `ArtistAnimation`.
 - `docs/matplotlib.toml`: every public name of matplotlib, with what vizers has of it, checked by a test.
 
 ### Changed

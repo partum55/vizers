@@ -28,6 +28,30 @@ impl Axis {
         self
     }
 
+    /// Whether the greater numbers are at the left, or below.
+    pub fn is_inverted(&self) -> bool {
+        let turned = matches!(self.limits, (Some(a), Some(b)) if a > b);
+        turned != self.inverted
+    }
+
+    pub fn set_inverted(&mut self, inverted: bool) -> &mut Self {
+        if self.is_inverted() != inverted {
+            self.invert();
+        }
+        self
+    }
+
+    /// The least and the greatest number that it shows, whichever way it goes. What is `None` stays as it was.
+    pub fn set_bounds(&mut self, least: Option<f64>, most: Option<f64>) -> &mut Self {
+        let inverted = self.is_inverted();
+        let (first, last) = match self.limits {
+            (Some(a), Some(b)) if a > b => (Some(b), Some(a)),
+            limits => limits,
+        };
+        (self.limits, self.inverted) = ((least.or(first), most.or(last)), inverted);
+        self
+    }
+
     /// Marks at these values.
     pub fn set_ticks(&mut self, at: impl Into<Vec<f64>>) -> &mut Self {
         self.ticks = Ticks::At(at.into());
@@ -56,7 +80,7 @@ impl Axis {
 
 /// The same function for `x`, `y` and `z`.
 macro_rules! each_axis {
-    ($($axis:ident $i:literal: $label:ident $limits:ident $ticks:ident $names:ident $invert:ident $letter:literal;)*) => {$(
+    ($($axis:ident $i:literal: $label:ident $limits:ident $ticks:ident $names:ident $invert:ident $inverted:ident $bounds:ident $letter:literal;)*) => {$(
         #[doc = concat!("What `", $letter, "` is.")]
         pub fn $label(&mut self, label: impl Into<String>) -> &mut Self {
             self.$axis.label = label.into();
@@ -94,14 +118,30 @@ macro_rules! each_axis {
             self.$axis.invert();
             self
         }
+
+        #[doc = concat!("Whether the greater numbers of `", $letter, "` come first.")]
+        pub fn $inverted(&mut self, inverted: bool) -> &mut Self {
+            self.$axis.set_inverted(inverted);
+            self
+        }
+
+        #[doc = concat!("The least and the greatest number of `", $letter, "` that are shown, whichever way the axis goes.")]
+        pub fn $bounds(
+            &mut self,
+            least: impl Into<Option<f64>>,
+            most: impl Into<Option<f64>>,
+        ) -> &mut Self {
+            self.$axis.set_bounds(least.into(), most.into());
+            self
+        }
     )*};
 }
 
 impl Axes {
     each_axis! {
-        x 0: set_xlabel set_xlim set_xticks set_xticklabels invert_xaxis "x";
-        y 1: set_ylabel set_ylim set_yticks set_yticklabels invert_yaxis "y";
-        z 2: set_zlabel set_zlim set_zticks set_zticklabels invert_zaxis "z";
+        x 0: set_xlabel set_xlim set_xticks set_xticklabels invert_xaxis set_xinverted set_xbound "x";
+        y 1: set_ylabel set_ylim set_yticks set_yticklabels invert_yaxis set_yinverted set_ybound "y";
+        z 2: set_zlabel set_zlim set_zticks set_zticklabels invert_zaxis set_zinverted set_zbound "z";
     }
 
     /// The title, at the left.
@@ -251,6 +291,23 @@ mod tests {
         assert_eq!(f.ends()[0][0], (1.0, 2.0));
         f.ax(0).set_xlim(None, 3.0);
         assert_eq!(f.ends()[0][0], (1.0, 3.0));
+    }
+
+    #[test]
+    fn bounds_keep_the_way_that_an_axis_goes() {
+        let mut f = Figure::subplots(1, 1);
+        let ends = |f: &Figure| f.ends()[0][0];
+        f.ax(0).plot([0, 10], [0, 10]).unwrap();
+        f.ax(0).set_xlim(8.0, 2.0);
+        assert!(f.ax(0).x.is_inverted());
+        f.ax(0).set_xbound(1.0, None);
+        assert_eq!(ends(&f), (8.0, 1.0));
+        f.ax(0).set_xinverted(false);
+        assert_eq!(ends(&f), (1.0, 8.0));
+        f.ax(0).set_xinverted(true).set_xbound(0.0, 5.0);
+        assert_eq!(ends(&f), (5.0, 0.0));
+        f.ax(0).set_xinverted(true);
+        assert_eq!(ends(&f), (5.0, 0.0));
     }
 
     #[test]

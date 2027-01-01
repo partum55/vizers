@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 import vizers.pyplot as plt
-from vizers import colors
+from vizers import colors, patches
 from vizers.animation import FuncAnimation, Transition
 
 ROOT = pathlib.Path(__file__).parent.parent
@@ -59,6 +59,33 @@ def points():
     ax.invert_yaxis()
     ax.grid(True)
     ax.legend(loc="lower left")
+    return fig
+
+
+@chart
+def shapes():
+    fig, ax = one()
+    ax.set_aspect("equal")
+    ax.add_patch(patches.Rectangle((0, 0), 3, 1.5, angle=20, label="a"))
+    ax.add_patch(patches.Circle((5, 1), 1, fc="gold", ec="k", lw=2))
+    ax.add_patch(patches.Wedge((2, 4), 1.2, 30, 300, width=0.5, fc="crimson"))
+    ax.add_patch(patches.Arc((6, 4), 2, 1, theta1=0, theta2=200, ec="crimson", lw=2, ls="--"))
+    ax.add_patch(patches.Polygon([(6, 2), (9, 2.5), (8, 3)], alpha=0.5))
+    ax.set_xbound(-1, 8)
+    ax.legend()
+    return fig
+
+
+@chart
+def markers():
+    fig, ax = one()
+    x = spaced(0, 10, 41)
+    ax.set_prop_cycle(color=["#264653", "#e76f51"])
+    ax.plot(x, [v * 0.5 % 3 for v in x], marker="o", markevery=5, mfc="white", mec="#264653", mew=1.5)
+    ax.plot(x, [v * 0.25 % 3 for v in x], "s--", markevery=[0, 7, 30])
+    ax.plot([0, 10], [0, 100])[0].remove()
+    ax.set_axisbelow(False)
+    ax.grid(True)
     return fig
 
 

@@ -1,9 +1,9 @@
 //! Whole figures, from data to shapes and pixels.
 
 use vizers::{
-    Align, Animation, Axes, Background, Baseline, Bins, Camera, Cell, Color, Dash, Figure, Image,
-    Legend, LineFormat, Marker, Matrix, Output, Paint, Rect, Scene, Shaded, Shape, Share, Style,
-    Ticks, View,
+    Align, Animation, Axes, Background, Baseline, Bins, Camera, Cell, Color, Dash, Every, Figure,
+    Image, Legend, Line, LineFormat, Marker, Matrix, Output, Paint, Rect, Scene, Shaded, Shape,
+    Share, Style, Ticks, View,
 };
 
 fn pixel(image: &Image, x: f64, y: f64) -> [u8; 4] {
@@ -667,4 +667,76 @@ fn one_number_does_for_all() {
         (&[5.0, 6.0][..], &[7.0, 7.0][..])
     );
     assert!(f.ax(0).quiver_grid(&[5.0], &[7.0], u.clone(), u).is_err());
+}
+
+#[test]
+fn an_artist_that_is_taken_out_leaves_the_numbers_of_the_others() {
+    let mut f = Figure::subplots(1, 1);
+    let ax = f.ax(0);
+    assert!(!ax.has_data());
+    ax.plot([0, 1], [0, 1000]).unwrap();
+    ax.plot([0, 1], [0, 1]).unwrap().label("small");
+    assert!(ax.remove(0).is_some() && ax.remove(0).is_none() && ax.remove(7).is_none());
+    assert_eq!(ax.artist::<Line>(1).unwrap().common.label, "small");
+    assert!(ax.has_data());
+    // The axes follow what is left.
+    assert!(f.ends()[0][1].1 < 2.0);
+    f.ax(0).remove(1);
+    assert!(!f.ax(0).has_data());
+    f.scene();
+}
+
+#[test]
+fn a_chart_has_a_cycle_of_its_own() {
+    let mut f = Figure::subplots(1, 1);
+    let ax = f.ax(0);
+    let (red, green) = (Color::hex(0xff0000), Color::hex(0x00ff00));
+    ax.plot([0, 1], [0, 1]).unwrap();
+    ax.set_cycle([red, green]);
+    for i in 2..5 {
+        ax.plot([0, 1], [0, i]).unwrap();
+    }
+    let style = Style::dark();
+    let colors: Vec<Color> = (0..4).map(|i| ax.look(&style, i).color).collect();
+    assert_eq!(colors, [style.cycle[0].color, red, green, red]);
+    // None of its own is the style's from its first on.
+    ax.set_cycle(Vec::<Color>::new());
+    ax.plot([0, 1], [0, 9]).unwrap();
+    assert_eq!(ax.look(&style, 4), style.cycle[0]);
+}
+
+#[test]
+fn markers_have_faces_edges_and_places() {
+    let mut f = Figure::subplots(1, 1);
+    let (red, black) = (Color::hex(0xff0000), Color::hex(0));
+    let line = f.ax(0).plot([0, 1, 2, 3, 4], [0, 1, 2, 3, 4]).unwrap();
+    line.marker(Marker::Square).marker_face(red).every(2);
+    line.marker_edge(black, 0.5);
+    let of_red = |f: &Figure| f.scene().shapes.into_iter().find(|s| s.fill == Some(red));
+    let marks = of_red(&f).unwrap();
+    assert_eq!((marks.at.len(), marks.stroke.unwrap().color), (3, black));
+    let line = f.ax(0).artist::<Line>(0).unwrap();
+    line.every(Every::At(vec![4]));
+    assert_eq!(of_red(&f).unwrap().at.len(), 1);
+}
+
+#[test]
+fn a_grid_may_lie_over_the_data() {
+    let mut f = Figure::subplots(1, 1);
+    f.ax(0).bar(["a", "b"], [1, 2]).unwrap();
+    f.ax(0).grid(true);
+    let grid = Style::simple().grid.unwrap();
+    let first = |f: &Figure| {
+        let shapes = f.scene().shapes;
+        let of = |c: Color, s: &vizers::Shape| s.stroke.as_ref().is_some_and(|l| l.color == c);
+        let bar = shapes
+            .iter()
+            .position(|s| s.fill == Some(Style::simple().cycle[0].area));
+        (shapes.iter().position(|s| of(grid, s)), bar)
+    };
+    let (lines, bars) = first(&f);
+    assert!(lines < bars);
+    f.ax(0).grid_over = true;
+    let (lines, bars) = first(&f);
+    assert!(lines > bars);
 }

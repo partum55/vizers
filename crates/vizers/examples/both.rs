@@ -6,9 +6,9 @@
 use std::f64::consts::PI;
 
 use vizers::{
-    Animation, Axes, Baseline, Bins, Camera, Color, Colormap, Dash, Easing, Figure, Levels,
-    LineLabels, Marker, Matrix, Norm, Output, Paint, Pie, Result, Shaded, Share, Side, Steps,
-    Style, Transition,
+    Animation, Axes, Baseline, Bins, Camera, Color, Colormap, Dash, Easing, Every, Figure, Levels,
+    LineLabels, Marker, Matrix, Norm, Output, Paint, Patch, Pie, Result, Shaded, Share, Side,
+    Steps, Style, Transition,
 };
 
 type Chart = fn() -> Result<Figure>;
@@ -68,6 +68,49 @@ const CHARTS: &[(&str, Chart)] = &[
                 .invert_yaxis()
                 .grid(true);
             ax.legend_at("lower left")?;
+            Ok(())
+        })
+    }),
+    ("shapes", || {
+        one(|ax| {
+            let red = Color::parse("crimson")?;
+            ax.set_aspect(1.0);
+            ax.add_patch(Patch::rectangle([0.0, 0.0], 3.0, 1.5).turned(20.0, [0.0, 0.0]))
+                .label("a");
+            ax.add_patch(Patch::circle([5.0, 1.0], 1.0))
+                .color(Color::parse("gold")?)
+                .edge(Color::hex(0), 2.0);
+            ax.add_patch(Patch::wedge([2.0, 4.0], 1.2, 30.0, 300.0, 0.5))
+                .color(red);
+            ax.add_patch(Patch::arc([6.0, 4.0], 2.0, 1.0, 0.0, 200.0))
+                .edge(red, 2.0)
+                .dash(Dash::Dashed);
+            // What is cut off at the limits.
+            ax.add_patch(Patch::polygon([[6.0, 2.0], [9.0, 2.5], [8.0, 3.0]]))
+                .alpha(0.5);
+            ax.set_xbound(-1.0, 8.0);
+            ax.legend();
+            Ok(())
+        })
+    }),
+    ("markers", || {
+        one(|ax| {
+            let x = range(0.0, 10.0, 41);
+            let y = |k: f64| x.iter().map(|v| v * k % 3.0).collect::<Vec<f64>>();
+            ax.set_cycle([Color::hex(0x264653), Color::hex(0xe76f51)]);
+            ax.plot(&x, y(0.5))?
+                .marker(Marker::Circle)
+                .every(5)
+                .marker_face(Color::parse("white")?)
+                .marker_edge(Color::hex(0x264653), 1.5);
+            ax.plot(&x, y(0.25))?
+                .format("s--")?
+                .every(Every::At(vec![0, 7, 30]));
+            let gone = ax.artists.len();
+            ax.plot([0, 10], [0, 100])?;
+            ax.remove(gone);
+            ax.grid_over = true;
+            ax.grid(true);
             Ok(())
         })
     }),

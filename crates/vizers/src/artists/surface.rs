@@ -157,7 +157,7 @@ impl Surface {
                     ..self.common.clone()
                 },
             )]),
-            (None, None) => shades(chart.style.look(self.common.series).area, chart.style.paper),
+            (None, None) => shades(chart.look(&self.common).area, chart.style.paper),
         }
     }
 }
