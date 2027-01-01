@@ -32,6 +32,11 @@ fn a_logarithmic_axis_has_powers_and_small_marks() {
         words(&figure, 0),
         ["1", "10", "100", "1000", "10\u{202f}000", "100\u{202f}000"]
     );
+    figure.size.0 = 4.7;
+    assert_eq!(
+        words(&figure, 0),
+        ["1", "10", "100", "1000", "10\u{202f}000"]
+    );
     let small = figure.marks(0, 1).into_iter().filter(|m| m.minor);
     assert!(small.map(|m| m.value).any(|v| v == 20.0));
     // What has no place on the axis does not move its ends.

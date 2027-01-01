@@ -224,8 +224,14 @@ impl Ruler<'_> {
             scale => {
                 let mut last = Vec::new();
                 for row in find::ladder(scale, lo, hi, self.steps()) {
-                    let marks = self.written(&row);
-                    let fits = self.fits(&marks);
+                    let mut marks = self.written(&row);
+                    let mut fits = self.fits(&marks);
+                    // The widest word of a logarithmic axis is at its end: without that one the others may have room.
+                    let most = marks.len().saturating_sub(1);
+                    if !fits && most > 3 && matches!(scale, Scale::Log { .. }) {
+                        fits = self.fits(&marks[..most]);
+                        marks.truncate(if fits { most } else { most + 1 });
+                    }
                     if fits && marks.len() > 1 {
                         return marks;
                     }
