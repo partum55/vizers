@@ -11,6 +11,11 @@ impl Point {
     pub const fn new(x: f64, y: f64) -> Self {
         Self { x, y }
     }
+
+    /// So far to the right, and so far down.
+    pub fn moved(self, x: f64, y: f64) -> Self {
+        Self::new(self.x + x, self.y + y)
+    }
 }
 
 /// A rectangle by its left top corner.
@@ -37,6 +42,26 @@ impl Rect {
         )
     }
 
+    /// Whether it has a part in common with another.
+    pub fn overlaps(&self, other: &Self) -> bool {
+        self.x < other.right()
+            && other.x < self.right()
+            && self.y < other.bottom()
+            && other.y < self.bottom()
+    }
+
+    /// The least one that both are in.
+    pub fn union(&self, other: &Self) -> Self {
+        let (x, y) = (self.x.min(other.x), self.y.min(other.y));
+        let (right, bottom) = (self.right(), self.bottom());
+        Self::new(
+            x,
+            y,
+            right.max(other.right()) - x,
+            bottom.max(other.bottom()) - y,
+        )
+    }
+
     pub fn right(&self) -> f64 {
         self.x + self.w
     }
@@ -54,6 +79,23 @@ pub enum Step {
     Quad(Point, Point),
     Cubic(Point, Point, Point),
     Close,
+}
+
+impl Step {
+    /// A curve from `start` as one of the third degree, the only kind that PDF and PostScript have.
+    pub(crate) fn as_cubic(self, start: Point) -> Option<(Point, Point, Point)> {
+        let third = |end: Point, middle: Point| {
+            Point::new(
+                end.x + (middle.x - end.x) * 2.0 / 3.0,
+                end.y + (middle.y - end.y) * 2.0 / 3.0,
+            )
+        };
+        match self {
+            Self::Quad(a, b) => Some((third(start, a), third(b, a), b)),
+            Self::Cubic(a, b, c) => Some((a, b, c)),
+            _ => None,
+        }
+    }
 }
 
 /// Lines and curves, the only thing that is ever drawn: text comes here as outlines.
@@ -136,6 +178,15 @@ impl Path {
 
     pub fn translated(&self, dx: f64, dy: f64) -> Self {
         self.map(|p| Point::new(p.x + dx, p.y + dy))
+    }
+
+    /// Made larger about the origin, then turned about it against the clock, then moved by `to`.
+    pub fn moved(&self, scale: f64, degrees: f64, to: Point) -> Self {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        self.map(|p| {
+            let (x, y) = (p.x * scale, p.y * scale);
+            Point::new(to.x + x * cos + y * sin, to.y - x * sin + y * cos)
+        })
     }
 
     /// The box around all points, control points included.

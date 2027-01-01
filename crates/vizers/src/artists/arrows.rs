@@ -1,4 +1,4 @@
-use super::scale::{Shaded, Shades};
+use super::scale::{ColorBar, Shaded, Shades};
 use super::{Artist, Common, Scope, common_setters, same_length};
 use crate::axes::Axes;
 use crate::color::Paint;
@@ -474,6 +474,10 @@ impl Artist for Arrows {
             }
         }
         room
+    }
+
+    fn bar(&self) -> Option<&ColorBar> {
+        self.shades.bar.as_ref()
     }
 
     fn side(&self, style: &Style) -> f64 {

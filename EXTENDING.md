@@ -70,6 +70,8 @@ An artist that colours by numbers has a `Shades`, which holds the map, the norm 
 Then `colorbar`, `norm`, `vmin` and the rest work for it: in `fields.rs` of the binding add it to `shaded`, and in Python make
 its class a `ScalarMappable`. `artists/arrows.rs` is the example to copy.
 
+Return the bar of your `Shades` from `Artist::bar` too: a bar that is not at the right of its own chart is found by it.
+
 ## 3D
 
 `ax.view = View::Orbit(Camera { .. })` makes a chart 3D; `self.heights(z, n)` in an `Axes` method does it and checks `z`. Give

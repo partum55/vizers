@@ -1,4 +1,4 @@
-use super::scale::{Filling, Shaded, Shades, turned};
+use super::scale::{ColorBar, Filling, Shaded, Shades, turned};
 use super::{Artist, Common, Scope, common_setters, on, pick};
 use crate::axes::Axes;
 use crate::color::{Color, Paint};
@@ -620,6 +620,10 @@ impl Artist for Contours {
 
     fn covers(&self) -> bool {
         self.filled
+    }
+
+    fn bar(&self) -> Option<&ColorBar> {
+        self.shades.bar.as_ref()
     }
 
     fn side(&self, style: &Style) -> f64 {

@@ -407,7 +407,7 @@ class AxesState:
         _core(self).set_inverted(self._index, 1, bool(inverted))
 
     def _share(self, other, axis):
-        if other.figure is not self.figure:
+        if other.figure._root is not self.figure._root:
             raise ValueError("charts of one figure can have an axis together, not those of two")
         _core(self).share_axis(self._index, other._index, axis)
 

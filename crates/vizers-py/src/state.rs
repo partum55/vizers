@@ -12,6 +12,7 @@ use vizers::{
 use crate::artists::{drop_ref, marker};
 use crate::convert::{Floats, Painted, dash, fixed, size};
 use crate::fields::parts;
+use crate::settings::Settings;
 use crate::{Figure, added};
 
 fn no_axes() -> PyErr {
@@ -341,6 +342,11 @@ impl Figure {
             "title" => ax.title.as_str().into_bound_py_any(py),
             "aspect" => ax.aspect.into_bound_py_any(py),
             "grid_over" => ax.grid_over.into_bound_py_any(py),
+            "face" => {
+                let face = ax.face.or(self.0.style.face);
+                let face = face.map_or([0; 4], |c| [c.r, c.g, c.b, c.a]);
+                face.map(|v| f64::from(v) / 255.0).into_bound_py_any(py)
+            }
             "has_data" => ax.has_data().into_bound_py_any(py),
             _ => Err(PyValueError::new_err(format!("an axes has no {key:?}"))),
         }
@@ -405,13 +411,13 @@ fn hsv(colors: Floats, back: bool) -> Vec<f64> {
     rows.iter().flat_map(|c| turn(*c)).collect()
 }
 
-/// A colour as a style has it: red, green, blue and alpha from 0 to 1.
+/// A colour as the settings have it: red, green, blue and alpha from 0 to 1.
 #[pyfunction]
-fn color_in(color: Painted, style: &Bound<'_, PyAny>) -> PyResult<(f64, f64, f64, f64)> {
-    Ok(parts(match color.0 {
+fn color_in(color: Painted, settings: PyRef<'_, Settings>) -> (f64, f64, f64, f64) {
+    parts(match color.0 {
         Paint::Fixed(color) => color,
-        Paint::Cycle(i) => crate::convert::style(style)?.look(i).color,
-    }))
+        Paint::Cycle(i) => settings.0.style.look(i).color,
+    })
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

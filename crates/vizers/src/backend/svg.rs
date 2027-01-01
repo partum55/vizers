@@ -1,7 +1,9 @@
 use std::fmt::Write;
 
+use super::base64::base64;
 use super::write_png;
 use crate::color::Color;
+use crate::error::{Error, Result};
 use crate::geom::{Path, Rect, Step};
 use crate::scene::{Picture, Scene, Shape};
 
@@ -75,24 +77,6 @@ fn look(shape: &Shape) -> String {
     out
 }
 
-fn base64(bytes: &[u8]) -> String {
-    const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for three in bytes.chunks(3) {
-        let all =
-            three.iter().fold(0_u32, |all, b| all << 8 | u32::from(*b)) << (8 * (3 - three.len()));
-        for i in 0..4 {
-            let letter = LETTERS[(all >> (18 - 6 * i) & 63) as usize];
-            out.push(if i > three.len() {
-                '='
-            } else {
-                char::from(letter)
-            });
-        }
-    }
-    out
-}
-
 fn image(picture: &Picture, more: &str) -> String {
     // A picture that can't be written is left out.
     let Ok(png) = write_png(&picture.image, 72.0) else {
@@ -115,12 +99,25 @@ fn image(picture: &Picture, more: &str) -> String {
     )
 }
 
-pub fn draw(scene: &Scene) -> String {
+/// The page, with its `Title` and `Description` if it has them.
+pub fn draw(scene: &Scene, info: &[(String, String)]) -> Result<String> {
     let (w, h) = (N(scene.width), N(scene.height));
     let mut out = format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\"{w}pt\" height=\"{h}pt\" \
          viewBox=\"0 0 {w} {h}\">\n"
     );
+    for (key, words) in info {
+        let tag = match key.as_str() {
+            "Title" => "title",
+            "Description" => "desc",
+            _ => {
+                return Err(Error::value(format!(
+                    "an SVG of vizers has no {key:?}: take Title or Description"
+                )));
+            }
+        };
+        let _ = writeln!(out, "<{tag}>{}</{tag}>", escape(words));
+    }
     if let Some(c) = scene.background {
         let _ = writeln!(
             out,
@@ -182,20 +179,12 @@ pub fn draw(scene: &Scene) -> String {
             writeln!(out, "</g>")
         };
     }
-    out + "</svg>\n"
+    Ok(out + "</svg>\n")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn base64_is_padded() {
-        assert_eq!(
-            ["", "f", "fo", "foo", "foob"].map(|t| base64(t.as_bytes())),
-            ["", "Zg==", "Zm8=", "Zm9v", "Zm9vYg=="]
-        );
-    }
 
     #[test]
     fn numbers_are_short() {

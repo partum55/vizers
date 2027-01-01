@@ -9,13 +9,13 @@ from ._vizers import Colormap
 
 def to_rgba(c, alpha=None):
     """A colour as red, green, blue and alpha from 0 to 1. `"C1"` is the second of the style that new figures have."""
-    from . import _figure
+    from . import _settings
 
     if isinstance(c, tuple) and len(c) == 2 and isinstance(c[0], (str, tuple, list)):  # a colour with its alpha
         c, alpha = c[0], c[1] if alpha is None else alpha
     if isinstance(c, (int, float)):
         raise TypeError(f"{c!r} is not a colour; a grey is a string, such as '0.5'")
-    found = _vizers.color_in(c if isinstance(c, str) else tuple(map(float, c)), _figure._style)
+    found = _vizers.color_in(c if isinstance(c, str) else tuple(map(float, c)), _settings.rcParams._core)
     return found if alpha is None or isinstance(c, str) and c.lower() == "none" else (*found[:3], float(alpha))
 
 
@@ -69,6 +69,41 @@ def _hsv(data, back):
     if flat.size and not (float(flat.min()) >= 0 and float(flat.max()) <= 1):
         raise ValueError("these numbers are from 0 to 1")
     return numbers(_vizers.hsv(flat, back)).reshape(data.shape)
+
+
+# The names that colours have, in the groups of matplotlib.
+_NAMES = {name: f"#{rgb:06x}" for name, rgb in _vizers.COLOR_NAMES}
+BASE_COLORS = {name: to_rgb(name) for name in "bgrcmykw"}
+TABLEAU_COLORS = {
+    f"tab:{name}": _NAMES[f"tab:{name}"]
+    for name in ("blue", "orange", "green", "red", "purple", "brown", "pink", "gray", "olive", "cyan")
+}
+CSS4_COLORS = {name: rgb for name, rgb in _NAMES.items() if len(name) > 1 and ":" not in name}
+
+
+class _Sequences:
+    """Colours for kinds and not for numbers, by the name of their map: `color_sequences["tab10"]`."""
+
+    _names = tuple(
+        n for n in _vizers.COLORMAPS if n[0].isupper() and n[-1] in "1238t" or n.startswith(("tab", "okabe"))
+    )
+
+    def __getitem__(self, name):
+        if name not in self._names:
+            raise KeyError(name)
+        return [c[:3] for c in Colormap.named(name).colors]
+
+    def __iter__(self):
+        return iter(self._names)
+
+    def __len__(self):
+        return len(self._names)
+
+    def __contains__(self, name):
+        return name in self._names
+
+
+color_sequences = _Sequences()
 
 
 class ListedColormap(Colormap):

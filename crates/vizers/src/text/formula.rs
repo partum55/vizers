@@ -248,7 +248,7 @@ impl Setting {
 
     /// Letters that follow each other in one font.
     fn letters(&self, text: &str, cut: Cut) -> Part {
-        let (path, width, _) = shape(text, self.em(), cut);
+        let (path, width) = shape(text, self.em(), cut);
         let b = path.bounds().unwrap_or_default();
         let (rise, fall) = (-b.y, b.bottom());
         Part {

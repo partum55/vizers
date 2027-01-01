@@ -120,17 +120,45 @@ def _extend(extend):
     return _EXTEND[extend]
 
 
+class _Beside:
+    """What is written beside a colour bar, where matplotlib has axes. In a chart of its own, everything else is that one's."""
+
+    def __init__(self, bar, chart):
+        self._bar, self._chart = bar, chart
+
+    def set_ylabel(self, label, **rest):
+        only("the label of a colour bar", [k for k in rest if k not in ("rotation", "va", "ha", "labelpad", "loc")])
+        self._bar.set_label(label)
+
+    set_xlabel = set_ylabel
+
+    def __getattr__(self, name):
+        if self._chart is None:
+            raise AttributeError(f"this colour bar has no axes of its own, and so no {name!r}: give it some with `cax`")
+        return getattr(self._chart, name)
+
+
+_SIDES = {"vertical": "right", "horizontal": "bottom"}
+
+
 class Colorbar:
     """The bar beside a chart that says which colour is which number."""
 
-    def __init__(self, mappable, label="", ticks=None, shrink=1.0, extend=None):
-        self.mappable = mappable
+    def __init__(
+        self, mappable, label="", ticks=None, shrink=1.0, extend=None, side="right", over=(), within=None, **rest
+    ):
+        # How far away and how wide the bar is belongs to the layout.
+        only("colorbar", [k for k in rest if k not in ("fraction", "pad", "aspect")])
+        self.mappable, self.ax = mappable, _Beside(self, within)
+        self.orientation = "vertical" if side in ("left", "right") else "horizontal"
         self._label, self._ticks, self._names = str(label), None if ticks is None else numbers(ticks), None
         self._shrink, self._extend = float(shrink), None if extend is None else _extend(extend)
+        self._place = (side, [ax._index for ax in over], None if within is None else within._index)
         self._put()
 
     def _put(self):
-        self.mappable._put("bar", (self._label, self._ticks, self._names, self._shrink, self._extend))
+        parts = (self._label, self._ticks, self._names, self._shrink, self._extend, *self._place)
+        self.mappable._put("bar", parts)
 
     def set_label(self, label):
         self._label = str(label)
@@ -298,35 +326,54 @@ class Fields:
 
     def colorbar(self, mappable=None, **given):
         """A bar of the colours of `mappable`, or of the last thing drawn here that has some."""
-        return _colorbar(mappable or self._last_mappable(), ax=None, **given)
-
-
-def _colorbar(mappable, ax, label="", ticks=None, shrink=1.0, extend=None, orientation=None, location=None, **rest):
-    # How far away and how wide the bar is belongs to the layout.
-    only("colorbar", [k for k in rest if k not in ("fraction", "pad", "aspect")])
-    if not isinstance(mappable, ScalarMappable):
-        raise TypeError("a colour bar is for what imshow, pcolormesh, contour, contourf or quiver gives")
-    if orientation not in (None, "vertical") or location not in (None, "right"):
-        raise NotImplementedError("vizers has colour bars at the right only")
-    if ax is not None and ax is not mappable.axes:
-        raise NotImplementedError("vizers puts a colour bar beside the chart that it belongs to, and no other")
-    return Colorbar(mappable, label, ticks, shrink, extend)
+        return self.figure.colorbar(mappable or self._last_mappable(), **given)
 
 
 class FigureFields:
     """What `Figure` has for them."""
 
-    def colorbar(self, mappable, cax=None, ax=None, **given):
-        """A bar beside the chart of `mappable` that says which colour is which number.
+    def colorbar(self, mappable, cax=None, ax=None, *, orientation=None, location=None, **given):
+        """A bar that says which colour is which number: beside the chart of `mappable`, beside the charts `ax`, or in the
+        place of the chart `cax`. It is at the right unless `location` says another side.
 
-        `fraction`, `pad` and `aspect` change nothing: the bar is always as high as the chart, and close to it.
+        `fraction`, `pad` and `aspect` change nothing: the bar is as long as the chart, or as all of them, and close to it.
         """
-        only("colorbar", [] if cax is None else ["cax"])
-        return _colorbar(mappable, ax, **given)
+        if not isinstance(mappable, ScalarMappable):
+            raise TypeError("a colour bar is for what imshow, pcolormesh, contour, contourf or quiver gives")
+        if orientation not in (None, *_SIDES):
+            raise ValueError("a colour bar is 'vertical' or 'horizontal'")
+        side = location or _SIDES[orientation or "vertical"]
+        if side not in ("left", "right", "top", "bottom"):
+            raise ValueError("a colour bar is at the 'left', 'right', 'top' or 'bottom'")
+        if orientation is not None and (orientation == "vertical") != (side in ("left", "right")):
+            raise ValueError(f"a {orientation} colour bar is not at the {side}")
+        over = [] if ax is None else [ax] if hasattr(ax, "_artists") else _flat(ax)
+        home = cax or next(iter(over), None) or mappable.axes
+        if home is None:
+            raise ValueError("these colours are of no chart: say with `ax` or `cax` where their bar goes")
+        if mappable.axes is None:
+            mappable._join(home)
+        if getattr(mappable, "_bar", None) is not None:
+            raise NotImplementedError("these colours have a bar already, and vizers draws one for each artist")
+        root = mappable.axes.figure._root
+        if any(chart.figure._root is not root for chart in [home, *over]):
+            raise ValueError("a colour bar is in the figure of its colours")
+        if cax is not None:
+            cax.set_axis_off()
+            place = {"within": cax}
+        else:
+            place = {"over": [] if over == [mappable.axes] else over}
+        mappable._bar = Colorbar(mappable, side=side, **place, **given)
+        return mappable._bar
+
+
+def _flat(charts):
+    """The charts in an array or in lists of lists."""
+    return [charts] if hasattr(charts, "_artists") else [ax for part in charts for ax in _flat(part)]
 
 
 MIXINS = [Fields]
 FIGURE_MIXINS = [FigureFields]
-PYPLOT = ["clabel", "colorbar", "contour", "contourf", "imshow", "matshow", "pcolor", "pcolormesh", "quiver"]
+PYPLOT = ["clabel", "contour", "contourf", "imshow", "matshow", "pcolor", "pcolormesh", "quiver"]
 
 __all__ = ["AxesImage", "Colorbar", "Colormap", "QuadContourSet", "QuadMesh", "Quiver", "ScalarMappable"]

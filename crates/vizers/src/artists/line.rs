@@ -210,6 +210,7 @@ impl Line {
         let dash = self
             .dash
             .clone()
+            .or_else(|| chart.style.line_dash.clone())
             .unwrap_or_else(|| chart.look(&self.common).dash);
         (dash != Dash::None && width > 0.0).then(|| Stroke {
             color: chart.color(self.color, &self.common),
@@ -222,7 +223,12 @@ impl Line {
     fn marker_look(&self, chart: &Chart, most: f64) -> Option<MarkerLook> {
         let size = self.marker_size_in(chart.style).min(most);
         let color = chart.color(self.color, &self.common);
-        let mut look = chart.marker(self.marker?, size, color);
+        let of_look = || chart.look(&self.common).marker;
+        let marker = self
+            .marker
+            .or(chart.style.line_marker)
+            .or_else(|| chart.style.marked.then(of_look))?;
+        let mut look = chart.marker(marker, size, color);
         let edge = self
             .marker_edge
             .map(|edge| chart.color(Some(edge), &self.common));

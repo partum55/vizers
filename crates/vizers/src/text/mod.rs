@@ -3,10 +3,10 @@
 
 mod formula;
 mod glyphs;
+mod letters;
 mod parse;
 mod symbols;
 
-use std::ops::Range;
 use std::sync::OnceLock;
 
 use harfrust::{Buffer, Feature, Font as Shaping, ShapeOptions, ShaperFont, Tag};
@@ -19,6 +19,8 @@ use crate::error::Result;
 use crate::geom::{Path, Point, Step};
 use crate::scene::Shape;
 use parse::Piece;
+
+pub use letters::{Glyph, Letters, Spelled};
 
 /// The height of a capital letter or a digit, per size.
 pub const CAP: f64 = 0.727;
@@ -35,64 +37,32 @@ pub enum Weight {
     SemiBold,
 }
 
-impl Weight {
-    /// The file of the font.
-    pub(crate) fn font(self) -> &'static [u8] {
-        match self {
-            Self::Regular => include_bytes!("../../fonts/Inter-Regular.otf"),
-            Self::SemiBold => include_bytes!("../../fonts/Inter-SemiBold.otf"),
-        }
-    }
-}
-
-/// A letter of the built-in font, or several that are drawn as one.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Glyph {
-    /// Its number in the font.
-    pub id: u16,
-    /// From the start of the line, along it and down from it.
-    pub at: Point,
-    /// What it stands for, as bytes of the words.
-    pub of: Range<usize>,
-}
-
-/// Words as letters and not as outlines, for files that keep them as text: what can be selected and searched in a PDF.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Letters {
-    pub words: String,
-    pub weight: Weight,
-    pub size: f64,
-    /// Where the line starts on the page, on its baseline.
-    pub at: Point,
-    /// Degrees that it is turned by, against the clock.
-    pub turn: f64,
-    pub glyphs: Vec<Glyph>,
-}
-
-impl Letters {
-    /// The same words made larger about the origin of the page, then turned about it, then moved by `to`.
-    pub fn moved(&self, scale: f64, degrees: f64, to: Point) -> Self {
-        let (sin, cos) = degrees.to_radians().sin_cos();
-        let (x, y) = (self.at.x * scale, self.at.y * scale);
-        let grown = |g: &Glyph| Glyph {
-            at: Point::new(g.at.x * scale, g.at.y * scale),
-            ..g.clone()
-        };
-        Self {
-            size: self.size * scale,
-            at: Point::new(to.x + x * cos + y * sin, to.y - x * sin + y * cos),
-            turn: self.turn + degrees,
-            glyphs: self.glyphs.iter().map(grown).collect(),
-            ..self.clone()
-        }
-    }
-}
-
 /// One of the four fonts of ordinary letters.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Cut {
     pub weight: Weight,
     pub italic: bool,
+}
+
+impl Cut {
+    /// The file of the font.
+    pub(crate) fn font(self) -> &'static [u8] {
+        match (self.weight, self.italic) {
+            (Weight::Regular, false) => include_bytes!("../../fonts/Inter-Regular.otf"),
+            (Weight::SemiBold, false) => include_bytes!("../../fonts/Inter-SemiBold.otf"),
+            (Weight::Regular, true) => include_bytes!("../../fonts/Inter-Italic.otf"),
+            (Weight::SemiBold, true) => include_bytes!("../../fonts/Inter-SemiBoldItalic.otf"),
+        }
+    }
+
+    pub(crate) fn name(self) -> &'static str {
+        match (self.weight, self.italic) {
+            (Weight::Regular, false) => "Inter-Regular",
+            (Weight::SemiBold, false) => "Inter-SemiBold",
+            (Weight::Regular, true) => "Inter-Italic",
+            (Weight::SemiBold, true) => "Inter-SemiBoldItalic",
+        }
+    }
 }
 
 impl From<Weight> for Cut {
@@ -112,11 +82,7 @@ struct Face {
 fn face(cut: Cut) -> &'static Face {
     static FACES: [OnceLock<Face>; 4] = [const { OnceLock::new() }; 4];
     FACES[cut.weight as usize + 2 * usize::from(cut.italic)].get_or_init(|| {
-        let data: &'static [u8] = match (cut.weight, cut.italic) {
-            (weight, false) => weight.font(),
-            (Weight::Regular, true) => include_bytes!("../../fonts/Inter-Italic.otf"),
-            (Weight::SemiBold, true) => include_bytes!("../../fonts/Inter-SemiBoldItalic.otf"),
-        };
+        let data = cut.font();
         Face {
             shaping: Shaping::new(data, 0).expect("the built-in font"),
             outlines: FontRef::new(data).expect("the built-in font"),
@@ -134,43 +100,32 @@ fn has(cut: Cut, c: char) -> bool {
 pub struct Line {
     pub text: String,
     pub path: Path,
+    pub spelled: Spelled,
     pub width: f64,
     /// How far it goes over the baseline: a capital letter, or what is higher.
     pub rise: f64,
     /// How far it goes under what one line of words takes.
     pub fall: f64,
-    /// The same as letters, line by line. Empty if they are not all upright ones of Inter, as in a formula.
-    pub letters: Vec<Letters>,
     size: f64,
 }
 
 impl Line {
-    fn new(text: &str, size: f64) -> Self {
+    fn new(text: &str, (path, width, spelled): Shaped, size: f64) -> Self {
         Self {
             text: text.into(),
-            path: Path::new(),
-            width: 0.0,
+            path,
+            spelled,
+            width,
             rise: CAP * size,
             fall: 0.0,
-            letters: Vec::new(),
             size,
-        }
-    }
-
-    /// Moves its outline, and its letters with it.
-    fn moved(&mut self, x: f64, y: f64) {
-        self.path = self.path.translated(x, y);
-        for letters in &mut self.letters {
-            letters.at = Point::new(letters.at.x + x, letters.at.y + y);
         }
     }
 
     /// Makes it smaller, with the left end of its baseline where it is.
     pub fn shrink(&mut self, scale: f64) {
         self.path = self.path.map(|p| Point::new(p.x * scale, p.y * scale));
-        for letters in &mut self.letters {
-            *letters = letters.moved(scale, 0.0, Point::default());
-        }
+        self.spelled = self.spelled.moved(scale, 0.0, Point::default());
         for length in [
             &mut self.width,
             &mut self.size,
@@ -185,7 +140,7 @@ impl Line {
     pub fn shape(&self, color: Color) -> Option<Shape> {
         (!self.path.is_empty()).then(|| Shape {
             text: Some(self.text.replace("\\$", "$")),
-            letters: self.letters.clone(),
+            spelled: self.spelled.clone(),
             ..Shape::filled(self.path.clone(), color)
         })
     }
@@ -226,22 +181,15 @@ pub fn block(text: &str, size: f64, cut: impl Into<Cut>, align: f64) -> Line {
     }
     let width = rows.iter().map(|r| r.width).fold(all.width, f64::max);
     let first = align * (width - all.width);
-    all.moved(first, 0.0);
+    all.path = all.path.translated(first, 0.0);
+    all.spelled = all.spelled.moved(1.0, 0.0, Point::new(first, 0.0));
     let (mut down, mut fall) = (0.0, all.fall);
-    let mut plain = true;
     for row in &mut rows {
         down += fall + LINE * size + row.over();
         fall = row.fall;
-        row.moved(align * (width - row.width), down);
-        all.path.extend(std::mem::take(&mut row.path));
-        // All of them or none: what has letters is not drawn.
-        if !row.text.is_empty() && (row.letters.is_empty() || all.letters.is_empty()) {
-            plain = false;
-        }
-        all.letters.append(&mut row.letters);
-    }
-    if !plain {
-        all.letters.clear();
+        let to = Point::new(align * (width - row.width), down);
+        all.path.extend(row.path.translated(to.x, to.y));
+        all.spelled.extend(row.spelled.moved(1.0, 0.0, to));
     }
     Line {
         text: text.into(),
@@ -253,39 +201,52 @@ pub fn block(text: &str, size: f64, cut: impl Into<Cut>, align: f64) -> Line {
 
 fn one_line(text: &str, size: f64, cut: Cut) -> Line {
     let pieces = parse::pieces(text).unwrap_or_else(|_| vec![Piece::Words(text.into())]);
-    let mut all = Line::new(text, size);
     if let [Piece::Words(words)] = pieces.as_slice() {
-        let glyphs;
-        (all.path, all.width, glyphs) = shape(words, size, cut);
-        if !glyphs.is_empty() && !cut.italic {
-            all.letters.push(Letters {
-                words: words.clone(),
-                weight: cut.weight,
-                size,
-                at: Point::default(),
-                turn: 0.0,
-                glyphs,
-            });
-        }
-        return all;
+        return Line::new(text, spell(words, size, cut), size);
     }
+    let mut all = Line::new(text, Shaped::default(), size);
+    let mut sources = sources(text).into_iter();
     for piece in &pieces {
-        let (path, width) = match piece {
-            Piece::Words(words) => {
-                let (path, width, _) = shape(words, size, cut);
-                (path, width)
-            }
+        let (path, width, spelled) = match piece {
+            Piece::Words(words) => spell(words, size, cut),
             Piece::Formula(nodes) => {
                 let set = formula::set(nodes, size, cut.weight == Weight::SemiBold);
                 all.rise = all.rise.max(set.rise);
                 all.fall = all.fall.max(set.fall - DESCENT * size);
-                (set.path, set.width)
+                let source = sources.next().unwrap_or_default();
+                let spelled = Spelled {
+                    letters: unseen(source, set.width, size, cut),
+                    rest: set.path.clone(),
+                };
+                (set.path, set.width, spelled)
             }
         };
         all.path.extend(path.translated(all.width, 0.0));
+        let to = Point::new(all.width, 0.0);
+        all.spelled.extend(spelled.moved(1.0, 0.0, to));
         all.width += width;
     }
     all
+}
+
+/// The formulas in a line as they were written, with their dollar signs.
+fn sources(text: &str) -> Vec<&str> {
+    let mut signs = Vec::new();
+    let mut escaped = false;
+    for (i, c) in text.char_indices() {
+        if c == '$' && !escaped {
+            signs.push(i);
+        }
+        escaped = c == '\\' && !escaped;
+    }
+    let pairs = signs.as_chunks::<2>().0.iter();
+    pairs.map(|[a, b]| &text[*a..=*b]).collect()
+}
+
+/// Letters that are not seen over something that has only outlines, and say what it means.
+fn unseen(words: &str, width: f64, size: f64, cut: Cut) -> Vec<Letters> {
+    let (_, own, letters) = shape_run(words, size, cut);
+    letters.into_iter().map(|l| l.hide(own, width)).collect()
 }
 
 /// Says what is wrong with the formulas in a text, if something is.
@@ -316,32 +277,54 @@ pub fn parts(text: &str) -> Vec<String> {
     out
 }
 
-/// Words in one font, as an outline, its width, and the letters if all are in that font. What Inter lacks comes from the font of formulas, if that has it.
-fn shape(text: &str, size: f64, cut: Cut) -> (Path, f64, Vec<Glyph>) {
+/// An outline, its width, and the same as letters.
+type Shaped = (Path, f64, Spelled);
+
+/// Words in one font, as an outline and its width. What Inter lacks comes from the font of formulas, if that has it.
+fn shape(text: &str, size: f64, cut: Cut) -> (Path, f64) {
+    let (path, width, _) = spell(text, size, cut);
+    (path, width)
+}
+
+/// The same as letters too.
+fn spell(text: &str, size: f64, cut: Cut) -> Shaped {
     let foreign = |c: char| !has(cut, c) && glyphs::has(c);
+    let of_run = |(path, width, letters): (Path, f64, Option<Letters>)| {
+        let letters = letters.into_iter().collect();
+        let rest = Path::new();
+        (path, width, Spelled { letters, rest })
+    };
     if !text.contains(foreign) {
-        return shape_run(text, size, cut);
+        return of_run(shape_run(text, size, cut));
     }
-    let (mut path, mut x) = (Path::new(), 0.0);
+    let (mut path, mut x, mut spelled) = Shaped::default();
     let chars: Vec<char> = text.chars().collect();
     for run in chars.chunk_by(|a, b| foreign(*a) == foreign(*b)) {
         if foreign(run[0]) {
             for &c in run {
                 let glyph = glyphs::sign(c, size, cut.weight == Weight::SemiBold);
-                path.extend(glyph.path.translated(x, 0.0));
+                let outline = glyph.path.translated(x, 0.0);
+                spelled.rest.extend(outline.clone());
+                let meaning = unseen(c.encode_utf8(&mut [0; 4]), glyph.width, size, cut);
+                let at = Point::new(x, 0.0);
+                spelled
+                    .letters
+                    .extend(meaning.iter().map(|l| l.moved(1.0, 0.0, at)));
+                path.extend(outline);
                 x += glyph.width;
             }
         } else {
             let words: String = run.iter().collect();
-            let (more, width, _) = shape_run(&words, size, cut);
+            let (more, width, letters) = of_run(shape_run(&words, size, cut));
             path.extend(more.translated(x, 0.0));
+            spelled.extend(letters.moved(1.0, 0.0, Point::new(x, 0.0)));
             x += width;
         }
     }
-    (path, x, Vec::new())
+    (path, x, spelled)
 }
 
-fn shape_run(text: &str, size: f64, cut: Cut) -> (Path, f64, Vec<Glyph>) {
+fn shape_run(text: &str, size: f64, cut: Cut) -> (Path, f64, Option<Letters>) {
     let face = face(cut);
     let shaper = ShaperFont::new(&face.shaping);
     let mut buffer = Buffer::new();
@@ -352,29 +335,38 @@ fn shape_run(text: &str, size: f64, cut: Cut) -> (Path, f64, Vec<Glyph>) {
     let features = [Feature::new(Tag::new(b"tnum"), u32::from(number), ..)];
     let options = ShapeOptions::new().features(&features);
     if harfrust::shape(&shaper, &mut buffer, options).is_err() {
-        return (Path::new(), 0.0, Vec::new());
+        return (Path::new(), 0.0, None);
     }
     let scale = size / f64::from(face.shaping.units_per_em());
     let (mut path, mut x) = (Path::new(), 0.0);
-    let mut letters: Vec<Glyph> = Vec::new();
+    let mut row: Vec<Glyph> = Vec::new();
     for (info, pos) in buffer.glyph_infos().iter().zip(buffer.glyph_positions()) {
         let at = Point::new(
             x + f64::from(pos.x_offset) * scale,
             -f64::from(pos.y_offset) * scale,
         );
+        draw(&face.outlines, info.glyph_id.into(), size, at, &mut path);
+        x += f64::from(pos.x_advance) * scale;
         let start = info.cluster as usize;
-        if let Some(before) = letters.last_mut() {
+        if let Some(before) = row.last_mut() {
             before.of.end = start.max(before.of.start);
         }
-        letters.push(Glyph {
+        row.push(Glyph {
             id: info.glyph_id as u16,
             at,
             of: start..text.len(),
         });
-        draw(&face.outlines, info.glyph_id.into(), size, at, &mut path);
-        x += f64::from(pos.x_advance) * scale;
     }
-    (path, x, letters)
+    let letters = Letters {
+        words: text.into(),
+        cut,
+        size,
+        at: Point::default(),
+        turn: 0.0,
+        glyphs: row,
+        hidden: false,
+    };
+    (path, x, Some(letters))
 }
 
 /// Adds the outline of a glyph. One that can't be read is left out.

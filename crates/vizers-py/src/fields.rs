@@ -4,8 +4,8 @@ use pyo3::exceptions::{PyIndexError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyInt, PyList};
 use vizers::{
-    Arrows, Artist, Blend, Color, ColorBar, Colormap, Contours, Heat, Length, Levels, LineLabels,
-    Matrix, Norm, Paint, Pivot, Shaded,
+    Arrows, Artist, Blend, Color, ColorBar, Colormap, Contours, Edge, Heat, Length, Levels,
+    LineLabels, Matrix, Norm, Paint, Pivot, Scale, Shaded,
 };
 
 use crate::Figure;
@@ -18,6 +18,9 @@ fn shaded<'a>(artist: &'a mut (dyn Artist + 'static)) -> Option<&'a mut dyn Shad
     }
     if artist.get::<Contours>().is_some() {
         return artist.get_mut::<Contours>().map(|a| a as _);
+    }
+    if artist.get::<Scale>().is_some() {
+        return artist.get_mut::<Scale>().map(|a| a as _);
     }
     artist.get_mut::<Arrows>().map(|a| a as _)
 }
@@ -105,6 +108,12 @@ impl Map {
         let mut map = self.0.clone().reversed();
         map.name = name.unwrap_or(map.name);
         Self(map)
+    }
+
+    /// Its colours as rows of red, green, blue and alpha.
+    #[getter]
+    fn colors(&self) -> Vec<(f64, f64, f64, f64)> {
+        self.0.stops.iter().map(|c| parts(*c)).collect()
     }
 
     /// The same map in this many steps.
@@ -207,14 +216,31 @@ pub fn shades(
                 Option<Vec<String>>,
                 f64,
                 Option<(bool, bool)>,
+                String,
+                Vec<usize>,
+                Option<usize>,
             );
-            let (label, ticks, names, length, pointed): Parts = value.extract()?;
+            let (label, ticks, names, length, pointed, side, over, within): Parts =
+                value.extract()?;
+            let side = match side.as_str() {
+                "left" => Edge::Left,
+                "right" => Edge::Right,
+                "top" => Edge::Top,
+                "bottom" => Edge::Bottom,
+                _ => {
+                    let message = "a colour bar is at the left, right, top or bottom";
+                    return Err(PyValueError::new_err(message));
+                }
+            };
             a.shades_mut().bar = Some(ColorBar {
                 label,
                 ticks: ticks.map(|t| t.0),
                 names,
                 length,
                 pointed,
+                side,
+                over,
+                within,
             });
         }
         _ => return Ok(false),
@@ -358,6 +384,13 @@ pub fn arrows(
 
 #[pymethods]
 impl Figure {
+    /// Colours and their numbers that nothing in the chart has.
+    fn scale(&mut self, ax: usize, min: f64, max: f64) -> PyResult<usize> {
+        let ax = self.axes(ax)?;
+        ax.add(Scale::new(min, max).map_err(wrong)?);
+        Ok(ax.artists.len() - 1)
+    }
+
     /// A matrix as a picture. `extent` is left, right, bottom and top, and `down` puts the first row on top.
     #[allow(clippy::too_many_arguments)]
     fn image(
@@ -490,6 +523,7 @@ fn color_parts(color: Painted) -> PyResult<(f64, f64, f64, f64)> {
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("COLORMAPS", Colormap::names())?;
+    m.add("COLOR_NAMES", Color::names().collect::<Vec<_>>())?;
     m.add_class::<Map>()?;
     m.add_function(wrap_pyfunction!(normed, m)?)?;
     m.add_function(wrap_pyfunction!(color_parts, m)?)?;

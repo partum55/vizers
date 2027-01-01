@@ -1,8 +1,27 @@
 """Charts for presentations behind matplotlib's names: `import vizers.pyplot as plt`."""
 
-from . import animation, colors, lines, patches, pyplot, style
+from . import animation, axes, cm, colors, figure, gridspec, image, lines, patches, pyplot, style
 from ._figure import Axes, Figure
+from ._settings import (
+    Cycler,
+    RcParams,
+    cycler,
+    rc,
+    rc_context,
+    rc_file,
+    rc_params_from_file,
+    rcdefaults,
+    rcParams,
+    rcParamsDefault,
+)  # fmt: skip
+from ._show import backend as get_backend
 from ._vizers import __version__
-from .colors import colormaps
+from .colors import color_sequences, colormaps
+from .pyplot import switch_backend as use
 
-__all__ = ["Axes", "Figure", "__version__", "animation", "colormaps", "colors", "lines", "patches", "pyplot", "style"]
+__all__ = [
+    "Axes", "Cycler", "Figure", "RcParams", "__version__", "animation", "axes", "cm", "color_sequences", "colormaps", "colors", "cycler", "figure", "get_backend",
+    "gridspec", "image", "lines",
+    "patches", "pyplot", "rc", "rcParams", "rcParamsDefault", "rc_context", "rc_file", "rc_params_from_file", "rcdefaults", "style",
+    "use",
+]  # fmt: skip

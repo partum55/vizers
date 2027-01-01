@@ -6,17 +6,31 @@ use std::sync::Arc;
 use crate::backend::Image;
 use crate::color::Color;
 use crate::geom::{Path, Point, Rect};
-use crate::text::Letters;
+use crate::text::Spelled;
 
 /// A page full of shapes, in points.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Scene {
     pub width: f64,
     pub height: f64,
     /// `None` leaves the page transparent.
     pub background: Option<Color>,
+    /// The colour of the slide that it is for, which is behind what can't be transparent.
+    pub paper: Color,
     /// Painted in this order.
     pub shapes: Vec<Shape>,
+}
+
+impl Default for Scene {
+    fn default() -> Self {
+        Self {
+            width: 0.0,
+            height: 0.0,
+            background: None,
+            paper: Color::hex(0xffffff),
+            shapes: Vec::new(),
+        }
+    }
 }
 
 /// One path in one look, at one place or at many.
@@ -32,9 +46,9 @@ pub struct Shape {
     pub picture: Option<Picture>,
     /// The words that the path is the outline of.
     pub text: Option<String>,
-    /// The same words as letters, for files that keep text as text; empty where there are only outlines. They stand where the
-    /// path does, so what moves one has to move the other: see [`Shape::moved`].
-    pub letters: Vec<Letters>,
+    /// The same words as letters, for files that keep text as text. They stand where the path does, so what moves one has to
+    /// move the other: see [`Shape::moved`].
+    pub spelled: Spelled,
 }
 
 /// Pixels that fill a rectangle of the page, such as those of a heat map.
@@ -78,14 +92,8 @@ impl Shape {
 
     /// The shape made larger about the origin of the page, then turned about it against the clock, then moved by `to`.
     pub fn moved(mut self, scale: f64, degrees: f64, to: Point) -> Self {
-        let (sin, cos) = degrees.to_radians().sin_cos();
-        self.path = self.path.map(|p| {
-            let (x, y) = (p.x * scale, p.y * scale);
-            Point::new(to.x + x * cos + y * sin, to.y - x * sin + y * cos)
-        });
-        for letters in &mut self.letters {
-            *letters = letters.moved(scale, degrees, to);
-        }
+        self.path = self.path.moved(scale, degrees, to);
+        self.spelled = self.spelled.moved(scale, degrees, to);
         self
     }
 }

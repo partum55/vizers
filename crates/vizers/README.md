@@ -20,9 +20,11 @@ let dark = figure.scene_in(&Style::dark()).to_png(200.0)?;
 # }
 ```
 
-Moving charts are made by `Animation` and `Transition`, and saved as `.gif`, `.mp4` or animated `.png`.
+Moving charts are made by `Animation` and `Transition`, and saved as `.gif`, `.mp4`, animated `.png` or `.html`.
 
-Write a file with `figure.save("chart.png")?`. The
+Write a file with `figure.save("chart.pdf")?`: the ending says whether it is PDF, SVG, PNG, EPS, JPEG, TIFF or WebP. With the
+feature `window`, `figure.show()?` opens one to zoom in, and to turn charts in space. `Settings` has matplotlib's `rcParams`, and
+reads styles from files. The
 [repository](https://github.com/partum55/vizers) has the Python package, the styles and what works so far.
 
 The built-in font is [Inter](https://github.com/rsms/inter), under the

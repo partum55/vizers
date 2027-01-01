@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 from . import _vizers
 from ._artist import Artist, Line2D, _setter, take
+from ._settings import rcParams
 
 # What can be asked of letters, by the names of the core.
 FONT = {
@@ -168,7 +169,7 @@ class Words(_Fonts):
 
     _keys = FONT | {"text": "words", "rotation": "turn"}
 
-    def __init__(self, figure, which, index=0):
+    def __init__(self, figure, which, index=None):
         self._figure, self._which, self._index = figure, which, index
 
     def _core_of(self):
@@ -244,7 +245,8 @@ class Legend:
         self._asked = _set_legend(figure, index, artists, args, before | given)._asked
 
     def get_title(self):
-        return Words(self._asked[0], self._which, self._asked[1] or 0)
+        figure, index, *_ = self._asked
+        return Words(figure, self._which, figure._panel if index is None else index)
 
     def set_title(self, title, prop=None):
         self.get_title().set_text(title)
@@ -280,7 +282,7 @@ def _sample(artist):
     if getattr(artist, "_made", None) is None:
         raise ValueError("this was taken out of its chart for good: make another one")
     core = _vizers.Figure()
-    core.add_subplot(1, 1, 1, 1)
+    core.add_at((0, 0, 1, 1))
     twin = copy.copy(artist)
     twin.figure = SimpleNamespace(_core=core)
     twin.axes, twin._index = SimpleNamespace(figure=twin.figure, _index=0), 0
@@ -313,6 +315,11 @@ def _set_legend(figure, index, artists, args, given):
         named = [(h, n) for h, n in zip(handles, names) if n and (labels is not None or not n.startswith("_"))]
         handles = [(n, *_sample(h)) for h, n in named]
     loc = given.pop("loc", None)
+    if loc is None and "bbox_to_anchor" not in given and index is not None:
+        loc = rcParams["legend.loc"]
+    if isinstance(loc, str):
+        loc = loc.removeprefix("outside ")  # a legend of the figure always has room of its own
+    given.pop("bbox_transform", None) if given.get("bbox_to_anchor") is None else None
     prop = given.pop("prop", None) or {}
     given.pop("fancybox", None)  # the corners of its frame are the style's
     given = {k: v for k, v in given.items() if k not in _USUAL or v != _USUAL[k]}
@@ -320,7 +327,7 @@ def _set_legend(figure, index, artists, args, given):
     if "anchor" in options:
         options["anchor"] = [float(v) for v in options["anchor"]]
         loc = "upper left" if loc in (None, "best", 0) else loc
-    figure._core.set_legend(index, "best" if loc in (None, 0) else loc, options, handles)
+    figure._core.set_legend(index, "best" if loc in (None, 0) else loc, options, handles, figure._panel)
     return Legend("figure_legend" if index is None else "legend", *asked)
 
 
@@ -359,8 +366,8 @@ class Writing:
         name.set(**{**(fontdict or {}), **given})
         return name
 
-    def set_title(self, label, fontdict=None, loc="left", pad=None, **given):
-        """The title, above the chart at its left."""
+    def set_title(self, label, fontdict=None, loc=None, pad=None, **given):
+        """The title, above the chart: at its left, unless `loc` or the style says another side."""
         name = self._name("title", label, given, fontdict)
         name._put("align", loc)
         name._put("gap", None if pad is None else float(pad))
@@ -422,7 +429,8 @@ class Writing:
     def legend(self, *args, **given):
         """Names the series above the chart, or inside it at `loc`. With `bbox_to_anchor` it can stand beside the chart, which
         then makes room for it."""
-        return _set_legend(self.figure, self._index, self._artists, args, given)
+        self._legend = _set_legend(self.figure, self._index, self._artists, args, given)
+        return self._legend
 
     def get_legend_handles_labels(self):
         named = [a for a in self._artists if a._label and not a._label.startswith("_")]
@@ -434,16 +442,39 @@ class FigureWriting:
 
     transFigure = FIGURE
 
-    def suptitle(self, t, *, ha="left", **given):
-        """The title over all charts."""
-        name = Words(self, "suptitle")
-        name.set_text(t)
-        name.set(**given)
+    def suptitle(self, t, *, x=None, y=None, ha="left", va=None, **given):
+        """The title over all charts. It has room of its own there, so that `x`, `y` and `va` change nothing."""
+        name = self._heading("suptitle", t, given)
         name._put("align", ha)
         return name
 
+    def supxlabel(self, t, **given):
+        """A label under all charts."""
+        return self._heading("supxlabel", t, given)
+
+    def supylabel(self, t, **given):
+        """A label at the left of all charts."""
+        return self._heading("supylabel", t, given)
+
+    def _heading(self, which, words, given):
+        name = Words(self, which, self._panel)
+        name.set_text(words)
+        name.set(**given)
+        return name
+
+    def get_suptitle(self):
+        return self._core.words("suptitle", self._panel)
+
+    def get_supxlabel(self):
+        return self._core.words("supxlabel", self._panel)
+
+    def get_supylabel(self):
+        return self._core.words("supylabel", self._panel)
+
     def text(self, x, y, s, fontdict=None, **given):
         """Words on the figure, at parts of its width and its height."""
+        if self._panel is not None:
+            raise NotImplementedError("vizers writes on the whole figure: use `text` of that, or of a chart")
         text = FigureText(self, self._core.figure_text(float(x), float(y), str(s)))
         text._text, text._at = str(s), (x, y)
         text.set(**{**(fontdict or {}), **given})

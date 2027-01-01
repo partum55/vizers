@@ -35,7 +35,15 @@ All notable changes to this project will be documented in this file.
 - Markers with a face and an edge of their own and only at some points (`markevery`), `drawstyle`, a cycle of looks for one
   chart (`set_prop_cycle`), a grid over the data (`set_axisbelow(False)`), and `sharex` and `sharey` between any two charts.
 - `AsinhNorm`, `FuncNorm`, `from_levels_and_colors`, and functions of `vizers.colors` such as `to_rgb`, `to_hex` and `rgb_to_hsv`.
-- `ArtistAnimation`.
+- PDF with text that can be selected, in Cyrillic too, and `PdfPages`; EPS and PostScript, JPEG, TIFF and WebP; `metadata`.
+- `rcParams`, `rc`, `rc_context`, `rcdefaults` and `cycler`, and in Rust `Settings`. Styles in `.mplstyle` files that both languages
+  read, and matplotlib's styles by their names.
+- `GridSpec`, `subplot_mosaic`, `subplot2grid`, `subfigures`, `add_axes`, `inset_axes`, and `indicate_inset_zoom`.
+- Colour bars at all sides, for several charts, in axes of their own, and for a `ScalarMappable` alone.
+- Windows with `plt.show()` and `figure.show()`: move, zoom, turn charts in space, play animations.
+- `ArtistAnimation`, `to_jshtml`, `to_html5_video`, `pause`, and animations as `.html` that plays by itself.
+- `spines`, colours behind a chart and a figure, `set_box_aspect`, `imread` and `imsave`.
+- 27 more colour maps, among them `tab10`, `Set2`, `coolwarm` and `twilight`, and names of colours in groups.
 - `docs/matplotlib.toml`: every public name of matplotlib, with what vizers has of it, checked by a test.
 
 ### Changed

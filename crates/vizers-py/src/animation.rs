@@ -17,15 +17,14 @@ fn in_style(
     figures: &[PyRef<'_, Figure>],
     look: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<Vec<vizers::Figure>> {
-    let look = look.map(style).transpose()?;
     let own = |f: &PyRef<'_, Figure>| {
         let mut figure = f.0.clone();
-        if let Some(look) = &look {
-            figure.style = look.clone();
+        if let Some(look) = look {
+            figure.style = style(look, &figure.style)?;
         }
-        figure
+        Ok(figure)
     };
-    Ok(figures.iter().map(own).collect())
+    figures.iter().map(own).collect()
 }
 
 #[pymethods]
@@ -79,7 +78,7 @@ impl Film {
         self.0.shots.iter().map(|s| s.1).sum()
     }
 
-    /// The bytes of a file: `gif`, `mp4` or `png`.
+    /// The bytes of a file: `gif`, `mp4`, `png` or `html`, or an `mp4` inside the HTML of a page: `html5`.
     #[pyo3(signature = (format, repeat, dpi=None, background=None))]
     fn write<'py>(
         &self,
@@ -89,16 +88,25 @@ impl Film {
         dpi: Option<f64>,
         background: Option<&Bound<'py, PyAny>>,
     ) -> PyResult<Bound<'py, PyBytes>> {
+        let video = format == "html5";
+        let format = if video { "mp4" } else { format };
         let format = Format::named(format).map_err(wrong)?;
         let mut film = self.0.clone();
         film.repeat = repeat;
         film.dpi = dpi.unwrap_or(film.dpi);
-        match background.map_or(Ok(Background::Clear), crate::convert::background)? {
+        match background.map_or(Ok(Background::Own), crate::convert::background)? {
             Background::Paper => drop_ref(film.background(film.paper)),
             Background::Color(color) if color.a > 0 => drop_ref(film.background(color)),
-            _ => {}
+            Background::Own => {}
+            Background::Clear | Background::Color(_) => {
+                film.shots.iter_mut().for_each(|s| s.0.background = None);
+            }
         }
-        let bytes = py.detach(|| film.to_bytes(format)).map_err(wrong)?;
+        let bytes = py.detach(|| match video {
+            true => film.to_html5_video().map(String::into_bytes),
+            false => film.to_bytes(format),
+        });
+        let bytes = bytes.map_err(wrong)?;
         Ok(PyBytes::new(py, &bytes))
     }
 }

@@ -192,7 +192,7 @@ def test_a_legend_names_things_that_are_not_drawn():
                 lines.Line2D([0], [0], color="blue", lw=4, label="a line"),
             ]
             ax.legend(handles=handles)
-        return ax, ax.figure._core.svg(None, None)
+        return ax, ax.figure._core.file("svg").decode()
 
     (bare, before), (named, after) = draw(False), draw(True)
     assert named.get_xlim() == bare.get_xlim() and named.get_ylim() == bare.get_ylim()

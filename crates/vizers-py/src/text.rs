@@ -327,29 +327,27 @@ impl Figure {
     fn set_words(
         &mut self,
         which: &str,
-        ax: usize,
+        of: Option<usize>,
         key: &str,
         value: &Bound<'_, PyAny>,
     ) -> PyResult<()> {
-        if which == "suptitle" {
-            let f = &mut self.0;
-            return match key {
-                "words" => {
-                    f.title = value.extract::<Words>()?.0;
-                    Ok(())
-                }
-                "align" => {
-                    f.title_align = align(&value.extract::<String>()?)?;
-                    Ok(())
-                }
-                _ => known(font(&mut f.title_font, key, value)?, key),
-            };
+        // The words of the figure, or of a part of it.
+        if let Some((words, side, usual)) = self.heading(which, of)? {
+            match key {
+                "words" => *words = value.extract::<Words>()?.0,
+                "align" => match side {
+                    Some(side) => *side = align(&value.extract::<String>()?)?,
+                    None => return known(false, key),
+                },
+                _ => return known(font(usual, key, value)?, key),
+            }
+            return Ok(());
         }
         if which == "figure_legend" {
-            let legend = self.0.legend.as_mut().ok_or_else(missing)?;
+            let legend = self.legend_of(of)?.as_mut().ok_or_else(missing)?;
             return legend_title(legend, key, value);
         }
-        let ax = self.axes(ax)?;
+        let ax = self.axes(of.ok_or_else(missing)?)?;
         match which {
             "legend" => {
                 let legend = ax.legend.as_mut().ok_or_else(missing)?;
@@ -357,7 +355,10 @@ impl Figure {
             }
             "title" => match key {
                 "words" => ax.title = value.extract::<Words>()?.0,
-                "align" => ax.title_align = align(&value.extract::<String>()?)?,
+                "align" => {
+                    let side = value.extract::<Option<String>>()?;
+                    ax.title_align = side.map(|side| align(&side)).transpose()?;
+                }
                 "gap" => ax.title_gap = value.extract()?,
                 _ => return known(font(&mut ax.title_font, key, value)?, key),
             },
@@ -383,15 +384,15 @@ impl Figure {
     }
 
     /// Gives the words back.
-    fn words(&self, which: &str, ax: usize) -> PyResult<String> {
-        if which == "suptitle" {
-            return Ok(self.0.title.clone());
+    fn words(&mut self, which: &str, of: Option<usize>) -> PyResult<String> {
+        if let Some((words, ..)) = self.heading(which, of)? {
+            return Ok(words.clone());
         }
         let title = |legend: &Option<Legend>| legend.as_ref().map(|l| l.title.clone());
         if which == "figure_legend" {
-            return title(&self.0.legend).ok_or_else(missing);
+            return title(self.legend_of(of)?).ok_or_else(missing);
         }
-        let ax = self.0.axes.get(ax).ok_or_else(missing)?;
+        let ax = self.axes(of.ok_or_else(missing)?)?;
         if which == "legend" {
             return title(&ax.legend).ok_or_else(missing);
         }
@@ -404,15 +405,16 @@ impl Figure {
         .clone())
     }
 
-    /// A legend of a chart, or of the whole figure without `ax`. Each handle is a name, and the figure, the axes and the
+    /// A legend of a chart, or without `ax` one of the whole figure or of a part of it. Each handle is a name, and the figure, the axes and the
     /// number of the artist that it is of.
-    #[pyo3(signature = (ax, place, options, handles=None))]
+    #[pyo3(signature = (ax, place, options, handles=None, panel=None))]
     fn set_legend(
         slf: &Bound<'_, Self>,
         ax: Option<usize>,
         place: &str,
         options: &Bound<'_, PyDict>,
         handles: Option<Vec<Named<'_>>>,
+        panel: Option<usize>,
     ) -> PyResult<()> {
         let mut legend = Legend::named(place).map_err(wrong)?;
         if let Some(handles) = handles {
@@ -477,9 +479,57 @@ impl Figure {
         let mut figure = slf.borrow_mut();
         match ax {
             Some(ax) => figure.axes(ax)?.legend = Some(legend),
-            None => figure.0.legend = Some(legend),
+            None => *figure.legend_of(panel)? = Some(legend),
         }
         Ok(())
+    }
+}
+
+/// What a title of the figure is: its words, their side if they have a choice, and their letters.
+type Heading<'a> = (&'a mut String, Option<&'a mut Align>, &'a mut Font);
+
+impl Figure {
+    /// The title, or the label under or beside all charts, of the figure or of a part of it.
+    fn heading(&mut self, which: &str, panel: Option<usize>) -> PyResult<Option<Heading<'_>>> {
+        let axis = match which {
+            "suptitle" => None,
+            "supxlabel" => Some(0),
+            "supylabel" => Some(1),
+            _ => return Ok(None),
+        };
+        let (title, side, font, labels, fonts) = match panel {
+            Some(i) => {
+                let p = self.panel(i)?;
+                (
+                    &mut p.title,
+                    &mut p.title_align,
+                    &mut p.title_font,
+                    &mut p.labels,
+                    &mut p.label_fonts,
+                )
+            }
+            None => {
+                let f = &mut self.0;
+                (
+                    &mut f.title,
+                    &mut f.title_align,
+                    &mut f.title_font,
+                    &mut f.labels,
+                    &mut f.label_fonts,
+                )
+            }
+        };
+        Ok(Some(match axis {
+            None => (title, Some(side), font),
+            Some(i) => (&mut labels[i], None, &mut fonts[i]),
+        }))
+    }
+
+    fn legend_of(&mut self, panel: Option<usize>) -> PyResult<&mut Option<Legend>> {
+        Ok(match panel {
+            Some(i) => &mut self.panel(i)?.legend,
+            None => &mut self.0.legend,
+        })
     }
 }
 

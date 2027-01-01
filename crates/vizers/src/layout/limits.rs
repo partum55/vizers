@@ -21,6 +21,12 @@ impl Limits {
         (v - lo) / (hi - lo)
     }
 
+    /// The value at a place in the box: the way back of [`unit`](Self::unit).
+    pub fn value(&self, axis: usize, unit: f64) -> f64 {
+        let (lo, hi) = self.ends[axis];
+        lo + unit * (hi - lo)
+    }
+
     pub fn holds(&self, axis: usize, v: f64) -> bool {
         (-1e-9..=1.0 + 1e-9).contains(&self.unit(axis, v))
     }
