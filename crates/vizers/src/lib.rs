@@ -18,13 +18,15 @@ mod layout;
 mod order;
 mod scene;
 mod space;
+mod stat;
 mod style;
 mod text;
 mod ticks;
 
 pub use animation::{Animation, Frame, frames};
 pub use artists::{
-    Artist, Bars, Bars3, Common, Line, Object, Scatter, Scope, Sheet, Surface, Wires,
+    Area, Artist, Bars, Bars3, Boxes, Common, ErrorBars, Line, Object, Pie, PieLabels, Scatter,
+    Scope, Sheet, Side, Stems, Surface, Violins, Wedge, Wires,
 };
 pub use axes::{Align, Axes, Cell, Corner, Legend};
 pub use axis::{Axis, Ticks};
@@ -38,4 +40,7 @@ pub use geom::{Path, Point, Rect, Step};
 pub use layout::{Chart, Extent, FaceLook, Limits, MarkerLook, Marks, Place};
 pub use scene::{Picture, Scene, Shape, Stroke};
 pub use space::{Camera, Placed, Space, View};
+pub use stat::{
+    Bandwidth, Baseline, BoxStats, Steps, ViolinStats, Whiskers, box_stats, violin_stats,
+};
 pub use style::{Dash, Look, Marker, Style};

@@ -22,9 +22,32 @@ What is not there raises an error that says so. vizers never ignores an argument
 
 Data are lists, and arrays of numers, NumPy and pandas. Names make an axis of names.
 
+## Statistical charts
+
+| Function | Works | Not yet |
+| --- | --- | --- |
+| `boxplot` | `notch`, `sym`, `orientation`, `vert`, `whis`, `positions`, `widths`, `patch_artist`, `showmeans`, `showcaps`, `showfliers`, `tick_labels`, `manage_ticks`, `label`, `zorder`; in `boxprops` colours and `linewidth`, in `medianprops` `color` and `linewidth`, in `whiskerprops` `linewidth`, in `flierprops` `marker`, `markersize` and colour; `["boxes"][i].set_facecolor(...)` | `bootstrap`, `usermedians`, `conf_intervals`, `meanline`, `showbox`, `capprops`, `meanprops`, `autorange`, `capwidths`; whiskers, medians and outliers one by one; `bxp` |
+| `violinplot` | `positions`, `orientation`, `vert`, `widths`, `showmeans`, `showextrema`, `showmedians`, `quantiles`, `points`, `bw_method` by name or number, `side`, `facecolor`; `["bodies"][i].set_facecolor(...)` | `linecolor`, a function as `bw_method`; `violin` |
+| `errorbar` | `yerr`, `xerr` (one, one for each, or two rows), `fmt`, `ecolor`, `elinewidth`, `capsize`, `barsabove`, `errorevery`, and what `plot` takes | `lolims`, `uplims`, `xlolims`, `xuplims`, `capthick`, `elinestyle` |
+| `fill_between`, `fill_betweenx` | `where`, `interpolate`, `step`, colours, `linewidth`, `alpha`, `label`, `zorder` | `hatch`, `linestyle` |
+| `stackplot` | `labels`, `colors`, all four of `baseline`, `alpha`, `edgecolor`, `linewidth` | `hatch` |
+| `pie` | `explode`, `labels`, `colors`, `autopct`, `pctdistance`, `labeldistance`, `startangle`, `counterclock`, `radius`, `center`, `normalize`; in `wedgeprops` `width`, `edgecolor`, `linewidth`, `alpha` | `shadow`, `textprops`, `rotatelabels`, `frame`, `hatch`; `pie_label` |
+| `barh` | `height`, `left`, `align`, colours, `linewidth`, `alpha`, `label` | `xerr`, `yerr`, `tick_label` |
+| `step` | `where`, and what `plot` takes | `drawstyle` in `plot` |
+| `stem` | `linefmt`, `markerfmt`, `basefmt`, `bottom`, `label`, `orientation` | a line style in `basefmt`, a line in `markerfmt` |
+
+What differs in them:
+
+- Boxes are full, without caps; `patch_artist=False` and `showcaps=True` bring both back.
+- Violins mark the median and the quartiles, not the ends; `showmedians=False` and `showextrema=True` change that.
+- `boxplot` leaves NaN out. matplotlib draws no box for a group with one.
+- `fill_between` is see-through (`alpha=0.3`) unless `alpha` is given.
+- A pie starts at twelve o'clock and goes with the clock. A share that does not fit on its wedge stands beside it, with the name.
+- `boxplot` and `violinplot` give one object for all boxes, not a dict of lists. It answers to `["boxes"]` or `["bodies"]`.
+
 ## What is not there yet
 
-- **Kinds of charts:** `fill_between`, `barh`, `errorbar`, `pie`, `boxplot`, `imshow`, `contour` and animations.
+- **Kinds of charts:** `imshow`, `contour` and animations.
 - **Things on a chart:** `text`, `annotate`, `axhline`, `axvline`, a second axis with `twinx`.
 - **Axes:** logarithmic ones, and dates: pass dates as strings.
 - **Colours for numbers** in a flat `scatter(c=numbers, cmap=...)`.
@@ -38,7 +61,8 @@ Data are lists, and arrays of numers, NumPy and pandas. Names make an axis of na
 - **A figure is 6.4 by 4 inches** at 200 pixels per inch, in place of 6.4 by 4.8 at 100, and transparent.
 - **Titles are at the left**, and legends above the chart. `loc="center"` and `legend(loc="upper right")` move them.
 - **Layout is automatic**, so `tight_layout` and `subplots_adjust` do nothing, and `bbox_inches` changes nothing.
-- **One cycle of colours** for all kinds of charts in an axes. matplotlib starts again for bars and points.
+- **One cycle of colours** for all kinds of charts in an axes. matplotlib starts again for bars and points. Only
+  `fill_between` counts on its own, so that a band has the colour of its line.
 - **A bar is half as wide as its place** unless `width` is given, in place of 0.8.
 - **An axis starts at zero if that is near**, and has whole numbers only where all data is whole.
 - **`subplots` gives a grid of its own**, not an array: it has `shape`, `flat`, `ravel()` and indices such as `[0, 1]` and `[:, 0]`.

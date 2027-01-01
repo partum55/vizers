@@ -9,3 +9,4 @@ mod measure;
 pub use bodies::FaceLook;
 pub use draw::{Chart, MarkerLook, Marks, Place, scene};
 pub use limits::{Extent, Limits, limits};
+pub(crate) use measure::wrap;

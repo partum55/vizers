@@ -78,6 +78,11 @@ ax.legend(handles, ['named'])
     "gaps": "plt.plot([1, 2, None, 4], [1, float('nan'), 2, 3])",
     "no data": "plt.plot([], []); plt.scatter([], [])",
     "figures": "a = plt.figure(1); plt.figure(2); plt.figure(1); assert plt.gcf() is a; plt.close(2); assert plt.get_fignums() == [1]",
+    "a band": "plt.fill_between(x, x, 2 * x)",
+    "bars across": "plt.barh(['a'], [1])",
+    "error bars": "plt.errorbar(x, x, yerr=.1)",
+    "a pie": "plt.pie([1, 2])",
+    "a box": "plt.boxplot([x])",
     "pandas": """
 pd = __import__('pytest').importorskip('pandas')
 t = pd.DataFrame({'city': ['Львів', 'Київ'], 'n': [1, 2]})
@@ -123,15 +128,10 @@ ax.set_zticks([0, 2, 4])
 }  # fmt: skip
 
 NOT_YET = {
-    "fill_between": "plt.fill_between(x, x, 2 * x)",
-    "barh": "plt.barh(['a'], [1])",
     "axhline": "plt.axhline(1)",
     "text": "plt.text(1, 1, 'here')",
     "annotate": "plt.annotate('here', (1, 1))",
-    "errorbar": "plt.errorbar(x, x, yerr=.1)",
     "imshow": "plt.imshow(np.eye(3))",
-    "pie": "plt.pie([1, 2])",
-    "boxplot": "plt.boxplot([x])",
     "log scale": "plt.plot(x, x); plt.yscale('log')",
     "twinx": "fig, ax = plt.subplots(); ax.twinx()",
     "dates": "plt.plot(np.array(['2026-01-01', '2026-01-02'], dtype='datetime64[D]'), [1, 2])",

@@ -4,6 +4,7 @@
 mod artists;
 mod convert;
 mod space;
+mod stats;
 
 use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;

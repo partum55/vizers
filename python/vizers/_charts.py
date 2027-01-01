@@ -5,9 +5,9 @@ should have too. A module may also have `PROJECTIONS`: classes for axes that `pr
 it here.
 """
 
-from . import _space
+from . import _space, _stats
 
-_modules = [_space]
+_modules = [_stats, _space]
 
 MIXINS = [cls for module in _modules for cls in module.MIXINS]
 PYPLOT = [name for module in _modules for name in module.PYPLOT]
