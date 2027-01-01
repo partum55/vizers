@@ -219,6 +219,8 @@ fn views(a: View, b: View, t: f64) -> View {
             } else {
                 mix(a.distance, b.distance, t)
             },
+            roll: mix(a.roll, b.roll, t),
+            zoom: mix(a.zoom, b.zoom, t),
         }),
         _ => *near(&a, &b, t),
     }

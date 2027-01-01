@@ -5,8 +5,8 @@ use pyo3::IntoPyObjectExt;
 use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
 use vizers::{
-    Area, Artist, Axes, Bars, Color, Dash, Every, Line, Marker, Paint, Patch, Path, Point, Scatter,
-    Steps, Style, Turn, Wedge,
+    Area, Artist, Axes, Bars, Color, Dash, Every, Faces, Line, Marker, Paint, Patch, Path, Point,
+    Scatter, Steps, Strands, Style, Turn, Wedge,
 };
 
 use crate::artists::{drop_ref, marker};
@@ -57,6 +57,28 @@ fn filling(ax: &Axes, style: &Style, artist: &(dyn Artist + 'static)) -> Option<
         Some((color, width)) => (vec![color.fade(common.alpha)], vec![width]),
         None => Default::default(),
     };
+    if let Some(a) = artist.get::<Faces>() {
+        let n = if a.is_one_color() { 1 } else { a.things() };
+        return Some(Filling {
+            faces: (0..n).map(|i| a.color_of(i, style, &look)).collect(),
+            edges: a.edges.iter().map(|e| e.fade(common.alpha)).collect(),
+            widths: vec![a.edge_width],
+        });
+    }
+    if let Some(a) = artist.get::<Strands>() {
+        let n = if a.is_one_color() { 1 } else { a.lines().len() };
+        let width = [0.65 * style.line_width];
+        let widths = if a.widths.is_empty() {
+            &width
+        } else {
+            a.widths.as_slice()
+        };
+        return Some(Filling {
+            faces: Vec::new(),
+            edges: (0..n).map(|i| a.color_of(i, style, &look)).collect(),
+            widths: widths.to_vec(),
+        });
+    }
     let (faces, (edges, widths)) = if let Some(a) = artist.get::<Scatter>() {
         let width = a.edge_width.unwrap_or(1.2);
         (

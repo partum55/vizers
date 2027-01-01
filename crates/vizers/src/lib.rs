@@ -20,6 +20,7 @@ mod geom;
 mod grid;
 mod layout;
 mod legend;
+mod light;
 mod matrix;
 mod norm;
 mod order;
@@ -36,10 +37,10 @@ mod tween;
 pub use animation::{Animation, Film, Frame, Transition, frames};
 pub use artists::{
     Area, Arrows, Artist, BarOf, BarPlace, Barbs, Bars, Bars3, Blend, Boxes, ColorBar, Colors,
-    Common, Contours, Edge, ErrorBars, Events, Every, Heat, Hexes, HistKind, HistLook, Length,
-    Levels, Line, LineLabels, Mesh, Object, Patch, Pie, PieLabels, Pivot, Reading, Reduce, Scatter,
-    Scope, Shaded, Shades, SharedBar, Sheet, Side, Stairs, Stems, Streams, Surface, Violins, Wedge,
-    Wires,
+    Common, Contours, Edge, ErrorBars, Events, Every, Faces, Heat, Hexes, HistKind, HistLook,
+    Length, Levels, Line, LineLabels, Mesh, Object, Patch, Pie, PieLabels, Pivot, Reading, Reduce,
+    Scatter, Scope, Shaded, Shades, SharedBar, Sheet, Side, Sides, Stairs, Stand, Stems, Strands,
+    Streams, Surface, Violins, Wedge, Wires,
 };
 pub use axes::{Align, Axes, Cell, Corner, Inset, Places, Spot};
 pub use axis::{Axis, Ticks};
@@ -54,8 +55,9 @@ pub use figure::{Background, Figure, Output, Pasted, Share};
 pub use font::{Font, FontSize};
 pub use geom::{Path, Point, Rect, Step};
 pub use grid::{Gaps, GridSpec, Panel, Tile, tiles};
-pub use layout::{Chart, Extent, FaceLook, Limits, MarkerLook, Marks, Place};
+pub use layout::{Chart, Extent, FaceLook, Light, Limits, MarkerLook, Marks, Place};
 pub use legend::{Handle, Legend, Sample, Spacing};
+pub use light::{LightBlend, LightSource};
 pub use matrix::Matrix;
 pub use norm::{FittedNorm, Norm, Spread};
 pub use scene::{Picture, Scene, Shape, Stroke};

@@ -19,7 +19,7 @@
 //! perspective `z / w`), which makes depth an affine function over each face.
 
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BinaryHeap};
+use std::collections::{BTreeMap, BinaryHeap, HashMap};
 
 /// A projected point: page position and depth, larger is nearer.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -81,7 +81,13 @@ impl Item {
 
 /// Sorts primitives from the farthest to the nearest, cutting those that pass
 /// through each other. Faces seen exactly edge-on are dropped.
-pub fn painter_order(mut items: Vec<Item>) -> Vec<Item> {
+#[cfg(test)]
+fn painter_order(items: Vec<Item>) -> Vec<Item> {
+    order_with(items, &[])
+}
+
+/// The same, with the items of each of these keys beside each other, unless something has to be drawn between them.
+pub fn order_with(mut items: Vec<Item>, whole: &[usize]) -> Vec<Item> {
     // Markers face the viewer, so each has one depth, and a chart of nothing else needs no more than that.
     if items.iter().all(|i| matches!(i.shape, Shape::Dot(..))) {
         let depth = |i: &Item| points(&i.shape)[0].z;
@@ -101,11 +107,17 @@ pub fn painter_order(mut items: Vec<Item>) -> Vec<Item> {
         .filter_map(|i| Prim::new(i, frame.min_area))
         .collect();
     let prims = cut_intersections(prims, &frame);
-    let graph = Graph::build(&prims, &frame);
+    let mut graph = Graph::build(&prims, &frame);
     let mut out = Vec::with_capacity(prims.len());
     let all: Vec<u32> = (0..prims.len() as u32).collect();
     let mut local = vec![u32::MAX; prims.len()];
-    graph.sort(&all, Links::All, &prims, &frame, &mut local, &mut out);
+    let links = if whole.is_empty() {
+        Links::All
+    } else {
+        graph.join(&prims, whole);
+        Links::Whole
+    };
+    graph.sort(&all, links, &prims, &frame, &mut local, &mut out);
     out
 }
 
@@ -710,6 +722,8 @@ fn split(p: &Prim, plane: &Plane, f: &Frame) -> (Option<Prim>, Option<Prim>) {
 
 #[derive(Clone, Copy, PartialEq)]
 enum Links {
+    /// With what has to stay together.
+    Whole,
     All,
     Hard,
 }
@@ -717,6 +731,8 @@ enum Links {
 /// For every primitive, those that must be drawn after it.
 struct Graph {
     above: Vec<Vec<(u32, bool)>>,
+    /// For parts of one thing, the next one.
+    beside: Vec<Option<u32>>,
 }
 
 impl Graph {
@@ -741,7 +757,27 @@ impl Graph {
                 }
             }
         });
-        Self { above }
+        Self {
+            above,
+            beside: Vec::new(),
+        }
+    }
+
+    /// Ties the parts of each of these keys into a ring, so that they have one place.
+    fn join(&mut self, prims: &[Prim], whole: &[usize]) {
+        self.beside = vec![None; prims.len()];
+        let mut ends: HashMap<usize, (u32, u32)> = HashMap::new();
+        for (i, prim) in prims.iter().enumerate() {
+            // Pieces of what was cut are on both sides of something.
+            if prim.item.cut || whole.binary_search(&prim.item.key).is_err() {
+                continue;
+            }
+            let i = i as u32;
+            let (first, last) = ends.entry(prim.item.key).or_insert((i, i));
+            self.beside[*last as usize] = Some(i);
+            self.beside[i as usize] = Some(*first);
+            *last = i;
+        }
     }
 
     /// `local` is scratch space, one entry per primitive, left as it was found.
@@ -762,8 +798,16 @@ impl Graph {
             .map(|&v| {
                 self.above[v as usize]
                     .iter()
-                    .filter(|(_, hard)| *hard || links == Links::All)
-                    .map(|(w, _)| local[*w as usize])
+                    .filter(|(_, hard)| *hard || links != Links::Hard)
+                    .map(|(w, _)| *w)
+                    .chain(
+                        self.beside
+                            .get(v as usize)
+                            .copied()
+                            .flatten()
+                            .filter(|_| links == Links::Whole),
+                    )
+                    .map(|w| local[w as usize])
                     .filter(|w| *w != u32::MAX)
                     .collect()
             })
@@ -822,8 +866,13 @@ impl Graph {
                 all => {
                     let mut all: Vec<u32> = all.iter().map(|&m| nodes[m as usize]).collect();
                     all.sort_unstable();
-                    if links == Links::All {
-                        self.sort(&all, Links::Hard, prims, f, local, out);
+                    let less = match links {
+                        Links::Whole => Some(Links::All),
+                        Links::All => Some(Links::Hard),
+                        Links::Hard => None,
+                    };
+                    if let Some(less) = less {
+                        self.sort(&all, less, prims, f, local, out);
                     } else {
                         bsp(
                             all.iter().map(|&v| prims[v as usize].clone()).collect(),
@@ -1081,6 +1130,33 @@ mod tests {
         let (wrong, seen) = wrong_points(&faces, &order, &mut Rng(3), 100.0);
         assert!(seen > 200);
         assert_eq!(wrong, 0);
+    }
+
+    #[test]
+    fn parts_come_together_where_nothing_is_between_them() {
+        let square = |x: f64, z: f64, key| {
+            let corners = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+            let corners = corners.map(|[a, b]| P3::new(x + a, b, z)).to_vec();
+            Item::new(Shape::Face(corners), key, 0)
+        };
+        let order = |items: &[Item], whole: &[usize]| {
+            let found = order_with(items.to_vec(), whole);
+            found.iter().map(|i| i.key).collect::<Vec<_>>()
+        };
+        // The second part of 1 is behind 2, which is behind nothing of 1.
+        let list = [
+            square(0.0, 5.0, 1),
+            square(4.5, 4.0, 2),
+            square(4.0, 3.0, 1),
+        ];
+        assert_eq!(order(&list, &[1]), [1, 1, 2]);
+        // In front of one part and behind the other: there is no way.
+        let list = [
+            square(0.0, 5.0, 1),
+            square(0.5, 4.0, 2),
+            square(1.0, 3.0, 1),
+        ];
+        assert_eq!(order(&list, &[1]), [1, 2, 1]);
     }
 
     #[test]

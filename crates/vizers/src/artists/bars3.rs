@@ -4,7 +4,7 @@ use crate::color::{Color, Paint};
 use crate::data::{Data, alike};
 use crate::error::{Error, Result};
 use crate::geom::{Path, Point, Rect};
-use crate::layout::{Chart, Extent, FaceLook, Marks};
+use crate::layout::{Chart, Extent, FaceLook, Light, Marks};
 use crate::scene::{Shape, Stroke};
 
 /// Boxes that stand in space.
@@ -19,7 +19,7 @@ pub struct Bars3 {
     /// The line around each face. `None` is a thin one in the colour of the slide, which parts a box from its neighbours.
     pub edge: Option<Color>,
     pub edge_width: Option<f64>,
-    pub shade: bool,
+    pub light: Light,
     pub common: Common,
 }
 
@@ -59,7 +59,7 @@ impl Bars3 {
                 round: true,
                 ..Stroke::solid(edge, width)
             }),
-            shade: self.shade,
+            light: self.light,
         }
     }
 }
@@ -98,14 +98,14 @@ impl Axes {
             colors: Vec::new(),
             edge: None,
             edge_width: None,
-            shade: true,
+            light: Light::Viewer,
             common,
         }))
     }
 }
 
 /// Whether the outside of a face, around which the corners go against the clock, is seen.
-fn faces_viewer(chart: &Chart, corners: &[[f64; 3]; 4]) -> bool {
+pub(super) fn faces_viewer(chart: &Chart, corners: &[[f64; 3]]) -> bool {
     // An axis can be turned round, which turns the corners too.
     let turned = (chart.limits.ends.iter())
         .filter(|(lo, hi)| lo > hi)
@@ -120,7 +120,7 @@ fn faces_viewer(chart: &Chart, corners: &[[f64; 3]; 4]) -> bool {
     (area < 0.0) != turned
 }
 
-fn places(chart: &Chart, corners: &[[f64; 3]; 4]) -> Option<[Point; 4]> {
+fn places(chart: &Chart, corners: &[[f64; 3]]) -> Option<[Point; 4]> {
     let mut out = [Point::default(); 4];
     for (place, &corner) in out.iter_mut().zip(corners) {
         *place = chart.place(corner, 0.0)?.0;

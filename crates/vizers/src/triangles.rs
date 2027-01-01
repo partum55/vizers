@@ -1,6 +1,6 @@
 //! Points joined to triangles, and contours of values on them.
 
-use crate::contour::{Field, Stop, ring_pieces};
+use crate::contour::{Field, Stop, cut_ring, ring_pieces};
 use crate::error::{Error, Result};
 
 /// Points with triangles between them.
@@ -216,6 +216,17 @@ impl Field for Sloped<'_> {
         let (p, q) = (self.triangles.place(a), self.triangles.place(b));
         [p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])]
     }
+
+    fn tiles(&self, low: f64, high: f64) -> Vec<Vec<[f64; 2]>> {
+        let mut out = Vec::new();
+        for (_, corners) in self.triangles.shown() {
+            let ring = corners.map(|i| (self.triangles.place(i), self.values[i]));
+            if ring.iter().all(|c| c.1.is_finite()) {
+                cut_ring(&ring, low, high, &mut out);
+            }
+        }
+        out
+    }
 }
 
 #[cfg(test)]
@@ -271,6 +282,10 @@ mod tests {
         assert!((sum(0.5, 1.0) - 0.25).abs() < 1e-12);
         assert!((sum(-1.0, 0.5) - 0.75).abs() < 1e-12);
         assert!((sum(f64::NEG_INFINITY, f64::INFINITY) - 1.0).abs() < 1e-12);
+        for (low, high) in [(0.5, 1.0), (0.2, 0.6), (-1.0, 0.5)] {
+            let tiles: f64 = sloped.tiles(low, high).iter().map(|t| area(t)).sum();
+            assert!((tiles - sum(low, high)).abs() < 1e-12);
+        }
     }
 
     #[test]

@@ -298,6 +298,7 @@ fn _vizers(m: &Bound<'_, PyModule>) -> PyResult<()> {
     bins::register(m)?;
     images::register(m)?;
     signals::register(m)?;
+    space::register(m)?;
     state::register(m)?;
     m.add_function(wrap_pyfunction!(split_format, m)?)?;
     m.add_function(wrap_pyfunction!(check_style, m)?)?;

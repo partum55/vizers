@@ -7,7 +7,7 @@ from .colors import Colormap
 from .image import Images, bytes_of, rows_of_numbers
 
 
-def _matrix(data, name="the matrix"):
+def matrix(data, name="the matrix"):
     """Rows, columns, and all numbers."""
     data = rows_of_numbers(data)
     shape = getattr(data, "shape", ())
@@ -30,7 +30,7 @@ class AxesImage(ScalarMappable):
     _keys = ScalarMappable._keys | {"interpolation": "blend", "values": "values"}
 
     def set_data(self, data):
-        self._put("data", _matrix(data))
+        self._put("data", matrix(data))
 
     set_array = set_data
 
@@ -41,7 +41,7 @@ class QuadMesh(ScalarMappable):
     _keys = ScalarMappable._keys | {"edgecolor": "edge", "linewidth": "edge_width", "values": "values"}
 
     def setrows_of_numbers(self, data):
-        self._put("data", _matrix(data))
+        self._put("data", matrix(data))
 
 
 class QuadContourSet(ScalarMappable):
@@ -157,7 +157,7 @@ class Fields:
                 look.pop(name, None)
             index = self.figure._core.image_colors(self._index, rows, cols, numbers(byte), *place)
         else:
-            index = self.figure._core.image(self._index, *_matrix(data), *place)
+            index = self.figure._core.image(self._index, *matrix(data), *place)
         if aspect is not None:
             self.set_aspect(aspect)
         return self._add(AxesImage, index, look)
@@ -179,7 +179,7 @@ class Fields:
             del look["edge"]
         if len(args) not in (1, 3):
             raise TypeError("pcolormesh takes C, or X, Y and C")
-        rows, cols, z = _matrix(args[-1], "C")
+        rows, cols, z = matrix(args[-1], "C")
         if smooth:
             x, y = args[:2] if len(args) == 3 else (range(cols), range(rows))
             index = self.figure._core.mesh_smooth(self._index, numbers(x), numbers(y), rows, cols, z)
@@ -207,7 +207,7 @@ class Fields:
             raise TypeError(f"{name} takes Z, or X, Y and Z, and then the levels")
 
         def make():
-            rows, cols, z = _matrix(args[-1], "Z")
+            rows, cols, z = matrix(args[-1], "Z")
             x, y = args[:2] if len(args) == 3 else (range(cols), range(rows))
             return self.figure._core.contours(self._index, numbers(x), numbers(y), rows, cols, z, filled)
 
@@ -303,9 +303,9 @@ class Fields:
             raise NotImplementedError("the heads of streams are '-|>', or '-' for none")
         first = {"heads": 0 if arrowstyle == "-" else int(num_arrows), "head_size": float(arrowsize)}
         if _is_grid(color):
-            first["numbers"], color = _matrix(color, "color"), None
+            first["numbers"], color = matrix(color, "color"), None
         if _is_grid(linewidth):
-            first["widths"], linewidth = _matrix(linewidth, "linewidth"), None
+            first["widths"], linewidth = matrix(linewidth, "linewidth"), None
         given = {"color": color, "linewidth": linewidth, "cmap": cmap, "norm": norm, "zorder": zorder} | given
         own = ("numbers", "widths", "heads", "head_size")
         look = take("streamplot", given, {k: v for k, v in LineCollection._keys.items() if k not in own})
@@ -318,8 +318,8 @@ class Fields:
             self._index,
             numbers(x),
             numbers(y),
-            _matrix(u, "u"),
-            _matrix(v, "v"),
+            matrix(u, "u"),
+            matrix(v, "v"),
             density=density,
             least=float(minlength),
             most=float(maxlength),

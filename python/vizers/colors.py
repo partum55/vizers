@@ -73,6 +73,90 @@ def _hsv(data, back):
     return numbers(_vizers.hsv(flat, back)).reshape(data.shape)
 
 
+class LightSource:
+    """Light on heights, from `azdeg` degrees from the north with the clock and `altdeg` above the ground: for the shadows of a
+    map, or as `lightsource` of a chart in space."""
+
+    def __init__(self, azdeg=315, altdeg=45, hsv_min_val=0, hsv_max_val=1, hsv_min_sat=1, hsv_max_sat=0):
+        self.azdeg, self.altdeg = azdeg, altdeg
+        self.hsv_min_val, self.hsv_max_val = hsv_min_val, hsv_max_val
+        self.hsv_min_sat, self.hsv_max_sat = hsv_min_sat, hsv_max_sat
+
+    @property
+    def _lamp(self):
+        return float(self.azdeg), float(self.altdeg)
+
+    @property
+    def direction(self):
+        """The way to the lamp: east, north and up."""
+        return numbers(_vizers.lamp_direction(self._lamp))
+
+    def hillshade(self, elevation, vert_exag=1, dx=1, dy=1, fraction=1.0):
+        """How light heights are, from 0 to 1. The first row is in the north, and columns are `dx` apart and rows `dy`."""
+        heights = values(elevation)
+        if heights.ndim != 2:
+            raise ValueError("the heights have rows and columns")
+        steps = float(dx), float(dy)
+        lit = _vizers.hillshade(self._lamp, numbers(heights), *heights.shape, float(vert_exag), steps, float(fraction))
+        return numbers(lit).reshape(heights.shape)
+
+    def shade_normals(self, normals, fraction=1.0):
+        """How light surfaces are that face these ways, which are the last direction of an array."""
+        normals = values(normals)
+        lit = _vizers.shade_normals(self._lamp, numbers(normals), float(fraction))
+        return numbers(lit).reshape(normals.shape[:-1])
+
+    def shade(
+        self, data, cmap, norm=None, blend_mode="overlay", vmin=None, vmax=None, vert_exag=1, dx=1, dy=1, fraction=1,
+        **given,
+    ):  # fmt: skip
+        """The colours that `cmap` gives to heights, with the light on them: rows of red, green, blue and alpha for `imshow`."""
+        data = values(data)
+        norm = Normalize(vmin, vmax) if norm is None else norm
+        norm.autoscale_None(data)
+        flat = [float(v) for v in values(norm(data)).reshape(-1).tolist()]
+        rgba = numbers([p for v in get_cmap(cmap)(flat) for p in v]).reshape((*data.shape, 4))
+        lit = self.shade_rgb(rgba[..., :3], data, fraction, blend_mode, vert_exag, dx, dy, **given)
+        return nm.concatenate([lit, rgba[..., 3:]], axis=-1)
+
+    def shade_rgb(
+        self, rgb, elevation, fraction=1.0, blend_mode="hsv", vert_exag=1, dx=1, dy=1, **given
+    ):  # fmt: skip
+        """A picture of red, green and blue from 0 to 1 with the light on heights of the same size. `blend_mode` is "hsv",
+        "soft", "overlay", or a function of the picture and the light."""
+        rgb = values(rgb)[..., :3]
+        light = self.hillshade(elevation, vert_exag, dx, dy, fraction)
+        if light.shape != rgb.shape[:2]:
+            raise ValueError("the picture and the heights are not of one size")
+        if callable(blend_mode):
+            return blend_mode(rgb, light.reshape((*light.shape, 1)), **given)
+        if blend_mode == "hsv":
+            return self.blend_hsv(rgb, light, **given)
+        if given:
+            raise TypeError(f"{blend_mode!r} takes no {', '.join(given)}")
+        return self._blend(rgb, light, blend_mode)
+
+    def _blend(self, rgb, intensity, how, ends=((0.0, 1.0), (1.0, 0.0))):
+        rgb = values(rgb)[..., :3]
+        return numbers(_vizers.blend_light(numbers(rgb), numbers(intensity), how, ends)).reshape(rgb.shape)
+
+    def blend_hsv(self, rgb, intensity, hsv_max_sat=None, hsv_max_val=None, hsv_min_val=None, hsv_min_sat=None):
+        """Colours that go towards a value and a saturation in the light, and towards others in the dark."""
+        either = lambda own, name: float(getattr(self, name) if own is None else own)
+        ends = (
+            (either(hsv_min_val, "hsv_min_val"), either(hsv_max_val, "hsv_max_val")),
+            (either(hsv_min_sat, "hsv_min_sat"), either(hsv_max_sat, "hsv_max_sat")),
+        )
+        return self._blend(rgb, intensity, "hsv", ends)
+
+    def blend_soft_light(self, rgb, intensity):
+        return self._blend(rgb, intensity, "soft")
+
+    def blend_overlay(self, rgb, intensity):
+        """Dark colours get darker in the dark, and light ones lighter in the light."""
+        return self._blend(rgb, intensity, "overlay")
+
+
 class ListedColormap(Colormap):
     """These colours, with sharp steps between them."""
 

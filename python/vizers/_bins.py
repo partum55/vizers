@@ -7,7 +7,7 @@ import numers as nm
 from . import _vizers
 from ._artist import Artist, BarContainer, Line2D, ScalarMappable, only, take
 from ._data import colors, flat, many, numbers
-from ._fields import AxesImage, QuadMesh, _matrix
+from ._fields import AxesImage, QuadMesh, matrix
 from ._stats import _groups, _sideways, _table
 
 
@@ -401,7 +401,7 @@ class Bins:
             if precision != "present":
                 found = [f for f in found if abs(f[2]) > precision]
         else:
-            rows, cols, cells = _matrix(_table(Z))
+            rows, cols, cells = matrix(_table(Z))
             found = [(i // cols, i % cols) for i, v in enumerate(cells.tolist()) if abs(v) > precision]
         if sparse is None and marker is None and markersize is None:
             only("spy", ["interpolation"] if "interpolation" in given else [])

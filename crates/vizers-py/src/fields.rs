@@ -4,9 +4,9 @@ use pyo3::exceptions::{PyIndexError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyInt, PyList};
 use vizers::{
-    Arrows, Artist, BarOf, BarPlace, Barbs, Blend, Color, ColorBar, Colormap, Contours, Edge, Heat,
-    Hexes, Length, Levels, LineLabels, Matrix, Mesh, Norm, Paint, Pivot, Scatter, Shaded, Shades,
-    Streams, Surface,
+    Arrows, Artist, BarOf, BarPlace, Barbs, Blend, Color, ColorBar, Colormap, Contours, Edge,
+    Faces, Heat, Hexes, Length, Levels, LineLabels, Matrix, Mesh, Norm, Paint, Pivot, Scatter,
+    Shaded, Shades, Strands, Streams, Surface,
 };
 
 use crate::Figure;
@@ -23,7 +23,7 @@ fn shaded<'a>(artist: &'a mut (dyn Artist + 'static)) -> Option<&'a mut dyn Shad
         )*};
     }
     first!(
-        Heat, Contours, Arrows, Scatter, Hexes, Barbs, Streams, Mesh, Surface
+        Heat, Contours, Arrows, Scatter, Hexes, Barbs, Streams, Mesh, Surface, Faces, Strands
     );
     None
 }

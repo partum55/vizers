@@ -157,6 +157,51 @@ _DRAWN = {"alpha": "alpha", "zorder": "zorder"}
 _FLIERS = {"color": "outlier_color", "markerfacecolor": "outlier_color", "marker": "marker", "markersize": "size"}
 
 
+def error_rows(errors):
+    """How far errors go down and up."""
+    rows = _rows(errors if many(errors) else [errors])
+    if len(rows) > 2:
+        raise ValueError("errors are one number, one for each point, or a row of those down and one of those up")
+    return rows[0], rows[-1]
+
+
+def _every(errorevery):
+    start, every = errorevery if isinstance(errorevery, tuple) else (0, errorevery)
+    if start < 0 or every < 1:
+        raise ValueError("errorevery is a number over zero, or where to start and a number over zero")
+    return int(start), int(every)
+
+
+def every_of(errorevery, n):
+    """The points of `n` that have errors."""
+    start, every = _every(errorevery)
+    return range(start, n, every)
+
+
+def stem_look(linefmt, markerfmt, basefmt, bottom, label):
+    """The look of stems for the core, from matplotlib's three formats."""
+    look = {"bottom": float(bottom)} | ({} if label is None else {"label": label})
+    if linefmt is not None:
+        look |= take("linefmt", parse_format(linefmt), {"color": "color", "linestyle": "dash"})
+    if markerfmt is not None:
+        if markerfmt.strip():
+            given = parse_format(markerfmt)
+            if given.pop("linestyle", "none") != "none":
+                raise NotImplementedError("the heads of stems are not joined by a line")
+            look |= take("markerfmt", given, {"color": "marker_color", "marker": "marker"})
+        else:
+            look["heads"] = False
+    if basefmt is not None:
+        if basefmt.strip():
+            given = parse_format(basefmt)
+            if given.pop("linestyle", "-") != "-":
+                raise NotImplementedError("the line that stems stand on is solid")
+            look |= take("basefmt", given, {"color": "base_color"})
+        else:
+            look["base"] = False
+    return look
+
+
 class Statistics:
     """The methods of `Axes` for statistical charts."""
 
@@ -290,16 +335,8 @@ class Statistics:
         look = take("errorbar", text, Line2D._keys) | look
         for key, errors in (("x_errors", xerr), ("y_errors", yerr)):
             if errors is not None:
-                rows = _rows(errors if many(errors) else [errors])
-                if len(rows) > 2:
-                    raise ValueError(
-                        "errors are one number, one for each point, or a row of those down and one of those up"
-                    )
-                look[key] = (rows[0], rows[-1])
-        start, every = errorevery if isinstance(errorevery, tuple) else (0, errorevery)
-        if start < 0 or every < 1:
-            raise ValueError("errorevery is a number over zero, or where to start and a number over zero")
-        look |= {"every": (int(start), int(every)), "above": bool(barsabove)}
+                look[key] = error_rows(errors)
+        look |= {"every": _every(errorevery), "above": bool(barsabove)}
         index = self.figure._core.error_bars(self._index, flat(x), flat(y))
         return self._add(ErrorbarContainer, index, look)
 
@@ -446,27 +483,7 @@ class Statistics:
         heads = flat(args[-1])
         places = flat(args[0]) if len(args) == 2 else numbers(range(len(heads)))
         sideways = _sideways(orientation, None)
-        look = {"bottom": float(bottom), "sideways": sideways, "label": label}
-        if linefmt is not None:
-            look |= take("linefmt", parse_format(linefmt), {"color": "color", "linestyle": "dash"})
-        if markerfmt is not None:
-            if markerfmt.strip():
-                given = parse_format(markerfmt)
-                if given.pop("linestyle", "none") != "none":
-                    raise NotImplementedError("the heads of stems are not joined by a line")
-                look |= take("markerfmt", given, {"color": "marker_color", "marker": "marker"})
-            else:
-                look["heads"] = False
-        if basefmt is not None:
-            if basefmt.strip():
-                given = parse_format(basefmt)
-                if given.pop("linestyle", "-") != "-":
-                    raise NotImplementedError("the line that stems stand on is solid")
-                look |= take("basefmt", given, {"color": "base_color"})
-            else:
-                look["base"] = False
-        if label is None:
-            del look["label"]
+        look = stem_look(linefmt, markerfmt, basefmt, bottom, label) | {"sideways": sideways}
         index = self.figure._core.stems(self._index, places, heads)
         return self._add(StemContainer, index, look)
 

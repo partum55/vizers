@@ -1,7 +1,7 @@
 use super::{Artist, Common, Scope, common_setters};
 use crate::axes::Axes;
 use crate::color::Paint;
-use crate::data::Data;
+use crate::data::{Data, alike};
 use crate::error::Result;
 use crate::geom::{Path, Rect};
 use crate::layout::{Chart, Extent, MarkerLook, Marks};
@@ -17,6 +17,8 @@ pub struct Stems {
     pub bottom: f64,
     /// Whether the lines lie, and `at` is on `y`.
     pub sideways: bool,
+    /// In space: the heads in place of `at` and `value`, and the axis that the lines go along.
+    pub heads3: Option<(Vec<[f64; 3]>, usize)>,
     /// Of the lines.
     pub color: Option<Paint>,
     pub width: Option<f64>,
@@ -92,6 +94,7 @@ impl Axes {
             value,
             bottom: 0.0,
             sideways: false,
+            heads3: None,
             color,
             width,
             dash,
@@ -103,6 +106,55 @@ impl Axes {
             base_color: None,
             common,
         }))
+    }
+}
+
+impl Axes {
+    /// Points on lines in space that go along an axis from zero: 0 for `x`, 1 for `y`, 2 for `z`. The axes become a 3D chart if
+    /// they were flat.
+    pub fn stem3(
+        &mut self,
+        x: impl Into<Data>,
+        y: impl Into<Data>,
+        z: impl Into<Data>,
+        axis: usize,
+    ) -> Result<&mut Stems> {
+        let [x, y, z] = alike([x.into(), y.into(), z.into()]);
+        let (x, y) = self.numbers(x, y)?;
+        let z = self.heights(z, x.len())?;
+        let heads = (0..x.len()).map(|i| [x[i], y[i], z[i]]).collect();
+        let stems = self.stem(Vec::<f64>::new(), Vec::<f64>::new())?;
+        stems.heads3 = Some((heads, axis.min(2)));
+        Ok(stems)
+    }
+}
+
+impl Stems {
+    fn draw3(&self, heads: &[[f64; 3]], axis: usize, chart: &Chart, marks: &mut Marks) {
+        let foot = |head: &[f64; 3]| {
+            let mut foot = *head;
+            foot[axis] = self.bottom;
+            foot
+        };
+        if self.base {
+            let muted = chart.style.muted;
+            let color = (self.base_color).map_or(muted, |c| chart.color(Some(c), &self.common));
+            let feet: Vec<[f64; 3]> = heads.iter().map(foot).collect();
+            marks.line(chart, &feet, &Stroke::solid(color, 1.0));
+            marks.next_layer();
+        }
+        if self.dash != Dash::None {
+            let stroke = self.stroke(chart);
+            for head in heads {
+                marks.line(chart, &[foot(head), *head], &stroke);
+            }
+            marks.next_layer();
+        }
+        if self.heads {
+            let shown = heads.iter().filter(|v| chart.holds(**v));
+            let places = shown.filter_map(|&v| chart.place(v, 0.0)).collect();
+            chart.markers(&self.head(chart), places, marks);
+        }
     }
 }
 
@@ -120,6 +172,15 @@ impl Artist for Stems {
     }
 
     fn extent(&self, axis: usize, _: Scope, extent: &mut Extent) {
+        if let Some((heads, along)) = &self.heads3 {
+            heads.iter().for_each(|v| extent.add(v[axis]));
+            extent.margin(0.05);
+            if axis == *along {
+                extent.reach(self.bottom);
+                extent.to_zero();
+            }
+            return extent.room_for_names();
+        }
         if axis == 2 {
             return extent.add(0.0);
         }
@@ -135,6 +196,9 @@ impl Artist for Stems {
     }
 
     fn draw(&self, chart: &Chart, marks: &mut Marks) {
+        if let Some((heads, axis)) = &self.heads3 {
+            return self.draw3(heads, *axis, chart, marks);
+        }
         let key = self.common.zorder;
         let place = |[x, y]: [f64; 2]| chart.place([x, y, 0.0], key);
         let points = self.at.iter().zip(&self.value);
@@ -177,7 +241,7 @@ impl Artist for Stems {
     }
 
     fn stands_on_zero(&self) -> bool {
-        self.bottom == 0.0
+        self.bottom == 0.0 && self.heads3.is_none()
     }
 
     fn is_sideways(&self) -> bool {

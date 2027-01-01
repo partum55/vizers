@@ -58,6 +58,10 @@ pub trait Field {
     /// The place that the key of an end of a piece stands for.
     fn end(&self, key: u64, low: f64, high: f64) -> [f64; 2];
 
+    /// The same places as those of [`band`](Self::band) as polygons that do not bend inwards, for what has to be put in order
+    /// piece by piece.
+    fn tiles(&self, low: f64, high: f64) -> Vec<Vec<[f64; 2]>>;
+
     /// The curves where the values are `level`. Higher values are on the left of each, so a closed
     /// curve around a peak runs counterclockwise when x goes right and y up.
     fn lines(&self, level: f64) -> Vec<Curve> {
@@ -95,6 +99,53 @@ impl Field for Grid<'_> {
     fn end(&self, key: u64, low: f64, high: f64) -> [f64; 2] {
         self.point(key, low, high)
     }
+
+    fn tiles(&self, low: f64, high: f64) -> Vec<Vec<[f64; 2]>> {
+        let mut out = Vec::new();
+        // Cells that are whole in the band, as runs from one column to another.
+        let mut runs: Vec<Vec<(usize, usize)>> = vec![Vec::new(); self.rows - 1];
+        let straight = self.is_straight();
+        for (row, runs) in runs.iter_mut().enumerate() {
+            for col in 0..self.cols - 1 {
+                if !self.has_cell(col, row) {
+                    continue;
+                }
+                let i = row * self.cols + col;
+                let ring = [i, i + 1, i + self.cols + 1, i + self.cols];
+                let ring = ring.iter().filter(|i| self.z[**i].is_finite());
+                let ring: Vec<([f64; 2], f64)> =
+                    ring.map(|&i| (self.place(i), self.z[i])).collect();
+                if straight && ring.len() == 4 && ring.iter().all(|c| c.1 > low && c.1 <= high) {
+                    match runs.last_mut() {
+                        Some(run) if run.1 == col => run.1 = col + 1,
+                        _ => runs.push((col, col + 1)),
+                    }
+                } else {
+                    cut_ring(&ring, low, high, &mut out);
+                }
+            }
+        }
+        // Runs over each other that are as wide are one.
+        for row in 0..runs.len() {
+            for run in std::mem::take(&mut runs[row]) {
+                let mut top = row + 1;
+                while let Some(above) = runs.get_mut(top)
+                    && let Some(k) = above.iter().position(|r| *r == run)
+                {
+                    above.remove(k);
+                    top += 1;
+                }
+                let corner = |row: usize, col: usize| self.place(row * self.cols + col);
+                out.push(vec![
+                    corner(row, run.0),
+                    corner(row, run.1),
+                    corner(top, run.1),
+                    corner(top, run.0),
+                ]);
+            }
+        }
+        out
+    }
 }
 
 impl<'a> Grid<'a> {
@@ -122,6 +173,15 @@ impl<'a> Grid<'a> {
             z,
             whole: z.iter().all(|v| v.is_finite()),
         })
+    }
+
+    /// Whether all rows and columns are straight lines along the axes.
+    fn is_straight(&self) -> bool {
+        self.x.len() != self.z.len()
+            || self.y.len() != self.z.len()
+            || (0..self.z.len()).all(|i| {
+                self.x[i] == self.x[i % self.cols] && self.y[i] == self.y[i - i % self.cols]
+            })
     }
 
     fn place(&self, i: usize) -> [f64; 2] {
@@ -229,6 +289,67 @@ impl<'a> Grid<'a> {
         let t = ((level - self.z[a]) / (self.z[b] - self.z[a])).clamp(0.0, 1.0);
         let (p, q) = (self.place(a), self.place(b));
         [p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])]
+    }
+}
+
+/// Cuts out of a cell, by its corners and their values, what is above `low` and not above `high`.
+pub(crate) fn cut_ring(
+    ring: &[([f64; 2], f64)],
+    low: f64,
+    high: f64,
+    out: &mut Vec<Vec<[f64; 2]>>,
+) {
+    let ends = ring
+        .iter()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |e, c| {
+            (e.0.min(c.1), e.1.max(c.1))
+        });
+    if ring.len() < 3 || ends.1 <= low || ends.0 > high {
+        return;
+    }
+    // Between two hills and two hollows there can be two pieces: then by way of the middle, and so for all bands.
+    if let [a, b, c, d] = ring
+        && (a.1.min(c.1) > b.1.max(d.1) || b.1.min(d.1) > a.1.max(c.1))
+    {
+        let n = ring.len() as f64;
+        let middle = |k: usize| ring.iter().map(|c| c.0[k]).sum::<f64>() / n;
+        let middle = (
+            [middle(0), middle(1)],
+            ring.iter().map(|c| c.1).sum::<f64>() / n,
+        );
+        for (i, &corner) in ring.iter().enumerate() {
+            let part = [corner, ring[(i + 1) % ring.len()], middle];
+            cut_ring(&part, low, high, out);
+        }
+        return;
+    }
+    let mut left = ring.to_vec();
+    for (level, above) in [(low, true), (high, false)] {
+        if !level.is_finite() {
+            continue;
+        }
+        let over = |v: f64| if above { v - level } else { level - v };
+        let mut kept = Vec::with_capacity(left.len() + 2);
+        for (i, &(q, b)) in left.iter().enumerate() {
+            let (p, a) = left[(i + left.len() - 1) % left.len()];
+            if (over(a) < 0.0) != (over(b) < 0.0) {
+                let t = over(a) / (over(a) - over(b));
+                let at = [p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])];
+                kept.push((at, level));
+            }
+            if over(b) >= 0.0 {
+                kept.push((q, b));
+            }
+        }
+        left = kept;
+    }
+    let mut corners: Vec<[f64; 2]> = left.into_iter().map(|c| c.0).collect();
+    corners.dedup();
+    if corners.len() > 1 && corners.first() == corners.last() {
+        corners.pop();
+    }
+    if corners.len() > 2 {
+        out.push(corners);
     }
 }
 
@@ -505,6 +626,38 @@ mod tests {
         assert_eq!(lines.len(), 1);
         assert!(!lines[0].closed);
         assert_eq!(lines[0].points, [[1.25, 2.0], [1.25, 1.0], [1.25, 0.0]]);
+    }
+
+    #[test]
+    fn tiles_fill_what_bands_do() {
+        let size = |tiles: &[Vec<[f64; 2]>]| -> f64 {
+            let closed = true;
+            let whole = tiles.iter().map(|t| Curve {
+                points: t.clone(),
+                closed,
+            });
+            area(&whole.collect::<Vec<_>>())
+        };
+        let (x, y) = (axis(9), axis(7));
+        // A hill: the same as the band, and the cells inside it joined.
+        let hill: Vec<f64> = (0..63)
+            .map(|i| f64::from(i % 9 - 4).powi(2) + f64::from(i / 9 - 3).powi(2))
+            .collect();
+        let z = matrix(9, &hill);
+        let grid = Grid::new(&x, &y, &z).unwrap();
+        for (low, high) in [(f64::NEG_INFINITY, 3.5), (3.5, 9.5), (9.5, 30.0)] {
+            let tiles = grid.tiles(low, high);
+            assert!((size(&tiles) - area(&grid.band(low, high))).abs() < 1e-9);
+        }
+        assert_eq!(grid.tiles(f64::NEG_INFINITY, f64::INFINITY).len(), 1);
+        // However wild, all bands together leave no hole and do not overlap.
+        let z = matrix(9, &noise(63, 5));
+        let grid = Grid::new(&x, &y, &z).unwrap();
+        let all: f64 = [-1.0, 0.2, 0.4, 0.5, 0.8, 1.0]
+            .windows(2)
+            .map(|l| size(&grid.tiles(l[0], l[1])))
+            .sum();
+        assert!((all - 48.0).abs() < 1e-9, "{all}");
     }
 
     #[test]

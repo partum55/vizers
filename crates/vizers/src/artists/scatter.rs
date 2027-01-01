@@ -26,6 +26,8 @@ pub struct Scatter {
     /// A number for each point that decides its colour, in place of `colors`.
     numbers: Option<Vec<f64>>,
     shades: Shades,
+    /// In space, whether points fade the farther they are.
+    pub fading: bool,
     pub common: Common,
 }
 
@@ -124,6 +126,7 @@ impl Axes {
             marker,
             numbers,
             shades: Shades::plain(),
+            fading: false,
             common,
         })
     }
@@ -201,6 +204,12 @@ impl Artist for Scatter {
 
     fn draw(&self, chart: &Chart, marks: &mut Marks) {
         let map = self.shades.map(chart.style);
+        // The nearest and the farthest that the box of the chart goes.
+        let corner = |i: u8| [0, 1, 2].map(|k| f64::from(i >> k & 1));
+        let ends = (0..8).map(|i| -chart.space.place(corner(i)).depth);
+        let (far, near) = ends.fold((f64::INFINITY, f64::NEG_INFINITY), |e, v| {
+            (e.0.min(v), e.1.max(v))
+        });
         // All points of one look are one shape.
         let mut groups: Vec<((f64, Color), Vec<Place>)> = Vec::new();
         for i in 0..self.x.len() {
@@ -217,6 +226,11 @@ impl Artist for Scatter {
                     .at(self.shades.fitted().apply(v))
                     .fade(self.common.alpha),
                 None => chart.color(pick(&self.colors, i), &self.common),
+            };
+            let color = if self.fading && near > far {
+                color.fade(1.0 - 0.7 * (near - place.1) / (near - far))
+            } else {
+                color
             };
             if color.a == 0 && self.edge.is_none() {
                 continue;

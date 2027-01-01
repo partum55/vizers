@@ -3,9 +3,10 @@ use super::{Artist, Colors, Common, Scope, common_setters, pick, same_length};
 use crate::axes::Axes;
 use crate::color::{Color, Paint};
 use crate::contour::{Curve, Field, Grid, log_levels, round_levels};
+use crate::data::Data;
 use crate::error::{Error, Result};
 use crate::geom::{Path, Point, Rect};
-use crate::layout::{Chart, Extent, Marks};
+use crate::layout::{Chart, Extent, FaceLook, Light, Marks};
 use crate::matrix::Matrix;
 use crate::norm::{Norm, Spread};
 use crate::scene::{Shape, Stroke};
@@ -34,6 +35,8 @@ pub struct Contours {
     pub dash: Option<Dash>,
     /// Numbers on the lines, if there are any.
     pub labels: Option<LineLabels>,
+    /// How they are in space.
+    pub stand: Option<Stand>,
     shades: Shades,
     pub common: Common,
 }
@@ -44,6 +47,28 @@ pub enum Levels {
     /// About this many, at round numbers.
     About(usize),
     At(Vec<f64>),
+}
+
+/// Where contours are in space: across an axis, at their own levels along it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Stand {
+    /// 0 for `x`, 1 for `y`, 2 for `z`. The places of the contours are along the other two: `y` and `z`, `z` and `x`, or `x`
+    /// and `y`.
+    pub axis: usize,
+    /// All of them here along the axis, like a shadow on a wall, in place of their levels.
+    pub offset: Option<f64>,
+    /// Whether lines are ribbons that go half way to the next level.
+    pub ribbons: bool,
+}
+
+impl Stand {
+    fn at(&self, p: [f64; 2], level: f64) -> [f64; 3] {
+        match self.axis {
+            0 => [level, p[0], p[1]],
+            1 => [p[1], level, p[0]],
+            _ => [p[0], p[1], level],
+        }
+    }
 }
 
 /// Numbers written on contour lines, each in a gap of its line.
@@ -239,12 +264,109 @@ impl Contours {
         }
     }
 
+    /// The bands or lines of a chart in space.
+    fn draw_in_space(&self, stand: Stand, field: &dyn Field, chart: &Chart, marks: &mut Marks) {
+        let ends = (self.levels.first(), self.levels.last());
+        let (Some(&least), Some(&most)) = ends else {
+            return;
+        };
+        let face = |fill: Color, light: Light| FaceLook {
+            fill,
+            edge: None,
+            light,
+        };
+        if self.filled {
+            let lowest = self.z.values.iter().copied().filter(|v| v.is_finite());
+            let lowest = lowest.fold(f64::INFINITY, f64::min);
+            for (mut low, high, color) in self.bands(chart.style) {
+                let own = (low.max(least) + high.min(most)) / 2.0;
+                let level = stand.offset.unwrap_or(own);
+                if low == lowest {
+                    low = f64::NEG_INFINITY;
+                }
+                let look = face(color, Light::Off);
+                for tile in field.tiles(low, high) {
+                    let corners: Vec<_> = tile.iter().map(|&p| stand.at(p, level)).collect();
+                    marks.face(chart, &corners, &look);
+                }
+            }
+            return;
+        }
+        let half = match self.levels.as_slice() {
+            [a, b, ..] => (b - a) / 4.0,
+            _ => 0.0,
+        };
+        let size = self.label_size(chart.style);
+        let labels = self.label_words();
+        let mut taken = Vec::new();
+        for (i, &value) in self.levels.iter().enumerate() {
+            let look = self.line_look(i, chart.style);
+            let level = stand.offset.unwrap_or(value);
+            for mut curve in field.lines(value) {
+                if curve.closed {
+                    curve.points.extend(curve.points.first().copied());
+                }
+                let at = |p: &[f64; 2], by: f64| stand.at(*p, level + by);
+                if stand.ribbons {
+                    let look = face(look.color, Light::Viewer);
+                    for p in curve.points.windows(2) {
+                        let corners = [
+                            at(&p[0], -half),
+                            at(&p[1], -half),
+                            at(&p[1], half),
+                            at(&p[0], half),
+                        ];
+                        marks.face(chart, &corners, &look);
+                    }
+                    continue;
+                }
+                let line: Vec<[f64; 3]> = curve.points.iter().map(|p| at(p, 0.0)).collect();
+                let label = labels[i]
+                    .as_ref()
+                    .and_then(|text| self.words_on(text, size, look.color, chart));
+                let page: Vec<_> = line.iter().filter_map(|&v| chart.place(v, 0.0)).collect();
+                if let (Some(label), true) = (label, page.len() == line.len()) {
+                    let points: Vec<Point> = page.iter().map(|p| p.0).collect();
+                    let wide = label.path.bounds().map_or(0.0, |b| b.w) + 0.9 * size;
+                    if let Some(gap) = find_gap(&points, false, wide, chart.rect, &taken, &[]) {
+                        taken.push(around(gap.middle, wide));
+                        let after = (points.iter().zip(&points[1..]))
+                            .scan(0.0, |s, (a, b)| {
+                                *s += (b.x - a.x).hypot(b.y - a.y);
+                                Some(*s)
+                            })
+                            .position(|s| s > gap.at)
+                            .unwrap_or(0);
+                        for part in cut_gap(&line, &points, gap.at, wide) {
+                            marks.line(chart, &part, &look);
+                        }
+                        // A hair nearer than the line, which it is a part of.
+                        marks.push(page[after].1 + 1e-3, turned(label, gap.middle, gap.degrees));
+                        continue;
+                    }
+                }
+                marks.line(chart, &line, &look);
+            }
+        }
+    }
+
+    fn label_size(&self, style: &Style) -> f64 {
+        let own = self.labels.as_ref().and_then(|l| l.size);
+        own.unwrap_or(0.85 * style.text_size)
+    }
+
+    /// The words for a line, around the origin.
+    fn words_on(&self, text: &str, size: f64, color: Color, chart: &Chart) -> Option<Shape> {
+        let scale = size / chart.style.text_size;
+        let middle = Point::new(0.0, CAP * size / 2.0);
+        let label = chart.label(text, Point::new(0.0, 0.0), 0.5, false)?;
+        let mut label = label.moved(scale, 0.0, middle);
+        label.fill = Some(Color { a: 255, ..color }.fade(self.common.alpha));
+        Some(label)
+    }
+
     fn draw_lines(&self, field: &dyn Field, chart: &Chart, key: f64, marks: &mut Marks) {
-        let size = self
-            .labels
-            .as_ref()
-            .and_then(|l| l.size)
-            .unwrap_or(0.85 * chart.style.text_size);
+        let size = self.label_size(chart.style);
         let labels = self.label_words();
         let (mut taken, mut words) = (Vec::new(), Vec::new());
         let curves: Vec<Vec<(bool, Vec<Point>)>> = self
@@ -262,33 +384,16 @@ impl Contours {
             let look = self.line_look(i, chart.style);
             let mut path = Path::new();
             for (closed, points) in level {
-                let label = labels[i].as_ref().and_then(|text| {
-                    let origin = Point::new(0.0, 0.0);
-                    let scale = size / chart.style.text_size;
-                    let middle = Point::new(0.0, CAP * size / 2.0);
-                    let label = chart.label(text, origin, 0.5, false)?;
-                    let mut label = label.moved(scale, 0.0, middle);
-                    label.fill = Some(
-                        Color {
-                            a: 255,
-                            ..look.color
-                        }
-                        .fade(self.common.alpha),
-                    );
-                    Some(label)
-                });
+                let label = labels[i]
+                    .as_ref()
+                    .and_then(|text| self.words_on(text, size, look.color, chart));
                 if let Some(label) = label {
                     let wide = label.path.bounds().map_or(0.0, |b| b.w) + 0.9 * size;
                     let others = curves.iter().enumerate().filter(|(k, _)| *k != i);
                     let others = others.flat_map(|(_, level)| level.iter().flat_map(|c| &c.1));
                     let near: Vec<Point> = others.copied().collect();
                     if let Some(gap) = find_gap(points, *closed, wide, chart.rect, &taken, &near) {
-                        taken.push(Rect::new(
-                            gap.middle.x - wide / 2.0,
-                            gap.middle.y - wide / 2.0,
-                            wide,
-                            wide,
-                        ));
+                        taken.push(around(gap.middle, wide));
                         words.push(turned(label, gap.middle, gap.degrees));
                         for part in gap.rest {
                             path.line_through(&part);
@@ -371,9 +476,45 @@ impl Contours {
 /// A place on a line where words can stand.
 struct Gap {
     middle: Point,
+    /// How far along the line it is.
+    at: f64,
     degrees: f64,
     /// What is left of the line.
     rest: Vec<Vec<Point>>,
+}
+
+fn around(middle: Point, wide: f64) -> Rect {
+    Rect::new(middle.x - wide / 2.0, middle.y - wide / 2.0, wide, wide)
+}
+
+/// Takes a piece as wide as this out of a line in space, `at` so far along it on the page, where its points are `page`.
+fn cut_gap(line: &[[f64; 3]], page: &[Point], at: f64, wide: f64) -> [Vec<[f64; 3]>; 2] {
+    let (from, to) = (at - wide / 2.0, at + wide / 2.0);
+    let (mut before, mut after) = (Vec::new(), Vec::new());
+    let mut along = 0.0;
+    for i in 0..line.len() {
+        if i > 0 {
+            let (p, q) = (page[i - 1], page[i]);
+            let long = (q.x - p.x).hypot(q.y - p.y);
+            let mix = |s: f64| {
+                let t = ((s - along) / long.max(1e-12)).clamp(0.0, 1.0);
+                [0, 1, 2].map(|k| line[i - 1][k] + t * (line[i][k] - line[i - 1][k]))
+            };
+            if along < from && along + long >= from {
+                before.push(mix(from));
+            }
+            if along <= to && along + long > to {
+                after.push(mix(to));
+            }
+            along += long;
+        }
+        if along < from {
+            before.push(line[i]);
+        } else if along > to {
+            after.push(line[i]);
+        }
+    }
+    [before, after]
 }
 
 /// Finds where a line is straightest over this width, inside `area`, away from what is `taken` and best from the `others`.
@@ -462,6 +603,7 @@ fn find_gap(
     };
     Some(Gap {
         middle,
+        at: s,
         degrees,
         rest,
     })
@@ -495,6 +637,35 @@ impl Axes {
     /// The bands between them.
     pub fn tricontourf(&mut self, triangles: Triangles, z: Vec<f64>) -> Result<&mut Contours> {
         self.add_sloped(triangles, z, true)
+    }
+
+    /// Contours in space, as lines or as the bands between them. The axes become a 3D chart if they were flat.
+    pub fn contour3(
+        &mut self,
+        x: &[f64],
+        y: &[f64],
+        z: impl Into<Matrix>,
+        filled: bool,
+        stand: Stand,
+    ) -> Result<&mut Contours> {
+        self.heights(Data::Numbers(Vec::new()), 0)?;
+        let made = self.add_contours(x, y, z.into(), None, filled)?;
+        made.stand = Some(stand);
+        Ok(made)
+    }
+
+    /// The same for values at the points of triangles.
+    pub fn tricontour3(
+        &mut self,
+        triangles: Triangles,
+        z: Vec<f64>,
+        filled: bool,
+        stand: Stand,
+    ) -> Result<&mut Contours> {
+        self.heights(Data::Numbers(Vec::new()), 0)?;
+        let made = self.add_sloped(triangles, z, filled)?;
+        made.stand = Some(stand);
+        Ok(made)
     }
 
     fn add_sloped(
@@ -538,6 +709,7 @@ impl Axes {
             widths: Vec::new(),
             dash: None,
             labels: None,
+            stand: None,
             common: self.common_without_series(if filled { 0.6 } else { 2.0 }),
         };
         contours.settle(Norm::default())?;
@@ -577,6 +749,20 @@ impl Artist for Contours {
     }
 
     fn extent(&self, axis: usize, _: Scope, extent: &mut Extent) {
+        if let Some(stand) = self.stand {
+            // Which of the numbers are along this axis.
+            let along = [[2, 0, 1], [1, 2, 0], [0, 1, 2]][stand.axis.min(2)][axis];
+            let values = [&self.x, &self.y, &self.z.values][along];
+            values.iter().for_each(|&v| extent.add(v));
+            if let (2, Some(offset)) = (along, stand.offset) {
+                extent.reach(offset);
+            }
+            if axis == 2 {
+                extent.margin(0.05);
+                extent.to_zero();
+            }
+            return;
+        }
         match axis {
             0 => self.x.iter().for_each(|v| extent.add(*v)),
             1 => self.y.iter().for_each(|v| extent.add(*v)),
@@ -586,6 +772,9 @@ impl Artist for Contours {
 
     fn draw(&self, chart: &Chart, marks: &mut Marks) {
         let Some(field) = self.field() else { return };
+        if let (Some(stand), false) = (self.stand, chart.space.is_flat()) {
+            return self.draw_in_space(stand, &*field, chart, marks);
+        }
         let first = [self.x[0], self.y[0], 0.0];
         let zorder = self.common.zorder;
         let key = chart.place(first, zorder).map_or(zorder, |p| p.1);
