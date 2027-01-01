@@ -1,6 +1,6 @@
 """What all kinds of artists share."""
 
-from ._data import colors, numbers
+from ._data import colors, many, numbers
 
 
 def only(name, rest):
@@ -18,6 +18,11 @@ _ALIASES = {
     "ec": "edgecolor",
     "edgecolors": "edgecolor",
     "linewidths": "linewidth",
+    "ds": "drawstyle",
+    "mfc": "markerfacecolor",
+    "mec": "markeredgecolor",
+    "mew": "markeredgewidth",
+    "aa": "antialiased",
 }
 
 
@@ -54,6 +59,19 @@ class Artist:
             given["label"] = self._label
         self._put_all(given)
 
+    def __getattr__(self, name):
+        # A setter for everything that can be given when it is made: `set_linewidth`, `set_hatch`, ...
+        key = name.removeprefix("set_")
+        if key != name and _ALIASES.get(key, key) in type(self)._keys:
+            return lambda value: self.set(**{key: value})
+        raise AttributeError(f"vizers does not have {name!r} of {type(self).__name__}")
+
+    def get_color(self):
+        """The colour that it was given, or its place in the style's cycle, such as "C0"."""
+        return self.figure._core.color_of(self.axes._index, self._index)
+
+    get_facecolor = get_color
+
     def get_label(self):
         return self._label
 
@@ -73,6 +91,24 @@ class Artist:
         self.set(visible=bool(visible))
 
 
+def _every(every):
+    """What matplotlib's `markevery` says: where to begin and how far to go, or the numbers of the points."""
+    if isinstance(every, slice):
+        if every.stop is not None or (every.start or 0) < 0 or (every.step or 1) < 1:
+            raise NotImplementedError("vizers has markevery=slice(start, None, step)")
+        return every.start or 0, every.step or 1
+    if isinstance(every, float) or isinstance(every, tuple) and any(isinstance(v, float) for v in every):
+        raise NotImplementedError("vizers has markevery by the number of points, not by distance")
+    if isinstance(every, int):
+        return 0, every
+    if isinstance(every, tuple) and len(every) == 2:
+        return every
+    every = list(every)
+    if every and all(isinstance(v, bool) or type(v).__name__ == "bool_" for v in every):
+        return [i for i, v in enumerate(every) if v]
+    return [int(v) for v in every]
+
+
 class Line2D(Artist):
     _keys = Artist._keys | {
         "color": "color",
@@ -80,12 +116,37 @@ class Line2D(Artist):
         "linestyle": "dash",
         "marker": "marker",
         "markersize": "size",
+        "markerfacecolor": "marker_fill",
+        "markeredgecolor": "marker_edge",
+        "markeredgewidth": "marker_edge_width",
+        "fillstyle": "marker_hollow",
+        "markevery": "every",
+        "drawstyle": "steps",
+        "solid_capstyle": "solid",
+        "dash_capstyle": "dashed",
+        "solid_joinstyle": "solid",
+        "dash_joinstyle": "dashed",
+        "antialiased": "antialiased",
     }
 
     def _put_all(self, given):
-        dash = given.get("dash")
-        if isinstance(dash, tuple):  # (offset, (dash, gap, ...))
-            given["dash"] = [float(v) for v in dash[1]]
+        if not given.pop("antialiased", True):
+            raise NotImplementedError("vizers draws all edges smooth")
+        solid = given.get("dash") in (None, "-", "solid")
+        ends = {given.pop("solid", None) if solid else None, given.pop("dashed", None) if not solid else None} - {None}
+        for other in ("solid", "dashed"):
+            given.pop(other, None)
+        if ends:
+            (end,) = ends
+            if end not in ("round", "butt", "miter"):
+                raise NotImplementedError(f"vizers has lines that end 'round' or 'butt', not {end!r}")
+            given["round"] = end == "round"
+        if "marker_hollow" in given:
+            if given["marker_hollow"] not in ("full", "none"):
+                raise NotImplementedError("vizers has markers with fillstyle='full' or 'none'")
+            given["marker_hollow"] = given["marker_hollow"] == "none"
+        if "every" in given:
+            given["every"] = _every(given["every"])
         if given.get("marker") in ("", " ", "None", "none"):
             del given["marker"]
         super()._put_all(given)
@@ -159,7 +220,24 @@ class Rectangle:
 class BarContainer(Artist):
     """The bars of one call. It can be gone through bar by bar; `set_heights` changes all at once, which matplotlib lacks."""
 
-    _keys = Artist._keys | {"color": "color", "edgecolor": "edge", "linewidth": "edge_width"}
+    _keys = Artist._keys | {
+        "color": "color",
+        "facecolor": "color",
+        "edgecolor": "edge",
+        "linewidth": "edge_width",
+        "linestyle": "dash",
+        "hatch": "hatch",
+    }
+
+    def _put_all(self, given):
+        edge, width = given.get("edge"), given.get("edge_width")
+        each = None if edge is None else colors(edge)[1]
+        if each is not None or width is not None and many(width):
+            if edge is None:
+                raise NotImplementedError("widths for the edges of bars need edgecolor too")
+            given["edges"] = (each or [given.pop("edge")], numbers(1.0 if width is None else width))
+            given.pop("edge", None), given.pop("edge_width", None)
+        super()._put_all(given)
 
     def get_heights(self):
         return numbers(self.figure._core.data(self.axes._index, self._index)[1])

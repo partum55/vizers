@@ -90,7 +90,9 @@ class QuadContourSet(ScalarMappable):
         "extend": "beyond",
         "colors": "color",
         "linewidth": "widths",
-        "linestyles": "dash",
+        "linestyles": "dashes",
+        "negative_linestyles": "negative_dash",
+        "hatches": "hatch",
     }
 
     @property
@@ -240,7 +242,9 @@ class Fields:
             raise TypeError(f"{name} takes Z, or X, Y and Z, and then the levels")
         keys = QuadContourSet._keys
         if filled:
-            keys = {k: v for k, v in keys.items() if k not in ("linewidth", "linestyles")}
+            keys = {k: v for k, v in keys.items() if k not in ("linewidth", "linestyles", "negative_linestyles")}
+        else:
+            keys = {k: v for k, v in keys.items() if k != "hatches"}
         look = take(name, given, keys)
         if "color" in look and ("map" in look or "norm" in look):
             raise ValueError("give colours or a colour map, not both")
@@ -250,8 +254,8 @@ class Fields:
             look["beyond"] = _extend(look["beyond"])
         if "widths" in look:
             look["widths"] = numbers(look["widths"])
-        if "dash" in look and not isinstance(look["dash"], str):
-            raise NotImplementedError("vizers has one line style for all contours")
+        if "dashes" in look and (isinstance(look["dashes"], (str, tuple)) or look["dashes"] is None):
+            look["dashes"] = [look["dashes"]]
         rows, cols, z = _matrix(args[-1], "Z")
         x, y = args[:2] if len(args) == 3 else (range(cols), range(rows))
         index = self.figure._core.contours(self._index, numbers(x), numbers(y), rows, cols, z, filled)

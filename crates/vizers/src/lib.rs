@@ -37,10 +37,11 @@ mod written;
 pub use animation::{Animation, Film, Frame, Transition, frames};
 pub use arrow::{Arrow, Body, Tip, Way};
 pub use artists::{
-    Across, Area, Arrows, Artist, BarLabels, Bars, Bars3, Blend, Boxes, ColorBar, Common, Contours,
-    Endless, ErrorBars, Ground, Guide, Heat, Length, Levels, Line, LineLabels, Object, Panel,
-    PanelShape, Patches, Pie, PieLabels, Pivot, Pointer, Scatter, Scope, Segments, Shaded, Shades,
-    Sheet, Side, Spot, Stems, Surface, Text, Toward, Up, Violins, Wedge, Wires,
+    Across, Area, ArrowKey, Arrows, Artist, BarLabels, Bars, Bars3, Blend, Boxes, ColorBar, Common,
+    Contours, Endless, ErrorBars, Ground, Guide, Heat, KeyGround, KeySide, Length, Levels, Line,
+    LineLabels, LineLook, Object, Panel, PanelShape, Patches, Pie, PieLabels, Pivot, Pointer,
+    Scatter, Scope, Segments, Shaded, Shades, Sheet, Side, Spot, Stems, Surface, Table, TableCell,
+    TablePlace, Text, Toward, Up, Violins, Wedge, WedgeWords, Wires,
 };
 pub use axes::{Align, Axes, Cell, Corner, Places};
 pub use axis::{Axis, Ticks};
@@ -55,7 +56,7 @@ pub use figure::{Background, Figure, Output, Share};
 pub use font::{Font, FontSize};
 pub use geom::{Path, Point, Rect, Step};
 pub use hatch::Hatch;
-pub use layout::{Chart, Extent, FaceLook, Limits, MarkerLook, Marks, Place};
+pub use layout::{Chart, Every, Extent, FaceLook, Limits, MarkerLook, MarkerStyle, Marks, Place};
 pub use legend::{Handle, Legend, Sample, Spacing};
 pub use matrix::Matrix;
 pub use norm::{FittedNorm, Norm, Spread};

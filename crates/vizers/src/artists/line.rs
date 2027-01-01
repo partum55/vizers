@@ -4,7 +4,7 @@ use crate::color::Paint;
 use crate::data::{Data, alike};
 use crate::error::Result;
 use crate::geom::{Path, Point, Rect, thin};
-use crate::layout::{Chart, Extent, MarkerLook, Marks, Place};
+use crate::layout::{Chart, Extent, MarkerLook, MarkerStyle, Marks, Place};
 use crate::scene::{Shape, Stroke};
 use crate::stat::Steps;
 use crate::style::{Dash, LineFormat, Marker, Style};
@@ -22,6 +22,9 @@ pub struct Line {
     pub dash: Option<Dash>,
     pub marker: Option<Marker>,
     pub marker_size: Option<f64>,
+    pub markers: MarkerStyle,
+    /// Whether its ends and corners are round. By itself a solid line has them round, and a dashed one has not.
+    pub round: Option<bool>,
     /// Joins the points by steps in place of straight lines.
     pub steps: Option<Steps>,
     pub common: Common,
@@ -114,6 +117,7 @@ impl Axes {
     fn add_line(&mut self, x: Vec<f64>, y: Vec<f64>, z: Option<Vec<f64>>) -> &mut Line {
         let common = self.common(2.0);
         let (color, width, dash, marker, marker_size, steps) = Default::default();
+        let (markers, round) = Default::default();
         self.add(Line {
             x,
             y,
@@ -123,6 +127,8 @@ impl Axes {
             dash,
             marker,
             marker_size,
+            markers,
+            round,
             steps,
             common,
         })
@@ -139,7 +145,7 @@ impl Line {
         (dash != Dash::None && width > 0.0).then(|| Stroke {
             color: chart.color(self.color, &self.common),
             width,
-            round: dash == Dash::Solid,
+            round: self.round.unwrap_or(dash == Dash::Solid),
             dash: dash.lengths(width),
         })
     }
@@ -149,8 +155,10 @@ impl Line {
             .marker_size
             .unwrap_or(chart.style.marker_size)
             .min(most);
-        self.marker
-            .map(|marker| chart.marker(marker, size, chart.color(self.color, &self.common)))
+        self.marker.map(|marker| {
+            let color = chart.color(self.color, &self.common);
+            chart.marker_as(&self.markers, marker, size, color)
+        })
     }
 }
 
@@ -216,7 +224,9 @@ impl Artist for Line {
             }
         }
         if let Some(look) = self.marker_look(chart, f64::INFINITY) {
-            let shown = (0..self.x.len()).filter(|&i| chart.holds([self.x[i], self.y[i], z(i)]));
+            let shown = (0..self.x.len()).filter(|&i| {
+                self.markers.every.has(i) && chart.holds([self.x[i], self.y[i], z(i)])
+            });
             chart.markers(&look, shown.filter_map(|i| places[i]).collect(), marks);
         }
     }

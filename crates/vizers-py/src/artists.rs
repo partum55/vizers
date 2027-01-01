@@ -6,17 +6,24 @@ use pyo3::prelude::*;
 use vizers::{Artist, Bars, Bins, Line, Marker, Scatter};
 
 use crate::convert::{Floats, Painted, Values, dash, fixed, paints, size, wrong};
-use crate::{Figure, added, fields, stats};
+use crate::{Figure, added, fields, marks, stats};
 
 /// Sets one thing of an artist. Gives `false` if it has no such thing, or is of another kind.
 pub type Setter = fn(&mut (dyn Artist + 'static), &str, &Bound<'_, PyAny>) -> PyResult<bool>;
 
 pub const SETTERS: &[Setter] = &[
     crate::text::text,
+    marks::table,
+    marks::patterns,
     common,
     line,
     scatter,
     bars,
+    marks::guides,
+    marks::segments,
+    marks::patches,
+    marks::pointer,
+    marks::pie_labels,
     fields::shades,
     fields::heat,
     fields::contours,
@@ -69,12 +76,13 @@ pub fn set_line(a: &mut Line, key: &str, value: &Bound<'_, PyAny>) -> PyResult<b
         "dash" => a.dash = Some(dash(value)?),
         "marker" => a.marker = Some(marker(value)?),
         "size" => a.marker_size = Some(size(value)?),
-        "steps" => a.steps = Some(stats::steps(value)?),
+        "steps" => a.steps = stats::steps(value)?,
+        "round" => a.round = value.extract()?,
         "data" => {
             let (x, y): (Floats, Floats) = value.extract()?;
             a.set_data(x.0, y.0).map_err(wrong)?;
         }
-        _ => return Ok(false),
+        _ => return marks::set_markers(&mut a.markers, key, value),
     }
     Ok(true)
 }
@@ -118,13 +126,25 @@ fn bars(
         "widths" => drop_ref(a.widths(value.extract::<Floats>()?.0).map_err(wrong)?),
         "from_edge" => a.from_edge = value.extract()?,
         "heights" => a.set_heights(value.extract::<Floats>()?.0).map_err(wrong)?,
-        "edge" => a.edge = Some((fixed(value)?, a.edge.map_or(1.0, |e| e.1))).filter(|e| e.0.a > 0),
-        "edge_width" => {
-            let width = size(value)?;
-            if let Some(edge) = &mut a.edge {
-                edge.1 = width;
+        "edge" => marks::set_edge(&mut a.edge, value)?,
+        "edge_width" => marks::set_edge_width(&mut a.edge, value)?,
+        "edges" => {
+            let (colors, widths): (Vec<Painted>, Floats) = value.extract()?;
+            let n = colors.len().max(widths.0.len());
+            let of = |i: usize, len: usize| if len == 1 { 0 } else { i };
+            let mut edges = Vec::new();
+            for i in 0..n {
+                let color = colors.get(of(i, colors.len())).map(|c| c.0);
+                let width = widths.0.get(of(i, widths.0.len()));
+                let (Some(vizers::Paint::Fixed(color)), Some(width)) = (color, width) else {
+                    let message = "the edges of bars take a colour and a width for each, or one";
+                    return Err(pyo3::exceptions::PyValueError::new_err(message));
+                };
+                edges.push((color, *width));
             }
+            a.edges(edges).map_err(wrong)?;
         }
+        "dash" => a.dash = dash(value)?,
         _ => return Ok(false),
     }
     Ok(true)

@@ -51,12 +51,19 @@ impl Patches {
 
     fn look(&self, i: usize, chart: &Chart) -> (Color, Option<Stroke>) {
         let color = chart.area_color(pick(&self.colors, i), &self.common);
-        let edge = self.edge.or(self.hollow.then_some((color, 1.2)));
-        let edge = edge.filter(|e| e.1 > 0.0).map(|(color, width)| Stroke {
-            round: self.dash == Dash::Solid,
-            dash: self.dash.lengths(width),
-            ..Stroke::solid(color.fade(self.common.alpha), width)
-        });
+        let edge = match self.edge {
+            // A width without a colour.
+            Some((edge, width)) if self.hollow && edge.a == 0 => Some((color, width)),
+            None if self.hollow => Some((color, 1.2)),
+            edge => edge,
+        };
+        let edge = edge
+            .filter(|e| e.1 > 0.0 && e.0.a > 0 && self.dash != Dash::None)
+            .map(|(color, width)| Stroke {
+                round: self.dash == Dash::Solid,
+                dash: self.dash.lengths(width),
+                ..Stroke::solid(color.fade(self.common.alpha), width)
+            });
         (color.fade(if self.hollow { 0.0 } else { 1.0 }), edge)
     }
 }

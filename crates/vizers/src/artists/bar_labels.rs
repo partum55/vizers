@@ -1,11 +1,13 @@
 //! What is written on bars, or at their ends.
 
 use super::group::on;
-use super::{Bars, one_or_each, pick};
+use super::{Bars, Guide, one_or_each, pick};
+use crate::color::Color;
 use crate::error::Result;
 use crate::font::Font;
-use crate::geom::Point;
+use crate::geom::{Point, Rect};
 use crate::layout::{Chart, Limits, Marks};
+use crate::scene::{Shape, Stroke};
 use crate::style::Style;
 use crate::text::{CAP, Line, Weight};
 use crate::written::Written;
@@ -82,6 +84,35 @@ struct Placed {
 /// Smaller than this, of their size, words do not get to fit in.
 const LEAST: f64 = 0.72;
 
+/// Words drawn wider in the colour of what they stand on, to go under them.
+pub(super) fn behind(words: &Shape, ground: Color) -> Shape {
+    Shape {
+        stroke: Some(Stroke {
+            round: true,
+            ..Stroke::solid(ground, 4.5)
+        }),
+        ..Shape::filled(words.path.clone(), ground)
+    }
+}
+
+/// Whether a line across the chart goes through these words.
+fn crossed(chart: &Chart, words: Rect) -> bool {
+    let mut guides = chart.ax.artists.iter().filter_map(|a| a.get::<Guide>());
+    guides.any(|guide| {
+        let at = chart.limits.unit(usize::from(!guide.upright), guide.from);
+        let (at, lo, hi) = if guide.upright {
+            (chart.rect.x + at * chart.rect.w, words.x, words.right())
+        } else {
+            (
+                chart.rect.bottom() - at * chart.rect.h,
+                words.y,
+                words.bottom(),
+            )
+        };
+        guide.to.is_none() && guide.common.visible && (lo - 1.5..=hi + 1.5).contains(&at)
+    })
+}
+
 impl Bars {
     /// Writes something on each bar or at its end. Several calls go together: a share on the bar and a sum above it.
     pub fn labels(&mut self, labels: BarLabels) -> Result<&mut Self> {
@@ -92,11 +123,10 @@ impl Bars {
 
     /// What is written for a bar.
     pub fn words_of(&self, labels: &BarLabels, i: usize) -> String {
-        let bottom = pick(&self.bottom, i).unwrap_or(0.0);
         let value = if labels.on_bars {
             self.height[i]
         } else {
-            bottom + self.height[i]
+            self.end(i)
         };
         match labels.words.get(i).cloned().flatten() {
             Some(words) => words,
@@ -134,6 +164,10 @@ impl Bars {
                 ([left, right], [bottom, top])
             };
             let sides = sides.map(|v| limits.unit(across, v) * along_w);
+            let way = if self.height[i] < 0.0 { -1.0 } else { 1.0 };
+            let beyond = self.beyond.get(i).copied().unwrap_or(0.0);
+            let beyond = if labels.on_bars { 0.0 } else { way * beyond };
+            let ends = [ends[0], ends[1] + beyond];
             let ends = ends.map(|v| limits.unit(1 - across, v) * value_w);
             let line = labels.font.line(&words, size, weight, style);
             found.push((i, line, sides, ends));
@@ -228,6 +262,18 @@ impl Bars {
                 let back = Point::new(-label.line.width / 2.0, 0.0);
                 if let Some(shape) = label.line.shape(color.fade(self.common.alpha)) {
                     let shape = shape.moved(1.0, 0.0, back).moved(1.0, label.turn, at);
+                    // Lines under the words are broken: those of a pattern, or a guide that goes through them.
+                    let ground = if !labels.on_bars {
+                        let bounds = shape.path.bounds().unwrap_or_default();
+                        crossed(chart, bounds).then_some(chart.style.paper)
+                    } else {
+                        let hatched = super::pick_hatch(&self.hatches, label.bar).is_some();
+                        let paint = pick(&self.colors, label.bar);
+                        hatched.then(|| chart.area_color(paint, &self.common))
+                    };
+                    let halo = ground.map(|ground| behind(&shape, ground));
+                    halo.into_iter()
+                        .for_each(|s| marks.push(self.common.zorder + 2.5, s));
                     marks.push(self.common.zorder + 2.5, shape);
                 }
             }

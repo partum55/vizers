@@ -67,7 +67,7 @@ pub fn font(font: &mut Font, key: &str, value: &Bound<'_, PyAny>) -> PyResult<bo
     Ok(true)
 }
 
-fn across(value: &Bound<'_, PyAny>) -> PyResult<Across> {
+pub fn across(value: &Bound<'_, PyAny>) -> PyResult<Across> {
     Ok(match value.extract::<String>()?.as_str() {
         "left" => Across::Left,
         "center" => Across::Center,
@@ -91,7 +91,7 @@ fn up(value: &Bound<'_, PyAny>) -> PyResult<Up> {
 }
 
 /// Degrees, or "horizontal" or "vertical".
-fn turn(value: &Bound<'_, PyAny>) -> PyResult<f64> {
+pub fn turn(value: &Bound<'_, PyAny>) -> PyResult<f64> {
     match value.extract::<String>() {
         Ok(name) if name == "horizontal" => Ok(0.0),
         Ok(name) if name == "vertical" => Ok(90.0),
@@ -491,7 +491,7 @@ fn legend_title(legend: &mut Legend, key: &str, value: &Bound<'_, PyAny>) -> PyR
     known(font(&mut legend.title_font, key, value)?, key)
 }
 
-fn known(known: bool, key: &str) -> PyResult<()> {
+pub fn known(known: bool, key: &str) -> PyResult<()> {
     if known {
         return Ok(());
     }

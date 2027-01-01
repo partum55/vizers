@@ -1,9 +1,10 @@
 use super::group::{self, Row, edge, on};
-use super::{Artist, Common, Scope, common_setters, one_or_each, pick, same_length};
+use super::{Artist, Common, Scope, common_setters, one_or_each, pick, pick_hatch, same_length};
 use crate::axes::Axes;
 use crate::color::{Color, Paint};
 use crate::error::Result;
 use crate::geom::{Path, Point, Rect};
+use crate::hatch::Hatch;
 use crate::layout::{Chart, Extent, Marks};
 use crate::scene::{Shape, Stroke};
 use crate::stat::{Bandwidth, ViolinStats, violin_stats};
@@ -40,6 +41,10 @@ pub struct Violins {
     pub colors: Vec<Paint>,
     /// The colours of a line around the body, one for all or one for each; empty for none.
     pub edges: Vec<Option<Color>>,
+    /// Of the lines and marks inside and at the ends.
+    pub line_color: Option<Paint>,
+    /// One for all violins, or one for each.
+    pub hatches: Vec<Option<Hatch>>,
     pub edge_width: Option<f64>,
     pub sideways: bool,
     pub side: Side,
@@ -164,6 +169,8 @@ impl Axes {
             stats,
             width: Vec::new(),
             colors: Vec::new(),
+            line_color: None,
+            hatches: Vec::new(),
             edges: Vec::new(),
             edge_width: None,
             sideways: false,
@@ -241,7 +248,6 @@ impl Artist for Violins {
                 pick(&self.width, i).unwrap_or(1.5 * chart.style.bar_width * row.step()) / 2.0;
             let ends = [[at - low * half, s.min], [at + high * half, s.max]];
             let clip = chart.clip(ends.into_iter().map(|[d, v]| row.turn(d, v)));
-            let mut push = |shape: Shape| marks.push(key, Shape { clip, ..shape });
             let across = |value: f64, width: f64| {
                 let line = [[at - low * width, value], [at + high * width, value]];
                 let mut path = Path::new();
@@ -256,18 +262,20 @@ impl Artist for Violins {
             if s.min == s.max {
                 // All values are one: a line is all there is to see.
                 let line = Stroke::solid(area, chart.style.line_width);
-                push(Shape::stroked(across(s.min, half), line));
+                let line = Shape::stroked(across(s.min, half), line);
+                marks.push(key, Shape { clip, ..line });
                 continue;
             }
-            push(Shape {
-                stroke: edge(&self.edges, i, self.edge_width, self.common.alpha),
-                ..Shape::filled(Path::polygon(&body), area)
-            });
+            let around = edge(&self.edges, i, self.edge_width, self.common.alpha);
+            let hatch = pick_hatch(&self.hatches, i);
+            marks.area(key, &Path::polygon(&body), area, around, hatch, clip, chart);
+            let mut push = |shape: Shape| marks.push(key, Shape { clip, ..shape });
 
-            let cut = on(chart, area);
+            let inside = self.line_color.map(|c| chart.color(Some(c), &self.common));
+            let cut = inside.unwrap_or(on(chart, area));
             if self.ends {
                 let line = Stroke::solid(
-                    chart.color(paint, &self.common),
+                    inside.unwrap_or(chart.color(paint, &self.common)),
                     0.75 * chart.style.line_width,
                 );
                 for v in [s.min, s.max] {
@@ -306,9 +314,8 @@ impl Artist for Violins {
     }
 
     fn sample(&self, chart: &Chart, area: Rect, out: &mut Vec<Shape>) {
-        let square = Rect::new(area.x + (area.w - area.h) / 2.0, area.y, area.h, area.h);
         let color = chart.area_color(self.colors.first().copied(), &self.common);
-        out.push(Shape::filled(Path::rect(square), color));
+        chart.sample_area(area, color, None, pick_hatch(&self.hatches, 0), out);
     }
 
     fn is_sideways(&self) -> bool {

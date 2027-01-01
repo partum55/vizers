@@ -23,6 +23,7 @@ mod scatter;
 mod segments;
 mod stems;
 mod surface;
+mod table;
 mod text;
 mod violins;
 
@@ -30,11 +31,11 @@ use std::any::Any;
 use std::fmt::Debug;
 
 pub use areas::Area;
-pub use arrows::{Arrows, Length, Pivot};
+pub use arrows::{ArrowKey, Arrows, KeyGround, KeySide, Length, Pivot};
 pub use bar_labels::BarLabels;
 pub use bars::Bars;
 pub use bars3::Bars3;
-pub use boxes::Boxes;
+pub use boxes::{Boxes, LineLook};
 pub use contours::{Contours, Levels, LineLabels};
 pub use error_bars::ErrorBars;
 pub(crate) use group::on;
@@ -42,12 +43,13 @@ pub use guides::{Endless, Guide, Toward};
 pub use heat::{Blend, Heat};
 pub use line::Line;
 pub use patches::{Patches, Pointer};
-pub use pie::{Pie, PieLabels, Wedge};
+pub use pie::{Pie, PieLabels, Wedge, WedgeWords};
 pub use scale::{ColorBar, Shaded, Shades};
 pub use scatter::Scatter;
 pub use segments::Segments;
 pub use stems::Stems;
 pub use surface::{Sheet, Surface, Wires};
+pub use table::{Table, TableCell, TablePlace};
 pub use text::{Across, Ground, Panel, PanelShape, Spot, Text, Up};
 pub(crate) use text::{Set, on_figure, places};
 pub use violins::{Side, Violins};
@@ -55,6 +57,7 @@ pub use violins::{Side, Violins};
 use crate::axes::Axes;
 use crate::error::{Error, Result};
 use crate::geom::Rect;
+use crate::hatch::Hatch;
 use crate::layout::{Chart, Extent, Limits, Marks};
 use crate::scene::Shape;
 use crate::style::Style;
@@ -117,6 +120,11 @@ pub trait Artist: Object + Debug + Send + Sync {
 
     /// The room that it needs beside the chart, such as for a colour bar.
     fn side(&self, _style: &Style) -> f64 {
+        0.0
+    }
+
+    /// The room that it needs under everything that is written below a chart of this width, such as for a table.
+    fn below(&self, _style: &Style, _width: f64) -> f64 {
         0.0
     }
 
@@ -277,6 +285,14 @@ pub(crate) fn pick<T: Copy>(values: &[T], i: usize) -> Option<T> {
         values.first().copied()
     } else {
         values.get(i).copied()
+    }
+}
+
+/// The same for patterns, where some may have none.
+pub(crate) fn pick_hatch(hatches: &[Option<Hatch>], i: usize) -> Option<&Hatch> {
+    match hatches {
+        [one] => one.as_ref(),
+        each => each.get(i)?.as_ref(),
     }
 }
 

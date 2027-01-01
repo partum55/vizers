@@ -64,6 +64,8 @@ pub struct Measure {
     pub title_top: f64,
     /// Room that is needed left, above, right and below.
     pub margin: [f64; 4],
+    /// What of the room below is for artists, such as a table, under all words of the chart.
+    pub below: f64,
     /// What of the room on the right is there already, since the chart does not fill its place.
     free: f64,
 }
@@ -474,6 +476,8 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64, agreed: Ag
             *margin = margin.max(room);
         }
     }
+    let below = shown.clone().map(|(_, a)| a.below(style, w));
+    let below = below.fold(0.0, f64::max);
     let sides: Vec<(usize, f64)> = shown
         .map(|(i, a)| (i, a.side(style)))
         .filter(|s| s.1 > 0.0)
@@ -492,6 +496,7 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64, agreed: Ag
     if !title.is_empty() {
         margin[1] += stacked(&title) + title_gap(ax, style);
     }
+    margin[3] += below;
     Measure {
         ticks,
         rotation,
@@ -505,6 +510,7 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64, agreed: Ag
         sides,
         title_top: 0.0,
         margin,
+        below,
         free: 0.0,
     }
 }

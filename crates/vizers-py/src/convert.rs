@@ -173,7 +173,17 @@ pub fn size(value: &Bound<'_, PyAny>) -> PyResult<f64> {
 pub fn dash(value: &Bound<'_, PyAny>) -> PyResult<Dash> {
     match value.extract::<String>() {
         Ok(text) => Dash::parse(&text).map_err(wrong),
-        Err(_) => value.extract().map(Dash::Custom),
+        Err(_) => {
+            // Lengths, or how far into them the line begins and the lengths.
+            let (offset, lengths) = match value.extract::<Vec<f64>>() {
+                Ok(lengths) => (0.0, lengths),
+                Err(_) => value.extract()?,
+            };
+            if lengths.is_empty() {
+                return Ok(Dash::Solid);
+            }
+            Dash::custom(&lengths, offset).map_err(wrong)
+        }
     }
 }
 

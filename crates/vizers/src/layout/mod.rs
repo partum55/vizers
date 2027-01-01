@@ -8,6 +8,6 @@ mod limits;
 mod measure;
 
 pub use bodies::FaceLook;
-pub use draw::{Chart, MarkerLook, Marks, Place, scenes};
+pub use draw::{Chart, Every, MarkerLook, MarkerStyle, Marks, Place, scenes};
 pub use limits::{Extent, Limits, limits, limits_of_all};
 pub(crate) use measure::wrap;

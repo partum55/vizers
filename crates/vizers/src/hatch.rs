@@ -155,7 +155,7 @@ impl Outline {
         let (lo, hi) = ends.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {
             (lo.min(v), hi.max(v))
         });
-        if !(hi > lo) || (hi - lo) / apart > MOST {
+        if hi <= lo || !(hi - lo).is_finite() || (hi - lo) / apart > MOST {
             return;
         }
         let mut hits = Vec::new();

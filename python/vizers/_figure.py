@@ -6,6 +6,7 @@ import pathlib
 from . import _charts, _vizers
 from ._artist import BarContainer, Line2D, PathCollection, only, take
 from ._data import flat, many, numbers, parse_format, values
+from ._stats import _bar_errors
 
 _style = "simple"
 
@@ -111,6 +112,7 @@ class Axes(*_charts.MIXINS):
 
     def bar(self, x, height, width=None, bottom=None, *, align="center", **given):
         """Upright bars. `width` is the style's own unless given."""
+        errors, given = _bar_errors(given)
         look = take("bar", given, BarContainer._keys)
         if align not in ("center", "edge"):
             raise ValueError("align is 'center' or 'edge'")
@@ -119,7 +121,8 @@ class Axes(*_charts.MIXINS):
         if bottom is not None:
             look["bottom"] = numbers(bottom)
         look["from_edge"] = align == "edge"
-        return self._add(BarContainer, self.figure._core.bars(self._index, flat(x), numbers(height)), look)
+        bars = self._add(BarContainer, self.figure._core.bars(self._index, flat(x), numbers(height)), look)
+        return self._finish_bars(bars, flat(x), errors, 0)
 
     def hist(self, x, bins=None, range=None, density=False, **given):
         """Counts of values in bins, as bars. Returns the counts, the edges of the bins and the bars."""

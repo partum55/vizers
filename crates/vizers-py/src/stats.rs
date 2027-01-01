@@ -9,13 +9,17 @@ use vizers::{
 
 use crate::artists::{drop_ref, marker, set_line};
 use crate::convert::{Floats, Painted, Values, dash, fixed, paints, size, wrong};
+use crate::marks::{hatches, set_edge, set_edge_width, set_markers};
+use crate::text::{font, known};
 use crate::{Figure, added};
 
-pub fn steps(value: &Bound<'_, PyAny>) -> PyResult<Steps> {
+/// Where a line jumps, or `"default"` if it does not.
+pub fn steps(value: &Bound<'_, PyAny>) -> PyResult<Option<Steps>> {
     match value.extract::<String>()?.as_str() {
-        "pre" => Ok(Steps::Before),
-        "post" => Ok(Steps::After),
-        "mid" => Ok(Steps::Middle),
+        "pre" | "steps" | "steps-pre" => Ok(Some(Steps::Before)),
+        "post" | "steps-post" => Ok(Some(Steps::After)),
+        "mid" | "steps-mid" => Ok(Some(Steps::Middle)),
+        "default" => Ok(None),
         other => Err(PyValueError::new_err(format!(
             "a step is 'pre', 'post' or 'mid', not {other:?}"
         ))),
@@ -82,6 +86,23 @@ pub fn boxes(
         "outliers" => a.outliers = value.extract()?,
         "mean" => a.mean = value.extract()?,
         "width" => a.line_width = Some(size(value)?),
+        "whisker_color" => a.whisker_look.color = Some(value.extract::<Painted>()?.0),
+        "whisker_width" => a.whisker_look.width = Some(size(value)?),
+        "whisker_dash" => a.whisker_look.dash = dash(value)?,
+        "cap_color" => a.cap_look.color = Some(value.extract::<Painted>()?.0),
+        "cap_line" => a.cap_look.width = Some(size(value)?),
+        "cap_dash" => a.cap_look.dash = dash(value)?,
+        "cap_widths" => a.cap_width = value.extract::<Floats>()?.0,
+        "median_dash" => a.median_dash = dash(value)?,
+        "bodies" => a.bodies = value.extract()?,
+        "mean_line" => a.mean_line = value.extract()?,
+        "mean_color" => a.mean_look.color = Some(value.extract::<Painted>()?.0),
+        "mean_width" => a.mean_look.width = Some(size(value)?),
+        "mean_dash" => a.mean_look.dash = dash(value)?,
+        "mean_marker" => a.mean_marker = Some(marker(value)?),
+        "mean_size" => a.mean_size = Some(size(value)?),
+        "mean_fill" => drop(set_markers(&mut a.mean_markers, "marker_fill", value)?),
+        "mean_edge" => drop(set_markers(&mut a.mean_markers, "marker_edge", value)?),
         "median_color" => a.median_color = Some(value.extract::<Painted>()?.0),
         "outlier_color" => a.outlier_color = Some(value.extract::<Painted>()?.0),
         "median_width" => a.median_width = Some(size(value)?),
@@ -118,6 +139,7 @@ pub fn violins(
         "ticks" => a.ticks = value.extract()?,
         "at" => drop_ref(a.at(value.extract::<Floats>()?.0).map_err(wrong)?),
         "widths" => drop_ref(a.widths(value.extract::<Floats>()?.0).map_err(wrong)?),
+        "line_color" => a.line_color = Some(value.extract::<Painted>()?.0),
         "bandwidth" => {
             let bandwidth = match value.extract::<String>().as_deref() {
                 Ok("scott") => Bandwidth::Scott,
@@ -173,9 +195,16 @@ pub fn error_bars(
             set.map_err(wrong)?;
         }
         "error_color" => a.color = Some(value.extract::<Painted>()?.0),
+        "ink" => a.ink = value.extract()?,
         "error_width" => a.width = Some(size(value)?),
         "cap" => a.cap = size(value)?,
-        "every" => a.every = value.extract()?,
+        "cap_line" => a.cap_width = Some(size(value)?),
+        "error_dash" => a.dash = dash(value)?,
+        "x_lower" => a.lower[0] = value.extract()?,
+        "x_upper" => a.upper[0] = value.extract()?,
+        "y_lower" => a.lower[1] = value.extract()?,
+        "y_upper" => a.upper[1] = value.extract()?,
+        "errors_every" => a.every = value.extract()?,
         "above" => a.above = value.extract()?,
         // New points would leave the bars where they were.
         "data" => return Ok(false),
@@ -194,18 +223,14 @@ pub fn area(
     };
     match key {
         "color" => a.color = Some(value.extract::<Painted>()?.0),
-        "edge" => a.edge = seen(fixed(value)?).map(|c| (c, a.edge.map_or(1.0, |e| e.1))),
-        "edge_width" => {
-            let width = size(value)?;
-            if let Some(edge) = &mut a.edge {
-                edge.1 = width;
-            }
-        }
+        "edge" => set_edge(&mut a.edge, value)?,
+        "edge_width" => set_edge_width(&mut a.edge, value)?,
+        "dash" => a.dash = dash(value)?,
         "only" => {
             let (only, to_crossings): (Vec<bool>, bool) = value.extract()?;
             a.only(only, to_crossings).map_err(wrong)?;
         }
-        "steps" => a.steps = Some(steps(value)?),
+        "steps" => a.steps = steps(value)?,
         _ => return Ok(false),
     }
     Ok(true)
@@ -229,6 +254,7 @@ pub fn stems(
         "bottom" => a.bottom = value.extract()?,
         "heads" => a.heads = value.extract()?,
         "base" => a.base = value.extract()?,
+        "base_dash" => a.base_dash = dash(value)?,
         "base_color" => a.base_color = Some(value.extract::<Painted>()?.0),
         "sideways" => a.sideways = value.extract()?,
         _ => return Ok(false),
@@ -246,13 +272,9 @@ pub fn wedge(
     };
     match key {
         "color" => a.color = Some(value.extract::<Painted>()?.0),
-        "edge" => a.edge = seen(fixed(value)?).map(|c| (c, a.edge.map_or(1.0, |e| e.1))),
-        "edge_width" => {
-            let width = size(value)?;
-            if let Some(edge) = &mut a.edge {
-                edge.1 = width;
-            }
-        }
+        "edge" => set_edge(&mut a.edge, value)?,
+        "edge_width" => set_edge_width(&mut a.edge, value)?,
+        "dash" => a.dash = dash(value)?,
         _ => return Ok(false),
     }
     Ok(true)
@@ -351,8 +373,13 @@ impl Figure {
                 "hole" => pie.hole = value.extract()?,
                 "colors" => pie.colors = paints(&value)?,
                 "name_distance" => pie.name_distance = value.extract()?,
+                "hatches" => pie.hatches = hatches(&value)?,
+                "turned" => pie.turned = value.extract()?,
                 "share_distance" => pie.share_distance = value.extract()?,
-                other => return Err(PyValueError::new_err(format!("a pie has no {other:?}"))),
+                key => {
+                    font(&mut pie.name_font, key, &value)?;
+                    known(font(&mut pie.share_font, key, &value)?, key)?;
+                }
             }
         }
         let ax = self.axes(ax)?;

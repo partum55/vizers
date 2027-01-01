@@ -188,7 +188,7 @@ fn spread(wanted: &[f64], gap: f64, lo: f64, hi: f64) -> Vec<f64> {
 
 /// A chart that has its place on the page: what an artist draws with.
 pub struct Chart<'a> {
-    pub(super) ax: &'a Axes,
+    pub(crate) ax: &'a Axes,
     pub limits: &'a Limits,
     pub style: &'a Style,
     /// Where the data is on the page.
@@ -273,6 +273,39 @@ fn area(
     out
 }
 
+/// What was asked of the look of markers.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MarkerStyle {
+    /// Of the inside, if not that of the line.
+    pub fill: Option<Paint>,
+    /// Whether they are only outlines.
+    pub hollow: bool,
+    pub edge: Option<Paint>,
+    /// In points.
+    pub edge_width: Option<f64>,
+    pub every: Every,
+}
+
+/// Which points have a marker.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Every {
+    #[default]
+    One,
+    /// The first of them, and how many there are from one to the next.
+    Nth(usize, usize),
+    At(Vec<usize>),
+}
+
+impl Every {
+    pub(crate) fn has(&self, i: usize) -> bool {
+        match self {
+            Self::One => true,
+            Self::Nth(first, step) => i >= *first && (i - first).is_multiple_of((*step).max(1)),
+            Self::At(at) => at.contains(&i),
+        }
+    }
+}
+
 /// The look of a marker.
 #[derive(Clone, Debug)]
 pub struct MarkerLook {
@@ -344,6 +377,11 @@ impl Chart<'_> {
             .position(|a| a.get::<Text>().is_some_and(|t| std::ptr::eq(t, text)))?;
         let places = self.texts.get_or_init(|| artists::places(self, all));
         places.get(i)?.as_ref()
+    }
+
+    /// Where the room under the chart ends.
+    pub(crate) fn bottom(&self) -> f64 {
+        self.rect.bottom() + self.m.margin[3]
     }
 
     /// Whether something covers the whole chart.
@@ -536,6 +574,44 @@ impl Chart<'_> {
         }
     }
 
+    /// A marker as it was asked for.
+    pub fn marker_as(
+        &self,
+        as_asked: &MarkerStyle,
+        marker: Marker,
+        size: f64,
+        color: Color,
+    ) -> MarkerLook {
+        let mut look = self.marker(marker, size, color);
+        let paint = |paint: Paint| {
+            let alpha = f64::from(color.a) / 255.0;
+            match paint {
+                Paint::Fixed(color) => color,
+                Paint::Cycle(i) => self.style.look(i).color,
+            }
+            .fade(alpha)
+        };
+        let width = as_asked.edge_width;
+        if marker.is_lines() {
+            let color = as_asked.edge.map_or(color, paint);
+            look.stroke = Some(Stroke::solid(color, width.unwrap_or(1.6)));
+            return look;
+        }
+        if let Some(fill) = as_asked.fill {
+            look.fill = Some(paint(fill));
+        }
+        if as_asked.hollow {
+            look.fill = None;
+        }
+        // An edge of its own if one was asked for, or where the inside alone would not be seen in the colour of the series.
+        let hidden = look.fill.is_none_or(|c| c.a == 0) || as_asked.fill.is_some();
+        if as_asked.edge.is_some() || width.is_some() || hidden {
+            let color = as_asked.edge.map_or(color, paint);
+            look.stroke = Some(Stroke::solid(color, width.unwrap_or(1.2)));
+        }
+        look
+    }
+
     /// Markers at many places, as [`place`](Self::place) gives them.
     pub fn markers(&self, look: &MarkerLook, places: Vec<Place>, marks: &mut Marks) {
         if !self.space.is_flat() {
@@ -624,7 +700,10 @@ impl Chart<'_> {
                     Align::Center => (r.x + r.w / 2.0, 0.5),
                     Align::Right => (r.right(), 1.0),
                 };
-                let at = Point::new(x, r.bottom() + m.margin[3] - 0.25 * size - label.fall);
+                let at = Point::new(
+                    x,
+                    r.bottom() + m.margin[3] - m.below - 0.25 * size - label.fall,
+                );
                 let color = self.ax.x.label_font.paint(style.muted, style);
                 write(out, label, at, align, color);
             }
