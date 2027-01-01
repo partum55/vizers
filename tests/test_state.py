@@ -179,6 +179,27 @@ def test_a_colour_follows_the_style():
     assert first.get_color() == "C0" and ax.scatter([1], [1], c="C2").get_facecolor().tolist() != light
 
 
+def test_a_legend_names_things_that_are_not_drawn():
+    from vizers import lines, patches
+    from vizers import pyplot as plt
+
+    def draw(own):
+        _, ax = plt.subplots()
+        ax.plot([0, 10], [0, 10], label="left out")
+        if own:
+            handles = [
+                patches.Patch(color="red", label="a patch"),
+                lines.Line2D([0], [0], color="blue", lw=4, label="a line"),
+            ]
+            ax.legend(handles=handles)
+        return ax, ax.figure._core.svg(None, None)
+
+    (bare, before), (named, after) = draw(False), draw(True)
+    assert named.get_xlim() == bare.get_xlim() and named.get_ylim() == bare.get_ylim()
+    assert "a patch" in after and "a line" in after and "left out" not in after
+    assert "#ff0000" in after and "#0000ff" in after and "#ff0000" not in before
+
+
 def test_what_was_taken_out_is_gone():
     from vizers import pyplot as plt
 
