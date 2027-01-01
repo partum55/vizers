@@ -12,7 +12,6 @@ What is not there raises an error that says so. vizers never ignores an argument
 | `plot` | `y`, `x, y`, formats such as `"r--o"`, several in one call, columns; `color`, `linewidth`, `linestyle`, `marker`, `markersize`, `markerfacecolor`, `markeredgecolor`, `markeredgewidth`, `markevery` by numbers, `fillstyle` `full` or `none`, `drawstyle`, cap styles `round` and `butt`, `alpha`, `label`, `zorder` and their short names |
 | `scatter` | `s`, `c` as colours or as numbers with `cmap`, `norm`, `vmin` and `vmax`, `marker`, `edgecolors`, `linewidths`, `alpha`, `label` |
 | `bar` | names or numbers, `width`, `bottom`, `align`, `color`, `edgecolor`, `linewidth` and `hatch` for all or each, `linestyle`, `xerr`, `yerr`, `ecolor`, `capsize`, `error_kw`, `tick_label` |
-| `hist` | `bins` as a number or edges, `range`, `density`; one data set at a time. Counts equal NumPy's |
 | `figure`, `subplots`, `subplot`, `add_subplot` | `figsize`, `dpi`, `facecolor`, `FigureClass`, `sharex`, `sharey`, `squeeze`, charts over several cells |
 | `title`, `xlabel`, `ylabel`, `suptitle` | size, weight, style, colour, place and distance of the words, and `set_text` and its like on what they give |
 | `legend`, `figlegend` | `handles`, `labels`, every `loc`, `bbox_to_anchor`, `ncols`, `title`, fonts, frame, colours, spacing, `reverse`; `vizers.patches.Patch` and `vizers.lines.Line2D` as handles |
@@ -26,7 +25,16 @@ What is not there raises an error that says so. vizers never ignores an argument
 
 `docs/matplotlib.toml` has every public name of matplotlib with its state in vizers, and a test checks it.
 
-Data are lists, and arrays of numers, NumPy and pandas. Names make an axis of names.
+Of the 428 examples in matplotlib's gallery that run without a window, 195 run with vizers when only the imports are changed. What
+the others want is under [What is not there yet](#what-is-not-there-yet).
+
+Data are lists and arrays of numers, NumPy, pandas and polars, as the [README](README.md#what-it-draws) lists them. Names make an axis of
+names. `data=` takes the names of columns in all functions that have it in matplotlib, and for the same arguments; the
+legend has the name of the column.
+
+What a mask hides is a gap in all charts, and is left out of counts and statistics. matplotlib does so in most, but counts hidden
+values in `hist` of several data sets, `hist2d`, `violinplot` and spectra, and draws them in `stairs`, `fill` and `bar3d`. Where a
+gap has no meaning, as in `pie`, `ecdf` and `stackplot`, it is an error.
 
 ## Counting, and rows of marks
 
@@ -63,6 +71,7 @@ What differs in them:
 | `imread`, `imsave`, `figimage` | PNG, JPEG, WebP and GIF, and others with Pillow | |
 
 The numbers of all of them are those of matplotlib. `triplot` and `streamplot` draw thin lines, and a `specgram` fills its chart.
+
 ## Settings and styles
 
 | matplotlib | vizers |
@@ -150,7 +159,7 @@ What differs in them:
 | `set_xscale`, `xscale`, `loglog`, `semilogx`, `semilogy` | `linear`, `log`, `symlog`, `logit`, `asinh`, and `function` and `functionlog` with two functions of your own; `base`, `subs`, `linthresh`, `linscale`, `linear_width`, `nonpositive` |
 | dates | `datetime`, `date`, `numpy.datetime64`, arrays of numers, pandas with time zones and periods, wherever numbers go: also as limits and marks, and `timedelta` as the width of a bar. An axis of dates writes the larger unit once, in a second row. `vizers.dates` has the locators and formatters, `date2num` and the rest, and `set_language("uk")` for Ukrainian months |
 | `twinx`, `twiny`, `secondary_xaxis`, `secondary_yaxis` | yes |
-| `projection="polar"`, `polar`, `rgrids`, `thetagrids` | yes, with lines, points, bars, areas, contours, `pcolormesh` and the rest; `set_theta_zero_location`, `set_theta_direction`, `set_thetamin`, `set_thetamax`, `set_rlim`, `set_rorigin`, `set_rlabel_position`. |
+| `projection="polar"`, `polar`, `rgrids`, `thetagrids` | yes, with lines, points, bars, areas, contours, `pcolormesh` and the rest; `set_theta_zero_location`, `set_theta_direction`, `set_thetamin`, `set_thetamax`, `set_rlim`, `set_rorigin`, `set_rlabel_position` |
 | `vizers.ticker` | locators and formatters, also a function and a class of your own; `minorticks_on`, `locator_params`, `ticklabel_format`, `tick_params` with `which`, sides, lengths, colours and the grid |
 | `margins`, `autoscale`, `set_xbound`, `invert_xaxis`, `axis` | yes |
 | `ax.spines` | `set_visible`, `set_color`, `set_linewidth`, `set_position` with `"zero"`, `"center"`, `("data", v)`, `("axes", v)` and `("outward", points)` |
@@ -273,11 +282,19 @@ not tried in the programs themselves:
 
 ## What is not there yet
 
+- **Places:** `matplotlib.transforms` and `transform=` other than of words, `clip_path`, scales and projections of your own, and
+  the maps of the earth (`aitoff`, `hammer` and their like).
+- **Shapes:** `matplotlib.path`, `PathPatch`, `FancyArrowPatch`, `FancyBboxPatch`, `ConnectionPatch`, `MarkerStyle`, `patheffects`,
+  `offsetbox`, `sankey`.
+- **Fonts:** another than Inter.
+- **Toolkits:** `axes_grid1` and `axisartist`.
+- **Windows:** events, `widgets`, `ginput`.
+- **Triangles:** the finders, smoothers and refiners of `matplotlib.tri`.
+- **Helpers:** `cbook` with its sample data, `units`, `mlab`, `scale`, `legend_handler`.
 - **Looks:** `xkcd`, markers of two colours, frames around a whole figure.
 - **Layout:** `set_anchor`.
 - **In space:** `vertical_axis` of `view_init`.
 - **Colours:** maps of two and more variables, such as `BivarColormap`.
-
 
 ## What differs
 

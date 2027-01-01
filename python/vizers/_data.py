@@ -15,6 +15,10 @@ def values(data):
         raise TypeError("data is a sequence of numbers or of names, not one string")
     if type(getattr(data, "dtype", None)).__name__ == "PeriodDtype":  # of pandas
         data = getattr(data, "dt", data).to_timestamp()
+    if is_masked(data):
+        return _without_hidden(data)
+    if hasattr(data, "dtype") and not hasattr(data.dtype, "kind") and hasattr(data, "to_list"):  # a column of polars
+        data = data.to_numpy() if data.dtype.is_numeric() and not data.has_nulls() else data.to_list()
     if not hasattr(data, "dtype"):
         if _moments.is_date(data) or _moments.is_length(data) or not hasattr(data, "__len__"):
             data = list(data) if hasattr(data, "__iter__") else [data]
@@ -27,8 +31,9 @@ def values(data):
             found = _listed(data)
             if found is not None:
                 return found
-            if any(v is None for v in data):
-                data = [math.nan if v is None else v for v in data]
+            gaps = [kind for kind in {type(v) for v in data} if kind is type(None) or kind.__name__ == "MaskedConstant"]
+            if gaps:
+                data = [math.nan if type(v) in gaps else v for v in data]
     kind = getattr(getattr(data, "dtype", None), "kind", "")
     if kind in ("U", "S", "O", "T"):
         items = data.tolist()
@@ -40,9 +45,34 @@ def values(data):
         data = [math.nan if v is None else float(v) for v in items]
     elif kind in ("M", "m"):
         return _moments.from_array(data)
+    elif kind == "b" and hasattr(data, "to_numpy"):  # of pandas, where some may be neither true nor false
+        data = data.to_numpy("float64", na_value=math.nan)
     elif kind == "c":
         raise TypeError("complex numbers have no place on an axis")
     return nm.ascontiguousarray(nm.asarray(data, dtype=nm.float64))
+
+
+def is_masked(data):
+    """Whether some of these values may be hidden by a mask, as in `numers.ma` and `numpy.ma`."""
+    return hasattr(data, "mask") and hasattr(data, "filled")
+
+
+def _without_hidden(data):
+    """Values of which those that the mask hides are gaps. Of names, a hidden one has no name."""
+    found = data.data  # what is under the mask
+    kind = getattr(found.dtype, "kind", "")
+    hidden = nm.broadcast_to(nm.asarray(data.mask, dtype=bool), found.shape)
+    if kind in ("U", "S", "O", "T"):
+        rows = [None if h else v for v, h in zip(found.reshape(-1).tolist(), hidden.reshape(-1).tolist(), strict=True)]
+        if any(isinstance(v, str) for v in rows):
+            return ["" if v is None else v for v in rows]
+        found = values(rows)
+        return found if isinstance(found, _moments.Dates) else found.reshape(hidden.shape)
+    found = values(found)
+    if isinstance(found, _moments.Dates):
+        days = nm.where(hidden, math.nan, nm.asarray(found))
+        return _moments.Dates(days, found.tz)
+    return nm.ascontiguousarray(nm.where(hidden, math.nan, found))
 
 
 def _listed(data):

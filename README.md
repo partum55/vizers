@@ -119,7 +119,7 @@ fig.savefig("page.pdf")  # words stay words: they can be selected, searched and 
 ## Quick start
 
 vizers is not on PyPI or crates.io yet, so it is built from source. That needs Rust 1.89+ and
-[uv](https://docs.astral.sh/uv/), and nothing else.
+[uv](https://docs.astral.sh/uv/), and nothing else: no C or C++ compiler, no ffmpeg, no LaTeX. The first build takes a few minutes.
 
 ```bash
 uv add git+https://github.com/partum55/vizers
@@ -155,6 +155,21 @@ ax.legend();
 figure.save("chart.png")?;
 figure.save_as("dark.png", &Output::new().style(Style::dark()))?;
 ```
+
+## What it draws
+
+| | Python | Rust |
+| --- | --- | --- |
+| Numbers | lists, tuples, ranges, generators, `array.array`; arrays of [numers](https://github.com/partum55/numers) and NumPy of any real type; columns of pandas and polars | vectors, slices and arrays of `f32`, `f64` and whole numbers; `&numers::Array` with the feature `numers` |
+| Gaps | `None`, NaN, NaT, `pandas.NA`, and what a mask hides: `numers.ma`, `numpy.ma` | NaN, and `None` among `Option`s |
+| Names | strings in any of these | `&str`, `String` |
+| Dates | `date`, `datetime` with time zones, `datetime64`, those of pandas and polars | `Date`, and those of chrono with the feature `chrono` |
+| Matrices | nested lists, arrays in two dimensions, a DataFrame | `Matrix`, nested vectors and arrays, `&numers::Array` |
+| Tables | `data=`: `ax.scatter("age", "income", data=df)` with a DataFrame, a dict or an array with fields | |
+
+vizers itself needs only numers. NumPy, pandas and polars are taken if you have them, and not installed.
+
+## One core
 
 It is one core for both languages: what Python can say, Rust can say too, and the files are the same to the byte.
 [One chart of each kind in Rust](crates/vizers/examples/both.rs), and [the same in Python](tests/test_both_languages.py).

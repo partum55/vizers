@@ -4,6 +4,7 @@ use crate::stat::BinRule;
 /// The values of an axis: numbers, names that stand at 0, 1, 2, ..., or dates.
 ///
 /// Made from vectors, slices and arrays of numbers, text or [`Date`]s, and with the feature `numers` from a `numers::Array`.
+/// A gap in numbers is a NaN, or a `None` among `Option`s.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Data {
     Numbers(Vec<f64>),
@@ -79,9 +80,30 @@ macro_rules! numbers {
                 x.as_slice().into()
             }
         }
+
+        /// What is `None` is a gap.
+        impl From<Vec<Option<$t>>> for Data {
+            fn from(x: Vec<Option<$t>>) -> Self {
+                x.as_slice().into()
+            }
+        }
+
+        /// What is `None` is a gap.
+        impl From<&[Option<$t>]> for Data {
+            fn from(x: &[Option<$t>]) -> Self {
+                Self::Numbers(x.iter().map(|v| v.map_or(f64::NAN, |v| v as f64)).collect())
+            }
+        }
+
+        /// What is `None` is a gap.
+        impl<const N: usize> From<[Option<$t>; N]> for Data {
+            fn from(x: [Option<$t>; N]) -> Self {
+                x.as_slice().into()
+            }
+        }
     )*};
 }
-numbers!(f64, f32, i32, i64, u32, u64, usize);
+numbers!(f64, f32, i8, i16, i32, i64, isize, u8, u16, u32, u64, usize);
 
 impl From<&str> for Data {
     fn from(x: &str) -> Self {
@@ -146,6 +168,12 @@ mod from_chrono {
 impl From<Vec<String>> for Data {
     fn from(x: Vec<String>) -> Self {
         Self::Names(x)
+    }
+}
+
+impl From<&[String]> for Data {
+    fn from(x: &[String]) -> Self {
+        Self::Names(x.to_vec())
     }
 }
 
@@ -286,6 +314,17 @@ pub fn histogram(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_is_none_is_a_gap() {
+        let Data::Numbers(x) = Data::from(vec![Some(1_u8), None, Some(3)]) else {
+            panic!("these are numbers");
+        };
+        assert!(x[0] == 1.0 && x[1].is_nan() && x[2] == 3.0);
+        assert_eq!(Data::from([Some(2.5)]), Data::Numbers(vec![2.5]));
+        let names = ["a".to_string(), "b".to_string()];
+        assert_eq!(Data::from(names.as_slice()), Data::from(["a", "b"]));
+    }
 
     #[test]
     fn a_histogram_counts_each_value_once() {
