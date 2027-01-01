@@ -257,11 +257,10 @@ impl Contours {
             for (closed, points) in level {
                 let label = labels[i].as_ref().and_then(|text| {
                     let origin = Point::new(0.0, 0.0);
-                    let mut label = chart.label(text, origin, 0.5, false)?;
                     let scale = size / chart.style.text_size;
-                    label.path = label
-                        .path
-                        .map(|p| Point::new(p.x * scale, p.y * scale + CAP * size / 2.0));
+                    let middle = Point::new(0.0, CAP * size / 2.0);
+                    let label = chart.label(text, origin, 0.5, false)?;
+                    let mut label = label.moved(scale, 0.0, middle);
                     label.fill = Some(
                         Color {
                             a: 255,

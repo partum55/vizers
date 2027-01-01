@@ -58,4 +58,4 @@ pub use stat::{
     Bandwidth, Baseline, BoxStats, Steps, ViolinStats, Whiskers, box_stats, violin_stats,
 };
 pub use style::{Dash, Look, Marker, Style};
-pub use text::{Weight, check as check_words};
+pub use text::{Glyph, Letters, Weight, check as check_words};

@@ -121,18 +121,17 @@ fn write_turned(
     if line.path.is_empty() {
         return;
     }
-    let (sin, cos) = degrees.to_radians().sin_cos();
-    let path = line.path.map(|p| {
-        let x = p.x - align * line.width;
-        if degrees == 0.0 {
-            return Point::new(at.x + x, at.y + p.y);
-        }
-        Point::new(at.x + x * cos + p.y * sin, at.y - x * sin + p.y * cos)
-    });
-    shapes.push(Shape {
+    let back = Point::new(-align * line.width, 0.0);
+    let shape = Shape {
         text: Some(line.text.clone()),
-        ..Shape::filled(path, color)
-    });
+        letters: line
+            .letters
+            .iter()
+            .map(|l| l.moved(1.0, 0.0, back))
+            .collect(),
+        ..Shape::filled(line.path.translated(-align * line.width, 0.0), color)
+    };
+    shapes.push(shape.moved(1.0, degrees, at));
 }
 
 /// Writes lines over each other from `top`, at the left, in the middle or at the right of a rectangle. Gives where they end.

@@ -6,6 +6,7 @@ use std::sync::Arc;
 use crate::backend::Image;
 use crate::color::Color;
 use crate::geom::{Path, Point, Rect};
+use crate::text::Letters;
 
 /// A page full of shapes, in points.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -31,6 +32,9 @@ pub struct Shape {
     pub picture: Option<Picture>,
     /// The words that the path is the outline of.
     pub text: Option<String>,
+    /// The same words as letters, for files that keep text as text; empty where there are only outlines. They stand where the
+    /// path does, so what moves one has to move the other: see [`Shape::moved`].
+    pub letters: Vec<Letters>,
 }
 
 /// Pixels that fill a rectangle of the page, such as those of a heat map.
@@ -70,6 +74,19 @@ impl Shape {
             stroke: Some(stroke),
             ..Self::default()
         }
+    }
+
+    /// The shape made larger about the origin of the page, then turned about it against the clock, then moved by `to`.
+    pub fn moved(mut self, scale: f64, degrees: f64, to: Point) -> Self {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        self.path = self.path.map(|p| {
+            let (x, y) = (p.x * scale, p.y * scale);
+            Point::new(to.x + x * cos + y * sin, to.y - x * sin + y * cos)
+        });
+        for letters in &mut self.letters {
+            *letters = letters.moved(scale, degrees, to);
+        }
+        self
     }
 }
 
