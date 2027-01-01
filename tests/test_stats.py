@@ -79,10 +79,6 @@ plt.pie(t.a, labels=['x', 'y', 'z'])
 }  # fmt: skip
 
 NOT_YET = {
-    "bootstrap": "plt.boxplot(noise, bootstrap=10)",
-    "whiskers one by one": "plt.boxplot(noise)['whiskers'][0].set_color('r')",
-    "a kernel of your own": "plt.violinplot(noise, bw_method=lambda k: .1)",
-    "a shadow": "plt.pie([1, 2], shadow=True)",
 }
 
 

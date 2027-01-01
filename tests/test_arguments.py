@@ -250,3 +250,39 @@ def test_places_can_be_two_ends():
     cells = ax.pcolorfast((0, 10), (0, 3), np.ones((3, 5)))
     ax.figure.colorbar(cells)
     assert ax.get_xlim() == (0, 10) and ax.get_ylim() == (0, 3)
+
+
+def test_hexagons_have_strips_at_the_edges():
+    fig, ax = plt.subplots(figsize=(4, 4))
+    ax.axis("off")
+    x = [0.0, 0.1, 0.2, 9.0, 10.0]
+    ax.hexbin(x, x, gridsize=(2, 2), marginals=True, cmap="viridis", extent=(0, 10, 0, 10))
+    ax.set_xlim(0, 10)
+    ax.set_ylim(0, 10)
+    out = io.BytesIO()
+    fig.savefig(out, transparent=True)
+    picture = Image.open(out)
+    picture = picture.crop(picture.getbbox())
+    w, h = picture.size
+    first, last = mpl.colormaps["viridis"](0.0), mpl.colormaps["viridis"](1.0)
+    for at, color in (((0.25, 0.98), last), ((0.75, 0.98), first), ((0.02, 0.88), last), ((0.02, 0.12), first)):
+        found = picture.getpixel((int(at[0] * w), int(at[1] * h)))
+        np.testing.assert_allclose(found[:3], np.array(color[:3]) * 255, atol=2)
+    with pytest.raises(NotImplementedError):
+        ax.hexbin(x, x, C=x, reduce_C_function=np.std, marginals=True)
+
+
+def test_a_net_has_no_value_at_its_end():
+    def words(draw):
+        fig, ax = plt.subplots(style="minimal")
+        draw(ax)
+        out = io.BytesIO()
+        fig.savefig(out, format="svg")
+        return out.getvalue().count(b"aria-label")
+
+    spiral = np.linspace(0, 12, 99)
+    line, net = (
+        words(lambda ax: ax.plot([0, 1, 2], [1, 3, 2])),
+        words(lambda ax: ax.plot(np.cos(spiral), np.sin(spiral))),
+    )
+    assert net > line  # it has an axis of its own in place of a number at its end

@@ -226,6 +226,13 @@ pub fn written(v: f64, limits: &Limits, axis: usize) -> String {
     ticks::value(v, limits.ends[axis].1 - limits.ends[axis].0)
 }
 
+/// Whether a line goes only to the right, or only to the left: a net or a spiral has no end that says what it came to.
+fn goes_one_way(line: &Line) -> bool {
+    let x = || line.x.iter().filter(|v| v.is_finite());
+    let all = |f: fn(f64, f64) -> bool| x().zip(x().skip(1)).all(|(a, b)| f(*a, *b));
+    all(|a, b| a <= b) || all(|a, b| a >= b)
+}
+
 /// Whether the values can stand on the chart in place of an axis.
 fn direct(ax: &Axes, limits: &Limits, (w, h): (f64, f64), style: &Style) -> Direct {
     let sideways = ax.is_sideways();
@@ -247,9 +254,11 @@ fn direct(ax: &Axes, limits: &Limits, (w, h): (f64, f64), style: &Style) -> Dire
     if shown.is_empty() {
         return Direct::No;
     }
-    let ends = shown
-        .iter()
-        .map(|a| a.get().and_then(|l| line_ends(l, limits)));
+    let ends = shown.iter().map(|a| {
+        a.get()
+            .filter(|l| goes_one_way(l))
+            .and_then(|l| line_ends(l, limits))
+    });
     if let Some(ends) = ends.collect::<Option<Vec<_>>>() {
         // Where all end at one value, as shares do, that value at each of them says nothing.
         let alike = ends.len() > 1 && ends.iter().all(|e| e[1].1 == ends[0][1].1);

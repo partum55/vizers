@@ -231,18 +231,23 @@ impl Figure {
         numbers: Option<Floats>,
         how: &str,
         at_least: usize,
+        strips: bool,
     ) -> PyResult<usize> {
         let ax = self.axes(ax)?;
         let hexes = ax.hexbin(x.0, y.0, count, extent).map_err(wrong)?;
-        if let Some(numbers) = numbers {
-            let how = match how {
-                "mean" => Reduce::Mean,
-                "sum" => Reduce::Sum,
-                "min" => Reduce::Least,
-                "max" => Reduce::Greatest,
-                _ => Reduce::Median,
-            };
+        let how = match how {
+            "sum" => Reduce::Sum,
+            "min" => Reduce::Least,
+            "max" => Reduce::Greatest,
+            "median" => Reduce::Median,
+            _ => Reduce::Mean,
+        };
+        if let Some(numbers) = &numbers {
             hexes.reduce(&numbers.0, how).map_err(wrong)?;
+        }
+        if strips {
+            let numbers = numbers.as_ref().map(|n| n.0.as_slice());
+            hexes.strips(numbers, how).map_err(wrong)?;
         }
         if at_least > 1 {
             hexes.at_least(at_least).map_err(wrong)?;

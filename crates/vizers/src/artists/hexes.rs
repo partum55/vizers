@@ -17,8 +17,16 @@ pub struct Hexes {
     bins: HexBins,
     /// The number of each hexagon. One that is NaN is not drawn.
     values: Vec<f64>,
+    /// The places that were counted, by axis.
+    data: [Vec<f64>; 2],
+    /// The ends of the grid along each axis, and how many steps of each axis the strips at the edges have.
+    ends: [(f64, f64); 2],
+    count: [usize; 2],
     /// The colour of a line around each, and its width in points.
     pub edge: Option<(Color, f64)>,
+    /// Strips at the lower and the left edge of the chart, with what the points at each step come to, whatever the other axis
+    /// says of them.
+    strips: [Vec<f64>; 2],
     shades: Shades,
     pub common: Common,
 }
@@ -107,6 +115,64 @@ impl Hexes {
         self.set_values(self.values.iter().zip(&self.bins.points).map(few).collect())
     }
 
+    /// Draws strips at the lower and the left edge: how many points there are at each step along one axis, or what their
+    /// `numbers` come to.
+    pub fn strips(&mut self, numbers: Option<&[f64]>, how: Reduce) -> Result<&mut Self> {
+        if let Some(numbers) = numbers {
+            same_length(("x", self.data[0].len()), ("the numbers", numbers.len()))?;
+        }
+        self.strips = [0, 1].map(|axis| {
+            let (lo, hi) = self.ends[axis];
+            let mut steps: Vec<Vec<f64>> = vec![Vec::new(); self.count[axis]];
+            for (i, v) in self.data[axis].iter().enumerate() {
+                if (lo..=hi).contains(v) {
+                    let step = ((v - lo) / (hi - lo) * steps.len() as f64) as usize;
+                    let last = steps.len() - 1;
+                    steps[step.min(last)].push(numbers.map_or(1.0, |n| n[i]));
+                }
+            }
+            let value = |step: &mut Vec<f64>| match (step.len(), numbers) {
+                (0, _) => f64::NAN,
+                (_, None) => step.len() as f64,
+                _ => how.of(step),
+            };
+            steps.iter_mut().map(value).collect()
+        });
+        Ok(self)
+    }
+
+    fn draw_strips(&self, chart: &Chart, marks: &mut Marks) {
+        let (r, map) = (chart.rect, self.shades.map(chart.style));
+        for (axis, values) in self.strips.iter().enumerate() {
+            // A scale of its own: there are far more points in a strip than in a hexagon.
+            let all = values.iter().copied().filter(|v| v.is_finite());
+            let Ok(fitted) = self.shades.norm().clone().fit(all) else {
+                continue;
+            };
+            let (lo, hi) = self.ends[axis];
+            let at = |i: usize| {
+                let v = lo + (hi - lo) * i as f64 / values.len() as f64;
+                chart.limits.unit(axis, v).clamp(0.0, 1.0)
+            };
+            for (i, &v) in values.iter().enumerate().filter(|v| v.1.is_finite()) {
+                let (a, b) = (at(i).min(at(i + 1)), at(i).max(at(i + 1)));
+                let strip = if axis == 0 {
+                    Rect::new(
+                        r.x + a * r.w,
+                        r.bottom() - 0.05 * r.h,
+                        (b - a) * r.w,
+                        0.05 * r.h,
+                    )
+                } else {
+                    Rect::new(r.x, r.bottom() - b * r.h, 0.05 * r.w, (b - a) * r.h)
+                };
+                let color = map.at(fitted.apply(v)).fade(self.common.alpha);
+                let key = self.common.zorder + 0.1;
+                marks.push(key, Shape::filled(Path::rect(strip), color));
+            }
+        }
+    }
+
     fn shown(&self) -> impl Iterator<Item = (&[f64; 2], f64)> {
         let all = self.bins.middles.iter().zip(self.values.iter().copied());
         all.filter(|(_, v)| !v.is_nan())
@@ -127,10 +193,21 @@ impl Axes {
         let bins = hex_bins(&x, &y, count, extent)?;
         let values: Vec<f64> = bins.points.iter().map(|p| p.len() as f64).collect();
         let shades = Shades::new(&values)?;
+        let ends = [0, 1].map(|axis| {
+            let v = [&x, &y][axis].iter().copied().filter(|v| v.is_finite());
+            let (lo, hi) = v.fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), v| {
+                (a.min(v), b.max(v))
+            });
+            extent.map_or((lo, hi), |e| (e[2 * axis], e[2 * axis + 1]))
+        });
         let common = self.common_without_series(0.5);
         Ok(self.add(Hexes {
             bins,
             values,
+            data: [x, y],
+            ends,
+            count: [count[0], 2 * count[1]],
+            strips: [Vec::new(), Vec::new()],
             edge: None,
             shades,
             common,
@@ -227,6 +304,9 @@ impl Artist for Hexes {
                 ..Shape::filled(Path::polygon(&points), color)
             };
             marks.push(places[0].1, shape);
+        }
+        if chart.space.is_flat() {
+            self.draw_strips(chart, marks);
         }
     }
 

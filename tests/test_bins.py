@@ -172,7 +172,6 @@ def test_what_goes_beyond_is_refused():
     for call in (
         lambda ax: ax.hist([1, 2], histtype="stars"),
         lambda ax: ax.hist([1, 2], weights=[1]),
-        lambda ax: ax.hexbin([1, 2], [1, 2], marginals=True),
         lambda ax: ax.hexbin([1, 2], [1, 2], gridsize=0),
         lambda ax: ax.eventplot([[1], [2]], lineoffsets=[1, 2, 3]),
         lambda ax: ax.grouped_bar([[1, 2], [1]]),

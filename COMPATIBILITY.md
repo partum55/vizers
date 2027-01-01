@@ -34,7 +34,7 @@ Data are lists, and arrays of numers, NumPy and pandas. Names make an axis of na
 | --- | --- | --- |
 | `hist` | one data set or several, names too; `bins` as a number, edges or any rule of NumPy, `range`, `density`, `weights`, `cumulative`, `bottom`, all four of `histtype`, `align`, `orientation`, `rwidth`, `stacked`, `color`, `label`, and for each data set a `hatch`, an edge and a line of its own. Counts equal NumPy's | `log` waits for logarithmic axes |
 | `hist2d` | `bins` of every form, `range`, `density`, `weights`, `cmin`, `cmax`, and what `pcolormesh` takes | |
-| `hexbin` | `C`, `reduce_C_function`, `gridsize`, `bins` as `"log"`, a number or edges, `extent`, `mincnt`, `edgecolors`, `linewidths`, colours | `marginals`, `xscale`, `yscale` |
+| `hexbin` | `C`, `reduce_C_function`, `gridsize`, `bins` as `"log"`, a number or edges, `extent`, `mincnt`, `marginals`, `edgecolors`, `linewidths`, colours | `xscale`, `yscale` |
 | `stairs` | `edges`, `orientation`, `baseline` (one, one for each, or `None`), `fill`, colours, `linewidth`, `linestyle`, `hatch` | |
 | `eventplot` | all arguments | |
 | `ecdf` | `weights`, `complementary`, `orientation`, `compress`, and what `plot` takes | |

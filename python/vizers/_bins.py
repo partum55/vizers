@@ -256,10 +256,12 @@ class Bins:
         *,
         reduce_C_function=None,
         mincnt=None,
+        marginals=False,
         **given,
     ):
         """Points counted in hexagons, or with `C` the mean of their numbers; `reduce_C_function` takes something else.
 
+        `marginals` adds strips at the edges, with what the points come to along one axis alone.
         There are 30 hexagons across unless `gridsize` says otherwise, and those without a point are not drawn.
         """
         if xscale != "linear" or yscale != "linear":
@@ -274,8 +276,12 @@ class Bins:
         least = 1 if mincnt is None else max(int(mincnt), 1)
         how = _REDUCE.get(getattr(reduce_C_function, "__name__", "mean"), "own")
         C = None if C is None else numbers(C)
+        if marginals and how == "own" and C is not None:
+            raise NotImplementedError("marginals take the mean, the sum, the least, the greatest or the median")
         core = self.figure._core
-        index = core.hexbin(self._index, x, y, [nx, ny], extent, C if how != "own" else None, how, least)
+        index = core.hexbin(
+            self._index, x, y, [nx, ny], extent, C if how != "own" else None, how, least, bool(marginals)
+        )
         artist = self._add(PolyCollection, index, {} if bins is not None or how == "own" else look)
         if C is not None and how == "own":
             groups = _vizers.hexagon_points(x, y, [nx, ny], extent)

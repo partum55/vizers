@@ -28,6 +28,10 @@ All notable changes to this project will be documented in this file.
 - `imread`, `imsave` and `figimage`.
 - The rest of the charts in space: `plot_trisurf`, `voxels`, `contour`, `contourf`, `quiver`, `stem`, `errorbar`, `bar` and
   `fill_between`, polygons and lines of your own, light from any side, and a camera that leans and zooms.
+- `bxp` and `violin` for statistics that are there already, `boxplot(...)["medians"][0].set_color(...)` and its like, and `stem` as
+  three parts.
+- All of matplotlib's kinds of `interpolation`, an `alpha` for each cell or point, units and heads of arrows, and contours with
+  `origin`, `extent` and `corner_mask`. `bicubic` is matplotlib's softer one now; `catrom` is what it was.
 - `LineCollection` and `PolyCollection` with `ax.add_collection`, `colors.LightSource`, and `legend_elements` of points.
 - From Rust everything that Python has: shared axes of a grid, formats such as `"r--o"`, outputs in another style or on a
   background, norms and colour maps by name, names of boxes and violins, and matplotlib's setters.
@@ -57,6 +61,8 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- The style `minimal` keeps the axes of nets and spirals, which have no end that says what they came to.
+- No thin lines show between the faces of a surface in small pictures.
 - `linewidth` before `edgecolor` among the arguments of a bar is no longer lost.
 - The offset of `linestyle=(offset, (dash, gap))` is no longer ignored.
 - `plot(x, y, "steelblue")`: a format may be the name of a colour.

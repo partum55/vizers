@@ -6,6 +6,7 @@ import sys
 
 import numers as nm
 
+import vizers
 import vizers.pyplot as plt
 
 
@@ -81,7 +82,90 @@ def flows(style):
     return fig
 
 
-GALLERIES = {"counts": counts, "flows": flows}
+def solids(style):
+    """The other charts in space."""
+    rng = nm.random.default_rng(5)
+    fig, axes = plt.subplots(3, 3, figsize=(15, 14), style=style, subplot_kw={"projection": "3d"})
+    sheet, blocks, walls, arrows, stems, errors, rows, between, lit = axes.flat
+
+    angle, radius = (a.reshape(-1) for a in nm.meshgrid(nm.linspace(0, 2 * math.pi, 37)[:-1], nm.linspace(0.12, 1, 9)))
+    px, py = radius * nm.cos(angle), radius * nm.sin(angle)
+    sheet.plot_trisurf(px, py, nm.sin(-3 * px * py), cmap="coolwarm")
+
+    i, j, k = (nm.arange(6).reshape(s) for s in ((6, 1, 1), (1, 6, 1), (1, 1, 6)))
+    steps = i + j + k < 7
+    blocks.voxels(steps & (k < 3), color="C0")
+    blocks.voxels(steps & (k >= 3), color="C1")
+
+    x, y = nm.meshgrid(nm.linspace(-3, 3, 50), nm.linspace(-3, 3, 50))
+    z = 3 * (1 - x) ** 2 * nm.exp(-(x**2) - (y + 1) ** 2) - 10 * (x / 5 - x**3 - y**5) * nm.exp(-(x**2) - y**2)
+    walls.plot_surface(x, y, z, alpha=0.45, cmap="viridis")
+    walls.contourf(x, y, z, zdir="z", offset=-14, cmap="viridis")
+    walls.contour(x, y, z, zdir="x", offset=-4, cmap="viridis")
+    walls.set(xlim=(-4, 3), ylim=(-3, 3), zlim=(-14, 9))
+
+    gx, gy, gz = nm.meshgrid(nm.linspace(-1, 1, 6), nm.linspace(-1, 1, 6), nm.linspace(-1, 1, 3))
+    arrows.quiver(gx, gy, gz, -gy, gx, 0.5 * gz, length=0.3, cmap="viridis")
+
+    t = nm.linspace(0, 2 * math.pi, 24)
+    stems.stem(nm.cos(t), nm.sin(t), t)
+
+    at = nm.linspace(0, 6, 9)
+    errors.errorbar(nm.cos(at), nm.sin(at), at, xerr=0.25, zerr=0.5, fmt="o")
+
+    for n, year in enumerate(("2024", "2025", "2026")):
+        rows.bar(nm.arange(7), rng.uniform(2, 9, 7), zs=n, zdir="y", label=year, alpha=0.9)
+    rows.set_yticks([0, 1, 2], ["2024", "2025", "2026"])
+
+    u = nm.linspace(0, 1, 80)
+    turn = 4 * math.pi * u
+    between.fill_between(nm.cos(turn), nm.sin(turn), u, 0.4 * nm.cos(turn), 0.4 * nm.sin(turn), u, color="C2")
+
+    sun = vizers.colors.LightSource(azdeg=300, altdeg=40)
+    land = nm.sin(1.5 * x) * nm.cos(y) + 0.15 * nm.sin(5 * x + 3 * y)
+    colors = sun.shade(land, cmap=plt.get_cmap("gist_earth"), vert_exag=0.1, blend_mode="soft")
+    lit.plot_surface(x, y, land, facecolors=colors, shade=False)
+
+    kinds = ["plot_trisurf", "voxels", "contour(offset=...)", "quiver", "stem", "errorbar", "bar(zdir='y')"]
+    for ax, kind in zip(axes.flat, [*kinds, "fill_between", "LightSource"]):
+        ax.set_title(kind)
+    return fig
+
+
+def colours(style):
+    """Colour bars, blending, and pictures with light."""
+    rng = nm.random.default_rng(2)
+    fig, axes = plt.subplots(2, 3, figsize=(15, 8), style=style)
+    under, steps, both, soft, seen, relief = axes.flat
+    x, y = nm.meshgrid(nm.linspace(-3, 3, 90), nm.linspace(-2, 2, 60))
+    z = nm.sin(1.5 * x) * nm.cos(y) + 0.3 * x
+
+    fig.colorbar(under.pcolormesh(x, y, z), ax=under, location="bottom", label="м")
+    levels = [-2, -1, -0.5, -0.2, 0.2, 0.5, 1, 2]
+    fig.colorbar(
+        steps.contourf(x, y, z, levels=levels, cmap="RdBu_r"), ax=steps, spacing="proportional", drawedges=True
+    )
+    shown = both.scatter(*rng.normal(0, 1, (2, 200)), c=rng.normal(0, 1, 200), s=60, norm=vizers.colors.CenteredNorm())
+    fig.colorbar(shown, ax=both, extend="both", location="left")
+    few = rng.uniform(0, 1, (8, 12))
+    soft.imshow(few, interpolation="lanczos", cmap="magma", aspect="auto")
+    seen.imshow(few, alpha=nm.linspace(0.05, 1, 12) * nm.ones((8, 1)), cmap="viridis", aspect="auto")
+    sun = vizers.colors.LightSource(azdeg=315, altdeg=45)
+    relief.imshow(sun.shade(z, cmap=plt.get_cmap("gist_earth"), vert_exag=20, blend_mode="soft"), aspect="auto")
+    kinds = [
+        "location='bottom'",
+        "spacing='proportional'",
+        "extend='both'",
+        "interpolation='lanczos'",
+        "alpha=...",
+        "shade",
+    ]
+    for ax, kind in zip(axes.flat, kinds):
+        ax.set_title(kind)
+    return fig
+
+
+GALLERIES = {"counts": counts, "flows": flows, "solids": solids, "colours": colours}
 
 if __name__ == "__main__":
     out = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else pathlib.Path(__file__).parent / "assets")
