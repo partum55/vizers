@@ -232,7 +232,7 @@ def test_what_vizers_does_not_take_is_said():
         lambda: ax.add_artist(object()): TypeError,
         lambda: ax.add_line(line): ValueError,
         lambda: ax.sharex(plt.figure().add_subplot()): ValueError,
-        lambda: patches.Rectangle((0, 0), 1, 1, hatch="/"): TypeError,
+        lambda: patches.Rectangle((0, 0), 1, 1, capstyle="round"): TypeError,
         lambda: lines.Line2D([0, 1], [0]).get_color(): RuntimeError,
         lambda: ax.add_line(lines.Line2D([0, 1], [0])): ValueError,
         lambda: ax.imshow([[1, 9]], norm=colors.FuncNorm((lambda v: (v - 5) ** 2, None))): ValueError,

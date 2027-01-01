@@ -5,6 +5,7 @@ import sys
 from . import _vizers
 from ._artist import only
 from ._data import many
+from ._text import FigureWriting
 
 
 def _edges(given):
@@ -375,7 +376,7 @@ class Layout:
 
     def _new_axes(self, index, projection, sharex, sharey, label, rest, spec=None):
         axes = self._kind(projection)(self, index)
-        axes._spec, axes._name = spec, "" if label is None else str(label)
+        axes._spec, axes._called = spec, "" if label is None else str(label)
         self._root._charts.append(axes)
         for axis, of in enumerate((sharex, sharey)):
             if of is not None:
@@ -505,55 +506,6 @@ class Layout:
         """Takes a chart off the figure. Its place stays empty."""
         ax.remove()
 
-    def suptitle(self, t, **rest):
-        """A title over all charts, at the left like theirs."""
-        only(
-            "suptitle", [k for k in rest if k not in ("x", "y", "ha", "va", "horizontalalignment", "verticalalignment")]
-        )
-        self._heading("title", t)
-
-    def supxlabel(self, t, **rest):
-        """A label under all charts."""
-        only("supxlabel", rest)
-        self._heading("xlabel", t)
-
-    def supylabel(self, t, **rest):
-        """A label at the left of all charts."""
-        only("supylabel", rest)
-        self._heading("ylabel", t)
-
-    def _heading(self, key, words):
-        self._core.set_panel(self._panel, key, str(words))
-        self.__dict__.setdefault("_said", {})[key] = str(words)
-
-    def get_suptitle(self):
-        return self.__dict__.get("_said", {}).get("title", "")
-
-    def get_supxlabel(self):
-        return self.__dict__.get("_said", {}).get("xlabel", "")
-
-    def get_supylabel(self):
-        return self.__dict__.get("_said", {}).get("ylabel", "")
-
-    def legend(self, *args, loc=None, handles=None, labels=None, **rest):
-        """Names the series of all charts once: above them, or at the side that `loc` says, such as `"lower center"`.
-
-        `ncols`, `ncol`, `frameon` and `bbox_to_anchor` change nothing: the names take the room that there is.
-        """
-        only("legend", [k for k in rest if k not in ("ncols", "ncol", "frameon", "bbox_to_anchor", "bbox_transform")])
-        if len(args) == 2:
-            handles, labels = args
-        elif len(args) == 1:
-            labels = args[0]
-        if handles is None and labels is not None:
-            handles = [a for ax in self.axes for a in ax._artists if a._label and not a._label.startswith("_")]
-        names = None
-        if handles is not None:
-            labels = [a._label for a in handles] if labels is None else labels
-            names = [(a.axes._index, a._index, str(label)) for a, label in zip(handles, labels)]
-        place = "best" if loc in (None, 0) else str(loc).removeprefix("outside ")
-        self._core.set_panel(self._panel, "legend", (place, names))
-
     def set_facecolor(self, color):
         """The colour behind all charts; `None` or `"none"` is transparent."""
         self._core.set_panel(self._panel, "face", color)
@@ -583,7 +535,7 @@ def _ratios_too(gridspec_kw, widths, heights):
     return grid
 
 
-class SubFigure(Layout):
+class SubFigure(FigureWriting, Layout):
     """A part of a figure, which divides its own room."""
 
     def __init__(self, parent, panel):
@@ -609,7 +561,7 @@ class SubFigure(Layout):
 class Placed:
     """Where a chart is, and the charts that lie over it."""
 
-    _spec, _name = None, ""
+    _spec, _called = None, ""
 
     def get_subplotspec(self):
         return self._spec

@@ -110,7 +110,7 @@ pub fn tiles<T: PartialEq + Clone + std::fmt::Debug>(
     Ok(all)
 }
 
-/// How charts stand beside each other in a figure or in a [`Panel`].
+/// How charts stand beside each other in a figure or in a [`Subfigure`].
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Gaps {
     /// Between two rows and between two columns, as a part of the height or width of a chart. `None` is the usual distance. What
@@ -122,7 +122,7 @@ pub struct Gaps {
 
 /// A part of a figure that divides its own room: a grid within a cell, or a figure within a figure.
 #[derive(Clone, Debug, Default)]
-pub struct Panel {
+pub struct Subfigure {
     /// The panel that this one is in, or `None` for the figure itself.
     pub parent: Option<usize>,
     pub cell: Cell,

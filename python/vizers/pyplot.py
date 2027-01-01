@@ -299,7 +299,15 @@ def savefig(fname, **kwargs):
 
 
 def suptitle(t, **kwargs):
-    gcf().suptitle(t, **kwargs)
+    return gcf().suptitle(t, **kwargs)
+
+
+def figtext(x, y, s, fontdict=None, **kwargs):
+    return gcf().text(x, y, s, fontdict, **kwargs)
+
+
+def figlegend(*args, **kwargs):
+    return gcf().legend(*args, **kwargs)
 
 
 def tight_layout(**_):
@@ -309,10 +317,6 @@ def tight_layout(**_):
 def subplots_adjust(left=None, bottom=None, right=None, top=None, wspace=None, hspace=None):
     """Other distances between charts. What is written always has its room."""
     gcf().subplots_adjust(left, bottom, right, top, wspace, hspace)
-
-
-def figlegend(*args, **kwargs):
-    gcf().legend(*args, **kwargs)
 
 
 def plot(*args, **kwargs):
@@ -331,20 +335,20 @@ def hist(x, bins=None, range=None, density=False, **kwargs):
     return gca().hist(x, bins, range, density, **kwargs)
 
 
-def title(label, **kwargs):
-    gca().set_title(label, **kwargs)
+def title(label, *args, **kwargs):
+    return gca().set_title(label, *args, **kwargs)
 
 
-def xlabel(label, **kwargs):
-    gca().set_xlabel(label, **kwargs)
+def xlabel(label, *args, **kwargs):
+    return gca().set_xlabel(label, *args, **kwargs)
 
 
-def ylabel(label, **kwargs):
-    gca().set_ylabel(label, **kwargs)
+def ylabel(label, *args, **kwargs):
+    return gca().set_ylabel(label, *args, **kwargs)
 
 
 def legend(*args, **kwargs):
-    gca().legend(*args, **kwargs)
+    return gca().legend(*args, **kwargs)
 
 
 def grid(visible=None, which="major", axis="both", **kwargs):

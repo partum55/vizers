@@ -6,7 +6,7 @@ use super::around;
 use super::legend::{self, Block};
 use super::limits::Limits;
 use crate::artists::{Artist, Bars, Line};
-use crate::axes::{Align, Axes, Cell, Spot};
+use crate::axes::{Align, Axes, Cell, Site};
 use crate::axis::Ticks;
 use crate::color::Color;
 use crate::figure::Figure;
@@ -69,6 +69,8 @@ pub struct Measure {
     pub title_top: f64,
     /// Room that is needed left, above, right and below.
     pub margin: [f64; 4],
+    /// What of the room below is for artists, such as a table, under all words of the chart.
+    pub below: f64,
     /// What of the room on the right is there already, since the chart does not fill its place.
     free: f64,
 }
@@ -224,7 +226,7 @@ fn direct(ax: &Axes, limits: &Limits, (w, h): (f64, f64), style: &Style) -> Dire
     let shown: Vec<&dyn Artist> = ax
         .artists
         .iter()
-        .filter(|a| a.common().visible)
+        .filter(|a| a.common().visible && !a.is_note())
         .map(|a| &**a)
         .collect();
     if shown.is_empty() {
@@ -444,7 +446,8 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64, agreed: Ag
                 }
             }
             Direct::Bars if sideways => {
-                for bars in ax.artists.iter().filter_map(|a| a.get::<Bars>()) {
+                let bars = ax.artists.iter().filter_map(|a| a.get::<Bars>());
+                for bars in bars.filter(|b| b.labels.is_empty()) {
                     for i in (0..bars.x.len()).filter(|&i| bars.height[i].is_finite()) {
                         let beyond = (limits.unit(0, bars.height[i]) - 1.0) * w;
                         let label = bar_label(bars, i, limits, size).width + 0.45 * size;
@@ -483,6 +486,8 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64, agreed: Ag
             *margin = margin.max(room);
         }
     }
+    let below = shown.clone().map(|(_, a)| a.below(style, w));
+    let below = below.fold(0.0, f64::max);
     let sides: Vec<(usize, f64)> = shown
         .map(|(i, a)| (i, a.side(style)))
         .filter(|s| s.1 > 0.0)
@@ -501,6 +506,7 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64, agreed: Ag
     if !title.is_empty() {
         margin[1] += stacked(&title) + title_gap(ax, style);
     }
+    margin[3] += below;
     Measure {
         ticks,
         rotation,
@@ -514,6 +520,7 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64, agreed: Ag
         sides,
         title_top: 0.0,
         margin,
+        below,
         free: 0.0,
     }
 }
@@ -896,7 +903,7 @@ impl Desk<'_> {
 
             let charts: Vec<usize> = (0..figure.axes.len())
                 .filter(|&i| figure.axes[i].panel == panel)
-                .filter(|&i| matches!(figure.axes[i].place, Spot::Cell(_)))
+                .filter(|&i| matches!(figure.axes[i].place, Site::Cell(_)))
                 .collect();
             let panels: Vec<usize> = (0..figure.panels.len())
                 .filter(|&i| figure.panels[i].parent == panel && panel.is_none_or(|p| p < i))
@@ -907,7 +914,7 @@ impl Desk<'_> {
                 let mut margin = if ax.hidden { [0.0; 4] } else { m.margin };
                 margin[2] -= m.free;
                 let cell = match ax.place {
-                    Spot::Cell(cell) => cell,
+                    Site::Cell(cell) => cell,
                     _ => Cell::default(),
                 };
                 items.push(Item { cell, margin });
@@ -979,21 +986,21 @@ impl Desk<'_> {
         for (k, (figure, limits)) in self.pages.iter().enumerate() {
             for (i, ax) in figure.axes.iter().enumerate() {
                 let (within, part) = match ax.place {
-                    Spot::Cell(_) => continue,
-                    Spot::At(part) => {
+                    Site::Cell(_) => continue,
+                    Site::At(part) => {
                         let whole = match ax.panel {
                             None => page_rect(figure),
                             Some(_) => self.outer(k, ax.panel).unwrap_or_default(),
                         };
                         (whole, part)
                     }
-                    Spot::Inset(inset) if inset.of < i => {
+                    Site::Inset(inset) if inset.of < i => {
                         let rect = self.rects[k][inset.of];
                         let (w, h) = shape(&rect, &figure.axes[inset.of], &limits[inset.of]);
                         let down = (rect.h - h) / 2.0;
                         (Rect::new(rect.x, rect.y + down, w, h), inset.rect)
                     }
-                    Spot::Inset(inset) => (page_rect(figure), inset.rect),
+                    Site::Inset(inset) => (page_rect(figure), inset.rect),
                 };
                 let rect = Rect::new(
                     within.x + part.x * within.w,

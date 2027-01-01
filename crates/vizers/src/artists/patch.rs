@@ -1,7 +1,8 @@
 use super::{Artist, Common, Scope, common_setters};
 use crate::axes::Axes;
-use crate::color::Paint;
+use crate::color::{Color, Paint};
 use crate::geom::{Path, Point, Rect, Step};
+use crate::hatch::Hatch;
 use crate::layout::{Chart, Extent, Marks};
 use crate::scene::{Shape, Stroke};
 use crate::style::Dash;
@@ -19,6 +20,7 @@ pub struct Patch {
     pub dash: Dash,
     /// Whether it has an inside.
     pub filled: bool,
+    pub hatch: Option<Hatch>,
     pub common: Common,
 }
 
@@ -33,13 +35,8 @@ impl Patch {
             edge_width: None,
             dash: Dash::Solid,
             filled: true,
-            common: Common {
-                label: String::new(),
-                alpha: 1.0,
-                zorder: 1.0,
-                visible: true,
-                series: 0,
-            },
+            hatch: None,
+            common: Common::plain(1.0),
         }
     }
 
@@ -137,14 +134,19 @@ impl Patch {
         self
     }
 
+    pub fn hatch(&mut self, hatch: Hatch) -> &mut Self {
+        self.hatch = Some(hatch);
+        self
+    }
+
     /// Whether it has an inside.
     pub fn filled(&mut self, filled: bool) -> &mut Self {
         self.filled = filled;
         self
     }
 
-    fn shape(&self, chart: &Chart, path: Path) -> Shape {
-        let color = chart.area_color(self.color, &self.common);
+    /// The colour of its inside, and the line around it.
+    fn colors(&self, chart: &Chart) -> (Color, Option<Stroke>) {
         // Without an inside there is always a line, or nothing would be seen.
         let lined = self.edge.is_some() || self.edge_width.is_some() || !self.filled;
         let edge = self.edge.or(self.color);
@@ -154,13 +156,9 @@ impl Patch {
             ..Stroke::solid(chart.color(edge, &self.common), width)
         };
         let drawn = lined && width > 0.0 && stroke.color.a > 0 && self.dash != Dash::None;
-        Shape {
-            path,
-            at: vec![Point::new(0.0, 0.0)],
-            fill: Some(color).filter(|c| self.filled && c.a > 0),
-            stroke: drawn.then_some(stroke),
-            ..Shape::default()
-        }
+        let fill = chart.area_color(self.color, &self.common);
+        let fill = fill.fade(if self.filled { 1.0 } else { 0.0 });
+        (fill, drawn.then_some(stroke))
     }
 }
 
@@ -232,25 +230,21 @@ impl Artist for Patch {
             .outline
             .bounds()
             .map(|b| [[b.x, b.y], [b.right(), b.bottom()]]);
-        marks.push(
-            key,
-            Shape {
-                clip: chart.clip(corners.into_iter().flatten()),
-                ..self.shape(chart, path)
-            },
-        );
+        let (fill, edge) = self.colors(chart);
+        let clip = chart.clip(corners.into_iter().flatten());
+        marks.area(key, &path, fill, edge, self.hatch.as_ref(), clip, chart);
     }
 
     fn sample(&self, chart: &Chart, area: Rect, out: &mut Vec<Shape>) {
-        let square = Rect::new(area.x + (area.w - area.h) / 2.0, area.y, area.h, area.h);
-        out.push(self.shape(chart, Path::rect(square)));
+        let (fill, edge) = self.colors(chart);
+        chart.sample_area(area, fill, edge, self.hatch.as_ref(), out);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Color, Figure};
+    use crate::Figure;
 
     fn near(a: Rect, b: [f64; 4]) -> bool {
         [a.x, a.y, a.w, a.h]

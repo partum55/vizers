@@ -6,10 +6,12 @@ mod artists;
 mod convert;
 mod fields;
 mod layout;
+mod marks;
 mod settings;
 mod space;
 mod state;
 mod stats;
+mod text;
 mod window;
 
 use std::path::PathBuf;
@@ -18,11 +20,12 @@ use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 use vizers::{
-    About, Axes, Axis, Background, Color, FileFormat, Image, Legend, LineFormat, Output, Scene,
-    Share, Style,
+    About, Axes, Axis, Background, Color, FileFormat, Font, FontSize, Image, Legend, LineFormat,
+    Output, Paint, Scene, Share, Style,
 };
 
 use crate::convert::{Floats, align, background, fixed, size, style, wrong};
+use crate::text::Words;
 
 #[pyclass(module = "vizers._vizers")]
 pub struct Figure(pub vizers::Figure);
@@ -101,6 +104,7 @@ impl Figure {
             }
             "dpi" => self.0.dpi = size(value)?,
             "style" => self.0.style = style(value, &self.0.style)?,
+            "title" => self.0.title = value.extract::<Words>()?.0,
             _ => return Err(PyValueError::new_err(format!("a figure has no {key:?}"))),
         }
         Ok(())
@@ -129,14 +133,40 @@ impl Figure {
         self.0.style.name.clone()
     }
 
+    /// The colour and the size in points that words have by themselves: titles, names of axes, or others.
+    fn letters(&self, which: &str) -> (String, f64) {
+        let (style, fonts) = (&self.0.style, &self.0.style.fonts);
+        let (usual, color, size) = match which {
+            "title" => (&fonts.title, style.ink, style.title_size),
+            "suptitle" => (&fonts.figure_title, style.ink, 1.15 * style.title_size),
+            "xlabel" | "ylabel" | "zlabel" => (&fonts.label, style.muted, style.text_size),
+            "xticks" => (&fonts.ticks[0], style.muted, style.text_size),
+            "yticks" => (&fonts.ticks[1], style.muted, style.text_size),
+            _ => (&Font::default(), style.ink, style.text_size),
+        };
+        let size = match usual.size {
+            Some(FontSize::Points(points)) => points,
+            Some(FontSize::Times(times)) => times * style.text_size,
+            None => size,
+        };
+        let color = match usual.color {
+            Some(Paint::Fixed(color)) => color,
+            Some(Paint::Cycle(i)) => style.look(i).color,
+            None => color,
+        };
+        let words = format!("#{:02x}{:02x}{:02x}", color.r, color.g, color.b);
+        (words, size)
+    }
+
     /// Empties the figure.
     fn clear(&mut self) {
-        self.0.axes.clear();
-        self.0.panels.clear();
-        self.0.title.clear();
-        self.0.labels = Default::default();
-        self.0.legend = None;
-        self.0.spacing = Default::default();
+        self.0 = vizers::Figure {
+            size: self.0.size,
+            dpi: self.0.dpi,
+            style: self.0.style.clone(),
+            face: self.0.face,
+            ..vizers::Figure::new()
+        };
     }
 
     /// Empties one axes, which keeps its place.
@@ -172,7 +202,7 @@ impl Figure {
     fn set_axes(&mut self, ax: usize, key: &str, value: &Bound<'_, PyAny>) -> PyResult<()> {
         let ax = self.axes(ax)?;
         match key {
-            "title" => ax.title = value.extract()?,
+            "title" => ax.title = value.extract::<Words>()?.0,
             "title_align" => {
                 ax.title_align = match value.extract::<Option<String>>()? {
                     Some(place) => Some(align(&place)?),
@@ -209,7 +239,7 @@ impl Figure {
     ) -> PyResult<()> {
         let axis = self.axis(ax, axis)?;
         match key {
-            "label" => axis.label = value.extract()?,
+            "label" => axis.label = value.extract::<Words>()?.0,
             "limits" => {
                 let (first, last) = value.extract()?;
                 axis.set_limits(first, last);

@@ -1,7 +1,7 @@
 //! Where the names and samples of a legend go.
 
 use super::draw::{Chart, write};
-use crate::artists::Artist;
+use crate::artists::{Artist, ink_on};
 use crate::axes::{Align, Axes};
 use crate::figure::Figure;
 use crate::geom::{Path, Point, Rect};
@@ -159,7 +159,7 @@ impl Block {
                 top += title.high() + (step - text::CAP * size).max(0.0);
             }
         }
-        let mut right = title.as_ref().map_or(0.0, |t| t.width);
+        let mut right = title.as_ref().map_or(0.0, |t| pad + t.width);
         // The rows, each with its entries.
         let mut grid: Vec<Vec<usize>> = Vec::new();
         if let Some(width) = flows {
@@ -241,6 +241,10 @@ impl Block {
         let usual = &style.legend;
         let bare = legend.bare || usual.bare;
         let framed = legend.inside.is_some() && !bare;
+        let ink = legend
+            .fill
+            .or(usual.fill)
+            .map_or(style.ink, |fill| ink_on(fill, style));
         if framed || legend.fill.is_some() || legend.edge.is_some() {
             let (own, edge) = (legend.fill.or(usual.fill), legend.edge.or(usual.edge));
             // Lines under the names fade, so that both can be read.
@@ -264,7 +268,7 @@ impl Block {
             let color = legend
                 .title_font
                 .over(&style.fonts.legend_title)
-                .paint(style.ink, style);
+                .paint(ink, style);
             write(
                 out,
                 line,
@@ -282,10 +286,7 @@ impl Block {
                 let area = Rect::new(p.x, middle - high / 2.0, entry.handle, high);
                 artist.sample(chart, area, out);
             }
-            let color = legend
-                .font
-                .over(&style.fonts.legend)
-                .paint(style.ink, style);
+            let color = legend.font.over(&style.fonts.legend).paint(ink, style);
             let from = Point::new(p.x + entry.handle + self.beside, p.y);
             write(out, &entry.line, from, 0.0, color);
         }

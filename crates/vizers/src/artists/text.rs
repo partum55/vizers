@@ -1,0 +1,764 @@
+//! Words at a place of a chart or of the figure, alone or with an arrow to what they are about.
+
+use super::{Artist, Common, Scope, common_setters, ink_on};
+use crate::arrow::{Arrow, Hull, rounded};
+use crate::axes::Axes;
+use crate::color::{Color, Paint};
+use crate::error::{Error, Result};
+use crate::figure::Figure;
+use crate::font::Font;
+use crate::geom::{Path, Point, Rect};
+use crate::layout::{Chart, Extent, Limits, Marks};
+use crate::scene::{Shape, Stroke};
+use crate::style::{Dash, Style};
+use crate::text::{self, Weight};
+
+/// Words, and what belongs to them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Text {
+    pub words: String,
+    /// Where they are. `None` puts them beside what they are about, where there is room.
+    pub at: Option<Spot>,
+    /// What they are about, if that is a place of its own.
+    pub about: Option<Spot>,
+    /// From the words to what they are about.
+    pub arrow: Option<Arrow>,
+    pub font: Font,
+    /// Which part of them is at their place. `None` is their left end.
+    pub across: Option<Across>,
+    /// `None` is the line that they stand on.
+    pub up: Option<Up>,
+    /// Where short lines stand under long ones: the part of the free room that is at their left. `None` goes by `across`.
+    pub lines: Option<f64>,
+    /// Degrees against the clock.
+    pub turn: f64,
+    /// Whether they are turned about their place. If not, the box around the turned words is put there.
+    pub turn_at_place: bool,
+    pub panel: Option<Panel>,
+    pub common: Common,
+}
+
+/// Which part of words is at their place, across.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Across {
+    Left,
+    Center,
+    Right,
+}
+
+/// Which part of words is at their place, up and down.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Up {
+    Top,
+    Center,
+    /// The line that the first line of them stands on.
+    Baseline,
+    Bottom,
+}
+
+/// A place, and what its numbers mean.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spot {
+    pub at: [f64; 3],
+    pub of: [Ground; 2],
+}
+
+/// What a number of a place is counted in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Ground {
+    #[default]
+    Data,
+    /// Parts of the chart: 0 is its left or lower edge and 1 the other.
+    Axes,
+    /// Points from the left or lower edge of the chart, or from the other if the number is under 0.
+    AxesPoints,
+    /// Parts of the figure.
+    Figure,
+    FigurePoints,
+    /// Points from what the words are about.
+    Offset,
+}
+
+impl Ground {
+    /// A name of matplotlib's, such as `axes fraction`, for both numbers of a place.
+    pub fn parse(name: &str) -> Result<Self> {
+        Ok(match name {
+            "data" => Self::Data,
+            "axes fraction" => Self::Axes,
+            "axes points" => Self::AxesPoints,
+            "figure fraction" | "subfigure fraction" => Self::Figure,
+            "figure points" | "subfigure points" => Self::FigurePoints,
+            "offset points" => Self::Offset,
+            _ => {
+                return Err(Error::value(format!(
+                    "{name:?} says nothing of a place here: take 'data', 'axes fraction', 'axes points', 'figure fraction', \
+                     'figure points' or 'offset points'"
+                )));
+            }
+        })
+    }
+}
+
+impl From<[f64; 2]> for Spot {
+    fn from([x, y]: [f64; 2]) -> Self {
+        Self {
+            at: [x, y, 0.0],
+            of: [Ground::Data; 2],
+        }
+    }
+}
+
+impl Spot {
+    pub fn of(at: [f64; 2], ground: Ground) -> Self {
+        Self {
+            of: [ground; 2],
+            ..at.into()
+        }
+    }
+
+    /// The same place some of the way to another, if their numbers mean the same.
+    fn toward(self, to: Self, t: f64) -> Option<Self> {
+        let mix = |i: usize| self.at[i] + (to.at[i] - self.at[i]) * t;
+        (self.of == to.of).then(|| Self {
+            at: [mix(0), mix(1), mix(2)],
+            of: self.of,
+        })
+    }
+}
+
+/// What is drawn around words, and behind them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Panel {
+    pub shape: PanelShape,
+    /// Between the words and the frame, in sizes of the text.
+    pub pad: f64,
+    /// Of the corners, in the same.
+    pub radius: f64,
+    /// `None` is the colour of the slide.
+    pub fill: Option<Paint>,
+    pub edge: Option<Paint>,
+    /// Of the line, in points.
+    pub width: f64,
+    pub dash: Dash,
+    pub alpha: f64,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PanelShape {
+    #[default]
+    Box,
+    Circle,
+    Ellipse,
+    /// A sign that points to the left, to the right, or to both sides.
+    Sign(bool, bool),
+}
+
+impl Default for Panel {
+    fn default() -> Self {
+        Self {
+            shape: PanelShape::Box,
+            pad: 0.4,
+            radius: 0.3,
+            fill: None,
+            edge: None,
+            width: 1.0,
+            dash: Dash::Solid,
+            alpha: 1.0,
+        }
+    }
+}
+
+impl Panel {
+    /// One of matplotlib's styles of boxes, such as `round,pad=0.3`, `square`, `circle` or `rarrow`.
+    pub fn parse(text: &str) -> Result<Self> {
+        let mut parts = text.split(',').map(str::trim);
+        let name = parts.next().unwrap_or_default();
+        let (shape, radius) = match name {
+            "square" => (PanelShape::Box, 0.0),
+            "round" | "round4" => (PanelShape::Box, 0.3),
+            "circle" => (PanelShape::Circle, 0.0),
+            "ellipse" => (PanelShape::Ellipse, 0.0),
+            "larrow" => (PanelShape::Sign(true, false), 0.0),
+            "rarrow" => (PanelShape::Sign(false, true), 0.0),
+            "darrow" => (PanelShape::Sign(true, true), 0.0),
+            _ => {
+                return Err(Error::value(format!(
+                    "{name:?} is not a box of vizers: take 'round', 'square', 'circle', 'ellipse', 'larrow', 'rarrow' or \
+                     'darrow'"
+                )));
+            }
+        };
+        let mut panel = Self {
+            shape,
+            radius,
+            ..Self::default()
+        };
+        for part in parts {
+            let value = part.split_once('=');
+            let value = value.and_then(|(k, v)| Some((k.trim(), v.trim().parse::<f64>().ok()?)));
+            match value {
+                Some(("pad", v)) if v.is_finite() => panel.pad = v,
+                Some(("rounding_size", v)) if v.is_finite() => panel.radius = v,
+                _ => return Err(Error::value(format!("{part:?} has no meaning in {text:?}"))),
+            }
+        }
+        Ok(panel)
+    }
+}
+
+common_setters!(Text);
+
+impl Text {
+    /// Words at the left end of their line.
+    pub fn new(words: impl Into<String>, at: impl Into<Spot>) -> Self {
+        Self {
+            words: words.into(),
+            at: Some(at.into()),
+            about: None,
+            arrow: None,
+            font: Font::default(),
+            across: None,
+            up: None,
+            lines: None,
+            turn: 0.0,
+            turn_at_place: false,
+            panel: None,
+            common: Common::plain(4.0),
+        }
+    }
+
+    /// Which part of the words is at their place.
+    pub fn align(&mut self, across: Across, up: Up) -> &mut Self {
+        (self.across, self.up) = (Some(across), Some(up));
+        self
+    }
+
+    pub fn font(&mut self, font: Font) -> &mut Self {
+        self.font = font;
+        self
+    }
+
+    /// Degrees against the clock.
+    pub fn turn(&mut self, degrees: f64) -> &mut Self {
+        self.turn = degrees;
+        self
+    }
+
+    /// Puts something behind the words.
+    pub fn panel(&mut self, panel: Panel) -> &mut Self {
+        self.panel = Some(panel);
+        self
+    }
+
+    /// Where the words are, where that is not beside what they are about.
+    pub fn at(&mut self, at: impl Into<Spot>) -> &mut Self {
+        self.at = Some(at.into());
+        self
+    }
+
+    /// An arrow from the words to what they are about.
+    pub fn arrow(&mut self, arrow: Arrow) -> &mut Self {
+        self.arrow = Some(arrow);
+        self
+    }
+}
+
+/// Where the places of a chart or a figure are on the page.
+struct Grounds<'a> {
+    /// A point of the data.
+    data: &'a dyn Fn([f64; 3]) -> Option<Point>,
+    chart: Rect,
+    page: Rect,
+}
+
+impl Grounds<'_> {
+    fn find(&self, spot: Spot, about: Option<Point>) -> Option<Point> {
+        // Where the numbers mean different things, the other one of the data does not matter.
+        let data = spot.of.contains(&Ground::Data);
+        let data = if data {
+            (self.data)(spot.at)?
+        } else {
+            Point::default()
+        };
+        let one = |i: usize| -> Option<f64> {
+            let v = spot.at[i];
+            let along = |r: Rect, part: f64| {
+                if i == 0 {
+                    r.x + part * r.w
+                } else {
+                    r.bottom() - part * r.h
+                }
+            };
+            let points =
+                |r: Rect| along(r, if v < 0.0 { 1.0 } else { 0.0 }) + if i == 0 { v } else { -v };
+            let at = match spot.of[i] {
+                Ground::Data => [data.x, data.y][i],
+                Ground::Axes => along(self.chart, v),
+                Ground::AxesPoints => points(self.chart),
+                Ground::Figure => along(self.page, v),
+                Ground::FigurePoints => points(self.page),
+                Ground::Offset => {
+                    let from = about?;
+                    if i == 0 { from.x + v } else { from.y - v }
+                }
+            };
+            at.is_finite().then_some(at)
+        };
+        Some(Point::new(one(0)?, one(1)?))
+    }
+}
+
+/// Words that have their place.
+pub(crate) struct Set {
+    line: text::Line,
+    /// The left end of the first line.
+    at: Point,
+    /// What they are about, on the page.
+    about: Option<Point>,
+    /// The corners of the box around them, with its panel.
+    pub hull: Hull,
+}
+
+impl Set {
+    fn bounds(&self) -> Rect {
+        let of = |f: fn(f64, f64) -> f64, g: fn(&Point) -> f64| {
+            self.hull.iter().map(g).reduce(f).unwrap_or_default()
+        };
+        Rect::from_corners(
+            Point::new(of(f64::min, |p| p.x), of(f64::min, |p| p.y)),
+            Point::new(of(f64::max, |p| p.x), of(f64::max, |p| p.y)),
+        )
+    }
+}
+
+/// How far the letters go under their line, per size: the box around words holds them.
+const UNDER: f64 = 0.2;
+
+/// Between words and the point that they are put beside, in sizes of the text.
+const BESIDE: f64 = 0.55;
+
+impl Text {
+    fn pad(&self, size: f64) -> f64 {
+        self.panel.as_ref().map_or(0.0, |f| f.pad * size)
+    }
+
+    /// Lays out the words with this part of them at `at`.
+    fn set_at(
+        &self,
+        style: &Style,
+        at: Point,
+        about: Option<Point>,
+        across: Across,
+        up: Up,
+    ) -> Set {
+        let part = match across {
+            Across::Left => 0.0,
+            Across::Center => 0.5,
+            Across::Right => 1.0,
+        };
+        let size = self.font.points(style.text_size, style);
+        let cut = self.font.cut(Weight::Regular);
+        let line = text::block(&self.words, size, cut, self.lines.unwrap_or(part));
+        let (rise, fall) = (line.rise, line.fall + UNDER * size);
+        let (sin, cos) = self.turn.to_radians().sin_cos();
+        let turned = |x: f64, y: f64| Point::new(x * cos + y * sin, -x * sin + y * cos);
+        // Corners about the left end of the line.
+        let pad = self.pad(size);
+        let corners = |pad: f64| {
+            let (l, t, r, b) = (-pad, -rise - pad, line.width + pad, fall + pad);
+            [turned(l, t), turned(r, t), turned(r, b), turned(l, b)]
+        };
+        let origin = if self.turn == 0.0 || self.turn_at_place {
+            let x = part * line.width;
+            let y = match up {
+                Up::Top => -rise,
+                Up::Center => (line.fall - rise) / 2.0,
+                Up::Baseline => 0.0,
+                Up::Bottom => fall,
+            };
+            let p = turned(x, y);
+            Point::new(at.x - p.x, at.y - p.y)
+        } else {
+            let all = corners(0.0);
+            let (xs, ys) = (all.map(|p| p.x), all.map(|p| p.y));
+            let least = |v: [f64; 4]| v.into_iter().fold(f64::INFINITY, f64::min);
+            let most = |v: [f64; 4]| v.into_iter().fold(f64::NEG_INFINITY, f64::max);
+            let y = match up {
+                Up::Top => least(ys),
+                Up::Center => (least(ys) + most(ys)) / 2.0,
+                Up::Baseline | Up::Bottom => most(ys),
+            };
+            Point::new(at.x - (least(xs) + part * (most(xs) - least(xs))), at.y - y)
+        };
+        let hull = corners(pad).map(|p| Point::new(p.x + origin.x, p.y + origin.y));
+        Set {
+            line,
+            at: origin,
+            about,
+            hull,
+        }
+    }
+
+    /// Lays out words that have a place. `None` for those that have none, or one that can't be seen.
+    fn set(&self, style: &Style, grounds: &Grounds) -> Option<Set> {
+        let about = match self.about {
+            Some(spot) => Some(grounds.find(spot, None)?),
+            None => None,
+        };
+        let at = grounds.find(self.at?, about)?;
+        Some(self.set_at(
+            style,
+            at,
+            about,
+            self.across.unwrap_or(Across::Left),
+            self.up.unwrap_or(Up::Baseline),
+        ))
+    }
+
+    /// Places about a point, the best first.
+    fn around(&self, about: Point, style: &Style) -> Vec<Set> {
+        let size = self.font.points(style.text_size, style);
+        let near = BESIDE * size + self.pad(size);
+        // With an arrow they stand farther off, so that it can be seen.
+        let rings: &[f64] = if self.arrow.is_some() {
+            &[2.6, 3.6]
+        } else {
+            &[1.0, 1.8]
+        };
+        let sides = [
+            (1.0, -1.0, Across::Left, Up::Bottom),
+            (1.0, 0.0, Across::Left, Up::Center),
+            (0.0, -1.0, Across::Center, Up::Bottom),
+            (1.0, 1.0, Across::Left, Up::Top),
+            (-1.0, -1.0, Across::Right, Up::Bottom),
+            (-1.0, 0.0, Across::Right, Up::Center),
+            (0.0, 1.0, Across::Center, Up::Top),
+            (-1.0, 1.0, Across::Right, Up::Top),
+        ];
+        let mut out = Vec::new();
+        for ring in rings {
+            for (x, y, across, up) in sides {
+                // Diagonal places are as near as the straight ones.
+                let far = ring * near * if x != 0.0 && y != 0.0 { 0.62 } else { 1.0 };
+                // The bottom of words has room under it already.
+                let y = if y < 0.0 {
+                    y * (far - 0.12 * size).max(0.0)
+                } else {
+                    y * far
+                };
+                let at = Point::new(about.x + x * far, about.y + y);
+                out.push(self.set_at(style, at, Some(about), across, up));
+            }
+        }
+        out
+    }
+
+    fn shapes(&self, set: &Set, style: &Style) -> Vec<Shape> {
+        let alpha = self.common.alpha;
+        let size = self.font.points(style.text_size, style);
+        let mut out = Vec::new();
+        if let (Some(arrow), Some(about)) = (&self.arrow, set.about) {
+            let [a, _, c, _] = set.hull;
+            // Without words it goes from the place itself.
+            let middle = if self.words.is_empty() {
+                set.at
+            } else {
+                Point::new((a.x + c.x) / 2.0, (a.y + c.y) / 2.0)
+            };
+            let arrow = Arrow {
+                alpha: arrow.alpha * alpha,
+                size: arrow.size.or(Some(size)),
+                ..arrow.clone()
+            };
+            let from = (!self.words.is_empty()).then_some(&set.hull);
+            out.extend(arrow.shapes(middle, about, from, style.muted, style));
+        }
+        let mut ink = style.ink;
+        if let Some(panel) = &self.panel {
+            let panel = panel.shape(&set.line, set.at, self.turn, size, alpha, style);
+            ink = ink_on(panel.fill.unwrap_or(style.paper), style);
+            out.push(panel);
+        }
+        let color = self.font.paint(ink, style).fade(alpha);
+        out.extend(
+            set.line
+                .shape(color)
+                .map(|s| s.moved(1.0, self.turn, set.at)),
+        );
+        out
+    }
+}
+
+impl Panel {
+    /// Around a line that begins at `at` and is turned about it.
+    fn shape(
+        &self,
+        line: &text::Line,
+        at: Point,
+        turn: f64,
+        size: f64,
+        alpha: f64,
+        style: &Style,
+    ) -> Shape {
+        let pad = self.pad * size;
+        let r = Rect::new(
+            -pad,
+            -line.rise - pad,
+            line.width + 2.0 * pad,
+            line.rise + line.fall + UNDER * size + 2.0 * pad,
+        );
+        // Letters are in the middle of it: what hangs under the line is not much to the eye.
+        let r = Rect::new(r.x, r.y - 0.06 * size, r.w, r.h);
+        let middle = Point::new(r.x + r.w / 2.0, r.y + r.h / 2.0);
+        let path = match self.shape {
+            PanelShape::Box => rounded(r, self.radius * size),
+            PanelShape::Circle => {
+                let inner = (r.w - 2.0 * pad).hypot(r.h - 2.0 * pad);
+                Path::circle(inner / 2.0 + pad).translated(middle.x, middle.y)
+            }
+            PanelShape::Ellipse => {
+                let (w, h) = (r.w / 2.0 * 1.3, r.h / 2.0 * 1.3);
+                Path::circle(1.0).map(|p| Point::new(middle.x + p.x * w, middle.y + p.y * h))
+            }
+            PanelShape::Sign(left, right) => {
+                let point = r.h * 0.55;
+                let mut corners = vec![Point::new(r.x, r.y), Point::new(r.right(), r.y)];
+                if right {
+                    corners.push(Point::new(r.right() + point, middle.y));
+                }
+                corners.extend([
+                    Point::new(r.right(), r.bottom()),
+                    Point::new(r.x, r.bottom()),
+                ]);
+                if left {
+                    corners.push(Point::new(r.x - point, middle.y));
+                }
+                Path::polygon(&corners)
+            }
+        };
+        let color = |paint: Option<Paint>, usual: Color| match paint {
+            Some(Paint::Fixed(color)) => color,
+            Some(Paint::Cycle(i)) => style.look(i).color,
+            None => usual,
+        };
+        let opaque = self.alpha * alpha;
+        Shape {
+            stroke: self.edge.filter(|_| self.width > 0.0).map(|edge| Stroke {
+                round: true,
+                dash: self.dash.lengths(self.width),
+                ..Stroke::solid(color(Some(edge), style.muted).fade(opaque), self.width)
+            }),
+            ..Shape::filled(path, color(self.fill, style.paper).fade(opaque))
+        }
+        .moved(1.0, turn, at)
+    }
+}
+
+impl Axes {
+    /// Words with their left end at a point of the data.
+    pub fn text(&mut self, x: f64, y: f64, words: impl Into<String>) -> &mut Text {
+        self.add(Text::new(words, [x, y]))
+    }
+
+    /// Words about a point of the data. They stand beside it, where there is room, unless [`Text::at`] puts them somewhere;
+    /// with [`Text::arrow`] an arrow goes from them to the point.
+    pub fn annotate(&mut self, words: impl Into<String>, about: impl Into<Spot>) -> &mut Text {
+        let about = about.into();
+        self.add(Text {
+            at: None,
+            about: Some(about),
+            ..Text::new(words, about)
+        })
+    }
+}
+
+impl Figure {
+    /// Words at a place of the figure, in parts of it: across from the left and up from the bottom.
+    pub fn text(&mut self, x: f64, y: f64, words: impl Into<String>) -> &mut Text {
+        let place = Spot::of([x, y], Ground::Figure);
+        self.texts.push(Text::new(words, place));
+        self.texts.last_mut().expect("it was just added")
+    }
+}
+
+/// What is written on a figure and not in one of its charts.
+pub(crate) fn on_figure(texts: &[Text], style: &Style, page: Rect, out: &mut Vec<Shape>) {
+    let grounds = Grounds {
+        data: &|_| None,
+        chart: page,
+        page,
+    };
+    for text in texts.iter().filter(|t| t.common.visible) {
+        if let Some(set) = text.set(style, &grounds) {
+            out.extend(text.shapes(&set, style));
+        }
+    }
+}
+
+/// How much of a box is in another.
+fn shared(a: &Rect, b: &Rect) -> f64 {
+    let w = a.right().min(b.right()) - a.x.max(b.x);
+    let h = a.bottom().min(b.bottom()) - a.y.max(b.y);
+    w.max(0.0) * h.max(0.0)
+}
+
+/// Gives all words of a chart their places: first to those that have one, and then to the others where nothing is in the
+/// way. By the numbers of the artists.
+pub(crate) fn places(chart: &Chart, artists: &[Box<dyn Artist>]) -> Vec<Option<Set>> {
+    let data = |v: [f64; 3]| chart.place(v, 0.0).map(|p| p.0);
+    let grounds = Grounds {
+        data: &data,
+        chart: chart.rect,
+        page: chart.page,
+    };
+    let text = |i: usize| artists[i].get::<Text>().filter(|t| t.common.visible);
+    // What is about a point of the data goes with it beyond the limits.
+    let seen = |t: &Text| {
+        t.about
+            .is_none_or(|a| a.of != [Ground::Data; 2] || chart.holds(a.at))
+    };
+    let mut out: Vec<Option<Set>> = (0..artists.len())
+        .map(|i| text(i).filter(|t| seen(t))?.set(chart.style, &grounds))
+        .collect();
+    let free: Vec<usize> = (0..artists.len())
+        .filter(|&i| text(i).is_some_and(|t| t.at.is_none() && seen(t)))
+        .collect();
+    if free.is_empty() {
+        return out;
+    }
+    let mut in_the_way = Vec::new();
+    for artist in artists.iter().filter(|a| a.common().visible) {
+        artist.obstacles(chart, &mut in_the_way);
+    }
+    // Twice, so that the first ones know of the last.
+    for _ in 0..2 {
+        for &i in &free {
+            let Some(t) = text(i) else { continue };
+            let about = t.about.and_then(|a| grounds.find(a, None));
+            let Some(about) = about else { continue };
+            let others: Vec<Rect> = (0..out.len())
+                .filter(|&k| k != i)
+                .filter_map(|k| out[k].as_ref().map(Set::bounds))
+                .collect();
+            let cost = |rank: usize, set: &Set| {
+                let b = set.bounds();
+                let area = (b.w * b.h).max(1e-9);
+                let beyond = 1.0 - shared(&b, &chart.rect) / area;
+                let words: f64 = others.iter().map(|o| shared(&b, o)).sum();
+                let marks: f64 = in_the_way.iter().map(|o| shared(&b, o)).sum();
+                0.02 * rank as f64 + 3.0 * beyond + 12.0 * words / area + 4.0 * marks / area
+            };
+            let sets = t.around(about, chart.style).into_iter().enumerate();
+            let best = sets.map(|(rank, set)| (cost(rank, &set), set));
+            out[i] = best.min_by(|a, b| a.0.total_cmp(&b.0)).map(|b| b.1);
+        }
+    }
+    out
+}
+
+impl Artist for Text {
+    fn common(&self) -> &Common {
+        &self.common
+    }
+
+    fn common_mut(&mut self) -> &mut Common {
+        &mut self.common
+    }
+
+    fn extent(&self, axis: usize, _: Scope, extent: &mut Extent) {
+        // Words do not move the limits, but there has to be a depth in a flat chart.
+        if axis == 2 {
+            extent.add(self.at.or(self.about).map_or(0.0, |s| s.at[2]));
+        }
+    }
+
+    fn draw(&self, chart: &Chart, marks: &mut Marks) {
+        let Some(set) = chart.words_of(self) else {
+            return;
+        };
+        let place = self.about.or(self.at).filter(|s| s.of == [Ground::Data; 2]);
+        let key = place.and_then(|s| chart.place(s.at, self.common.zorder));
+        // In space words are in front of everything: they would be cut where a surface goes through them.
+        let key = match key {
+            Some((_, key)) if chart.space.is_flat() => key,
+            _ if chart.space.is_flat() => self.common.zorder,
+            _ => f64::MAX / 4.0,
+        };
+        for shape in self.shapes(set, chart.style) {
+            marks.push(key, shape);
+        }
+    }
+
+    fn sample(&self, chart: &Chart, area: Rect, out: &mut Vec<Shape>) {
+        let color = self.font.paint(chart.style.ink, chart.style);
+        let line = self
+            .font
+            .line("Aa", area.h / text::CAP, Weight::Regular, chart.style);
+        out.extend(
+            line.shape(color)
+                .map(|s| s.moved(1.0, 0.0, Point::new(area.x, area.bottom()))),
+        );
+    }
+
+    fn is_note(&self) -> bool {
+        true
+    }
+
+    fn room(&self, limits: &Limits, style: &Style, (w, h): (f64, f64)) -> [f64; 4] {
+        let chart = Rect::new(0.0, 0.0, w, h);
+        let data = |v: [f64; 3]| {
+            let (x, y) = (limits.unit(0, v[0]), limits.unit(1, v[1]));
+            (x.is_finite() && y.is_finite()).then(|| Point::new(x * w, (1.0 - y) * h))
+        };
+        let on_page = |s: &Spot| {
+            s.of.iter()
+                .any(|g| matches!(g, Ground::Figure | Ground::FigurePoints))
+        };
+        if self.at.iter().chain(&self.about).any(on_page) {
+            return [0.0; 4];
+        }
+        let grounds = Grounds {
+            data: &data,
+            chart,
+            page: chart,
+        };
+        let Some(set) = self.set(style, &grounds) else {
+            return [0.0; 4];
+        };
+        if set.about.is_some_and(|p| {
+            self.about.is_some_and(|a| a.of == [Ground::Data; 2])
+                && !(p.x >= -1e-6 && p.x <= w + 1e-6 && p.y >= -1e-6 && p.y <= h + 1e-6)
+        }) {
+            return [0.0; 4];
+        }
+        let b = set.bounds();
+        // Words that are far away were left behind by the limits, and would take all the room.
+        let room = [-b.x, -b.y, b.right() - w, b.bottom() - h];
+        let most = [w, h, w, h].map(|side| 0.6 * side);
+        std::array::from_fn(|i| {
+            if room[i] > most[i] {
+                0.0
+            } else {
+                room[i].max(0.0)
+            }
+        })
+    }
+
+    fn between(&self, to: &(dyn Artist + 'static), t: f64, _: &Style) -> Option<Box<dyn Artist>> {
+        let to: &Self = to.get()?;
+        if to.words != self.words {
+            return None;
+        }
+        let way = |a: Option<Spot>, b: Option<Spot>| match (a, b) {
+            (Some(a), Some(b)) => a.toward(b, t).map(Some),
+            (None, None) => Some(None),
+            _ => None,
+        };
+        let mut now = if t < 0.5 { self.clone() } else { to.clone() };
+        now.at = way(self.at, to.at)?;
+        now.about = way(self.about, to.about)?;
+        now.turn = self.turn + (to.turn - self.turn) * t;
+        now.common.alpha = self.common.alpha + (to.common.alpha - self.common.alpha) * t;
+        Some(Box::new(now))
+    }
+}

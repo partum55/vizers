@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod animation;
+mod arrow;
 mod artists;
 mod axes;
 mod axis;
@@ -18,6 +19,7 @@ mod figure;
 mod font;
 mod geom;
 mod grid;
+mod hatch;
 mod layout;
 mod legend;
 mod matrix;
@@ -34,14 +36,18 @@ mod ticks;
 mod tween;
 mod value;
 mod window;
+mod written;
 
 pub use animation::{Animation, Film, Frame, Transition, frames};
+pub use arrow::{Arrow, Body, Tip, Way};
 pub use artists::{
-    Area, Arrows, Artist, Bars, Bars3, Blend, Boxes, ColorBar, Common, Contours, ErrorBars, Every,
-    Heat, Length, Levels, Line, LineLabels, Object, Patch, Pie, PieLabels, Pivot, Scatter, Scope,
-    Shaded, Shades, Sheet, Side, Stems, Surface, Violins, Wedge, Wires,
+    Across, Area, ArrowKey, Arrows, Artist, BarLabels, Bars, Bars3, Blend, Boxes, ColorBar, Common,
+    Contours, Endless, ErrorBars, Every, Ground, Guide, Heat, KeyGround, KeySide, Length, Levels,
+    Line, LineLabels, LineLook, Object, Panel, PanelShape, Patch, Patches, Pie, PieLabels, Pivot,
+    Pointer, Scatter, Scope, Segments, Shaded, Shades, Sheet, Side, Spot, Stems, Surface, Table,
+    TableCell, TablePlace, Text, Toward, Up, Violins, Wedge, WedgeWords, Wires,
 };
-pub use axes::{Align, Axes, Cell, Corner, Inset, Places, Spot};
+pub use axes::{Align, Axes, Cell, Corner, Inset, Places, Site};
 pub use axis::{Axis, Ticks};
 pub use backend::{About, FileFormat, Format, Image, pdf};
 pub use color::{Color, Paint};
@@ -53,8 +59,9 @@ pub use error::{Error, Result};
 pub use figure::{Background, Figure, Output, Share};
 pub use font::{Font, FontSize};
 pub use geom::{Path, Point, Rect, Step};
-pub use grid::{Gaps, GridSpec, Panel, Tile, tiles};
-pub use layout::{Chart, Extent, FaceLook, Limits, MarkerLook, Marks, Place};
+pub use grid::{Gaps, GridSpec, Subfigure, Tile, tiles};
+pub use hatch::Hatch;
+pub use layout::{Chart, Extent, FaceLook, Limits, MarkerLook, MarkerStyle, Marks, Place};
 pub use legend::{Handle, Legend, Sample, Spacing};
 pub use matrix::Matrix;
 pub use norm::{FittedNorm, Norm, Spread};
@@ -70,3 +77,4 @@ pub use value::Value;
 #[cfg(feature = "window")]
 pub use window::Screen;
 pub use window::{Act, Button, Key, Viewer};
+pub use written::Written;

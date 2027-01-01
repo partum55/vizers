@@ -7,6 +7,7 @@ from . import _charts, _layout, _vizers
 from ._artist import BarContainer, Line2D, PathCollection, only, take
 from ._data import flat, many, numbers, parse_format, values
 from ._settings import rcParams
+from ._stats import _bar_errors
 
 _SIDES = ("left", "right", "top", "bottom")
 
@@ -140,6 +141,7 @@ class Axes(*_charts.MIXINS):
 
     def bar(self, x, height, width=None, bottom=None, *, align="center", **given):
         """Upright bars. `width` is the style's own unless given."""
+        errors, given = _bar_errors(given)
         look = take("bar", given, BarContainer._keys)
         if align not in ("center", "edge"):
             raise ValueError("align is 'center' or 'edge'")
@@ -148,7 +150,8 @@ class Axes(*_charts.MIXINS):
         if bottom is not None:
             look["bottom"] = numbers(bottom)
         look["from_edge"] = align == "edge"
-        return self._add(BarContainer, self.figure._core.bars(self._index, flat(x), numbers(height)), look)
+        bars = self._add(BarContainer, self.figure._core.bars(self._index, flat(x), numbers(height)), look)
+        return self._finish_bars(bars, flat(x), errors, 0)
 
     def hist(self, x, bins=None, range=None, density=False, **given):
         """Counts of values in bins, as bars. Returns the counts, the edges of the bins and the bars."""
@@ -162,48 +165,6 @@ class Axes(*_charts.MIXINS):
             raise NotImplementedError("hist takes one row of numbers: call it once for each data set")
         counts, edges, index = self.figure._core.histogram(self._index, data, bins, range, bool(density))
         return numbers(counts), numbers(edges), self._add(BarContainer, index, look)
-
-    # ------------------------------------------------------------------------------------------------------ words
-
-    def set_title(self, label, loc=None, **rest):
-        only("set_title", rest)
-        self._set("title_align", loc)
-        self._set("title", str(label))
-
-    def set_xlabel(self, label, **rest):
-        only("set_xlabel", rest)
-        self._axis(0, "label", str(label))
-
-    def set_ylabel(self, label, **rest):
-        only("set_ylabel", rest)
-        self._axis(1, "label", str(label))
-
-    def legend(self, *args, loc=None, frameon=None, ncols=None, ncol=None, **rest):
-        """Names the series above the chart, or inside it at `loc`.
-
-        `frameon`, `ncols` and `ncol` change nothing: there is no frame, and the names take the room that there is.
-        """
-        only("legend", [k for k in rest if k not in ("labels", "handles")])
-        handles = rest.get("handles") or (args[0] if len(args) == 2 else None)
-        labels = rest.get("labels") or (args[-1] if args else None)
-        if handles is not None:
-            handles = list(handles)
-            for handle in handles:
-                if handle.axes is None:
-                    self._name_only(handle)
-            for artist in self._artists:
-                if all(artist is not h for h in handles):
-                    artist._put("label", "")
-        if labels is not None:
-            shown = handles or [a for a in self._artists if not a._label.startswith("_")]
-            for artist, label in zip(shown, labels):
-                artist.set_label(label)
-        loc = rcParams["legend.loc"] if loc is None else loc
-        self._set("legend", "best" if loc == 0 else loc)
-
-    def get_legend_handles_labels(self):
-        named = [a for a in self._artists if a._label and not a._label.startswith("_")]
-        return named, [a._label for a in named]
 
     # ------------------------------------------------------------------------------------------------------- axes
 
