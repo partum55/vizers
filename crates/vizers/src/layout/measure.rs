@@ -499,8 +499,8 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64, agreed: Ag
         }
     }
     let (mut bars, mut within) = (Vec::new(), [0.0; 4]);
-    for (i, artist) in shown {
-        let Some(colors) = artist.colors(style) else {
+    for (i, _) in shown {
+        let Some(colors) = ax.colors_of(i, style) else {
             continue;
         };
         let Some(bar) = colors.own() else { continue };

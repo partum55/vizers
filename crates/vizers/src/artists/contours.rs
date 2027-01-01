@@ -9,7 +9,7 @@ use crate::layout::{Chart, Extent, Marks};
 use crate::matrix::Matrix;
 use crate::norm::{Norm, Spread};
 use crate::scene::{Shape, Stroke};
-use crate::style::{Dash, Style};
+use crate::style::{Dash, Look, Style};
 use crate::text::CAP;
 use crate::ticks;
 use crate::triangles::{Sloped, Triangles};
@@ -146,7 +146,7 @@ impl Contours {
         let (width, color) = (
             pick(&self.widths, i).unwrap_or(style.line_width * 0.7),
             match self.colors.get(i % self.colors.len().max(1)) {
-                Some(paint) => style.color(Some(*paint), &self.common),
+                Some(paint) => style.color(*paint).fade(self.common.alpha),
                 None => self.shade(level, style),
             },
         );
@@ -186,7 +186,7 @@ impl Contours {
                 (e[0] + e[1]) / 2.0
             };
             let color = match self.colors.get(i % self.colors.len().max(1)) {
-                Some(paint) => style.area_color(Some(*paint), &self.common),
+                Some(paint) => style.area_color(*paint).fade(self.common.alpha),
                 None => self.band_shade(middle, style),
             };
             (e[0], e[1], color)
@@ -624,7 +624,7 @@ impl Artist for Contours {
         self.filled
     }
 
-    fn colors(&self, style: &Style) -> Option<Colors<'_>> {
+    fn colors(&self, style: &Style, _: &Look) -> Option<Colors<'_>> {
         Some(Colors {
             filling: self.filling(style),
             ..self.shades.colors(style, self.common.alpha)

@@ -10,6 +10,7 @@ mod images;
 mod layout;
 mod signals;
 mod space;
+mod state;
 mod stats;
 mod streams;
 mod triangles;
@@ -156,6 +157,7 @@ impl Figure {
             "title" => ax.title = value.extract()?,
             "title_align" => ax.title_align = align(&value.extract::<String>()?)?,
             "hide_axes" => ax.hide_axes = value.extract()?,
+            "grid_over" => ax.grid_over = value.extract()?,
             "aspect" => ax.aspect = value.extract()?,
             "hidden" => ax.hidden = value.extract()?,
             "face" => {
@@ -296,6 +298,7 @@ fn _vizers(m: &Bound<'_, PyModule>) -> PyResult<()> {
     bins::register(m)?;
     images::register(m)?;
     signals::register(m)?;
+    state::register(m)?;
     m.add_function(wrap_pyfunction!(split_format, m)?)?;
     m.add_function(wrap_pyfunction!(check_style, m)?)?;
     m.add_function(wrap_pyfunction!(pdf, m)?)?;

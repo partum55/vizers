@@ -10,7 +10,7 @@ use crate::layout::{Chart, Extent, Marks};
 use crate::matrix::Matrix;
 use crate::norm::Norm;
 use crate::scene::{Shape, Stroke};
-use crate::style::Style;
+use crate::style::{Look, Style};
 
 /// Wind as meteorologists draw it: a shaft that points to where the wind comes from, with a half barb for 5, a barb for 10 and
 /// a flag for 50.
@@ -306,7 +306,7 @@ impl Artist for Barbs {
         true
     }
 
-    fn colors(&self, style: &Style) -> Option<Colors<'_>> {
+    fn colors(&self, style: &Style, _: &Look) -> Option<Colors<'_>> {
         self.numbers.as_ref()?;
         Some(self.shades.colors(style, self.common.alpha))
     }

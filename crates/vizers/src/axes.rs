@@ -1,4 +1,4 @@
-use crate::artists::{Artist, same_length};
+use crate::artists::{Artist, Colors, same_length};
 use crate::axis::Axis;
 use crate::color::Color;
 use crate::data::Data;
@@ -8,6 +8,7 @@ use crate::geom::Rect;
 use crate::grid::GridSpec;
 use crate::legend::Legend;
 use crate::space::View;
+use crate::style::{Dash, Look, Style, Turn};
 
 /// One chart of a figure.
 #[derive(Clone, Debug, Default)]
@@ -27,6 +28,10 @@ pub struct Axes {
     pub hide_axes: bool,
     /// How long one unit of `y` is, in units of `x`; `None` fills the room that there is. 1 makes circles round.
     pub aspect: Option<f64>,
+    /// Whether the grid is over the data, and not behind it.
+    pub grid_over: bool,
+    /// Cycles of its own, each from a series on.
+    pub(crate) cycles: Vec<(usize, Vec<Turn>)>,
     /// In the order they came.
     pub artists: Vec<Box<dyn Artist>>,
     /// The axes, by its place in the figure, whose limits these are too.
@@ -199,6 +204,40 @@ impl Axes {
         self.artists
             .iter()
             .any(|a| a.common().visible && a.is_sideways())
+    }
+
+    /// The looks that the next artists take one after another, in place of those of the style. With none, the style's from its
+    /// first on. What is there keeps its look.
+    pub fn set_cycle<T: Into<Turn>>(&mut self, turns: impl IntoIterator<Item = T>) -> &mut Self {
+        self.settle();
+        let turns = turns.into_iter().map(Into::into).collect();
+        self.cycles.push((self.next_series, turns));
+        self
+    }
+
+    /// The look of series `i` in this style.
+    pub fn look(&self, style: &Style, i: usize) -> Look {
+        let Some((first, turns)) = self.cycles.iter().rfind(|c| c.0 <= i) else {
+            return style.look(i);
+        };
+        if turns.is_empty() {
+            return style.look(i - first);
+        }
+        let turn = turns[(i - first) % turns.len()].clone();
+        let look = style.look(0);
+        Look {
+            color: turn.color.unwrap_or(look.color),
+            area: turn.color.unwrap_or(look.area),
+            dash: turn.dash.unwrap_or(Dash::Solid),
+            marker: turn.marker.unwrap_or(look.marker),
+            hollow: false,
+        }
+    }
+
+    /// What a colour bar of artist `i` shows.
+    pub(crate) fn colors_of(&self, i: usize, style: &Style) -> Option<Colors<'_>> {
+        let artist = self.artists.get(i)?;
+        artist.colors(style, &self.look(style, artist.common().series))
     }
 
     /// The axis in this direction: 0, 1 or 2.

@@ -1,6 +1,7 @@
 """What all kinds of artists share."""
 
 from ._data import are_numbers, colors, many, numbers
+from ._state import ArtistState, CollectionState, LineState, PointsState
 from .colors import Normalize, colormap_parts, norm_parts
 
 
@@ -21,6 +22,10 @@ _ALIASES = {
     "facecolors": "facecolor",
     "linewidths": "linewidth",
     "linestyles": "linestyle",
+    "ds": "drawstyle",
+    "mec": "markeredgecolor",
+    "mew": "markeredgewidth",
+    "mfc": "markerfacecolor",
 }
 
 
@@ -31,15 +36,26 @@ def take(name, given, keys):
     return {keys[k]: v for k, v in given.items() if v is not None}
 
 
-class Artist:
-    """Something in a chart. Its setters change it where it is."""
+class Artist(ArtistState):
+    """Something in a chart. Its setters change it where it is. One that is made by itself waits to be added to a chart."""
 
     _keys = {"label": "label", "alpha": "alpha", "zorder": "zorder", "visible": "visible"}
 
     def __init__(self, axes, index, label):
         self.axes, self.figure, self._index, self._label = axes, axes.figure, index, label
 
+    def _wait(self, made, given):
+        """Keeps what it was made of, and its look, until it is in a chart."""
+        self.axes = self.figure = self._index = None
+        self._label = str(given.get("label", ""))
+        self._made, self._waiting = made, given
+
     def _put(self, key, value):
+        if self.axes is None:
+            if getattr(self, "_made", None) is None:
+                raise ValueError("this was taken out of its chart")
+            self._waiting[key] = value
+            return
         self.figure._core.set_artist(self.axes._index, self._index, key, value)
 
     def _put_all(self, given):
@@ -76,14 +92,22 @@ class Artist:
         self.set(visible=bool(visible))
 
 
-class Line2D(Artist):
+class Line2D(LineState, Artist):
     _keys = Artist._keys | {
         "color": "color",
         "linewidth": "width",
         "linestyle": "dash",
         "marker": "marker",
         "markersize": "size",
+        "markerfacecolor": "face",
+        "markeredgecolor": "edge",
+        "markeredgewidth": "edge_width",
+        "markevery": "every",
+        "drawstyle": "steps",
     }
+
+    def __init__(self, xdata, ydata, **given):
+        self._wait((numbers(xdata), numbers(ydata)), take("Line2D", given, self._keys))
 
     def _put_all(self, given):
         dash = given.get("dash")
@@ -91,6 +115,10 @@ class Line2D(Artist):
             given["dash"] = [float(v) for v in dash[1]]
         if given.get("marker") in ("", " ", "None", "none"):
             del given["marker"]
+        if "every" in given:
+            self.set_markevery(given.pop("every"))
+        if str(given.get("steps", "")).startswith(("steps", "default")):
+            given["steps"] = {"default": None, "steps": "pre"}.get(given["steps"], given["steps"][6:])
         super()._put_all(given)
 
     def set_data(self, x, y):
@@ -119,6 +147,11 @@ class Line2D(Artist):
 
     def set_linestyle(self, style):
         self.set(linestyle=style)
+
+    def set_c(self, color):
+        self.set(color=color)
+
+    set_lw, set_ls = set_linewidth, set_linestyle
 
     def set_marker(self, marker):
         self.set(marker=marker)
@@ -167,7 +200,7 @@ class ScalarMappable(Artist):
         return self.figure._core.color_limits(self.axes._index, self._index)
 
 
-class PathCollection(ScalarMappable):
+class PathCollection(PointsState, ScalarMappable):
     """The points of a scatter."""
 
     _keys = ScalarMappable._keys | {
@@ -194,9 +227,6 @@ class PathCollection(ScalarMappable):
         """Areas in points squared, one for all or one for each."""
         self._put("sizes", numbers(sizes) ** 0.5)
 
-    def set_facecolor(self, color):
-        self.set(color=color)
-
 
 def scatter_look(n, s, c, marker, given):
     """The look of `n` points for the core. Numbers as `c` are those that a map makes colours of."""
@@ -221,8 +251,37 @@ class Rectangle:
     def __init__(self, bars, index):
         self._bars, self._index = bars, index
 
+    def _side(self, i):
+        return self._bars._get("sides")[self._index][i]
+
+    def get_x(self):
+        return self._side(0)
+
+    def get_y(self):
+        return self._side(2)
+
+    def get_xy(self):
+        return self.get_x(), self.get_y()
+
+    def get_width(self):
+        return self._side(1) - self._side(0)
+
     def get_height(self):
-        return float(self._bars.get_heights()[self._index])
+        return self._side(3) - self._side(2)
+
+    def get_center(self):
+        left, right, bottom, top = self._bars._get("sides")[self._index]
+        return (left + right) / 2, (bottom + top) / 2
+
+    def get_facecolor(self):
+        faces = self._bars._get("faces")
+        return faces[self._index if len(faces) > 1 else 0]
+
+    def set_facecolor(self, color):
+        """Another colour for this one bar."""
+        self._bars._put("one_color", (self._index, colors(color)[0]))
+
+    set_color = set_facecolor
 
     def set_height(self, height):
         heights = list(self._bars.get_heights())
@@ -230,7 +289,7 @@ class Rectangle:
         self._bars.set_heights(heights)
 
 
-class BarContainer(Artist):
+class BarContainer(CollectionState, Artist):
     """The bars of one call. It can be gone through bar by bar; `set_heights` changes all at once, which matplotlib lacks."""
 
     _keys = Artist._keys | {"color": "color", "edgecolor": "edge", "linewidth": "edge_width"}

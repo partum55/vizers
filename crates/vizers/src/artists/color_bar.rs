@@ -378,7 +378,7 @@ impl SharedBar {
     pub(crate) fn colors<'a>(&'a self, figure: &'a Figure, style: &Style) -> Option<Colors<'a>> {
         match &self.of {
             _ if !self.visible => None,
-            BarOf::Artist(chart, i) => figure.axes.get(*chart)?.artists.get(*i)?.colors(style),
+            BarOf::Artist(chart, i) => figure.axes.get(*chart)?.colors_of(*i, style),
             BarOf::Shades(shades) => Some(shades.colors(style, 1.0)),
         }
     }
@@ -407,8 +407,8 @@ impl Figure {
             ));
         }
         if let BarOf::Artist(chart, i) = &of {
-            let artist = self.axes.get(*chart).and_then(|ax| ax.artists.get(*i));
-            if artist.and_then(|a| a.colors(&self.style)).is_none() {
+            let shown = (self.axes.get(*chart)).and_then(|ax| ax.colors_of(*i, &self.style));
+            if shown.is_none() {
                 return Err(Error::value(
                     "a colour bar is for what draws numbers as colours",
                 ));

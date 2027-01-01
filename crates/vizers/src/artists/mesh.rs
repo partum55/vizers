@@ -11,7 +11,7 @@ use crate::layout::{Chart, Extent, Marks};
 use crate::matrix::Matrix;
 use crate::norm::Norm;
 use crate::scene::{Picture, Shape, Stroke};
-use crate::style::Style;
+use crate::style::{Look, Style};
 use crate::triangles::Triangles;
 
 /// Triangles coloured by numbers: one for each triangle, or one for each point with everything between blended.
@@ -353,7 +353,7 @@ impl Artist for Mesh {
         true
     }
 
-    fn colors(&self, style: &Style) -> Option<Colors<'_>> {
+    fn colors(&self, style: &Style, _: &Look) -> Option<Colors<'_>> {
         Some(self.shades.colors(style, self.common.alpha))
     }
 }

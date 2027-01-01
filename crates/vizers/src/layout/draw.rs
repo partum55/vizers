@@ -21,7 +21,7 @@ use crate::geom::{Path, Point, Rect};
 use crate::legend::Legend;
 use crate::scene::{Picture, Scene, Shape, Stroke};
 use crate::space::Space;
-use crate::style::{Marker, Style};
+use crate::style::{Look, Marker, Style};
 use crate::text::{self, CAP, LINE, Weight};
 
 /// Everything within the edge of the page.
@@ -420,10 +420,10 @@ impl Chart<'_> {
             out.push(Shape::filled(Path::rect(self.rect), face));
         }
         if !self.ax.hide_axes {
-            if self.space.is_flat() {
-                self.grid(out)
-            } else {
+            if !self.space.is_flat() {
                 self.walls(out)
+            } else if !self.ax.grid_over {
+                self.grid(out)
             }
             self.axis_line(&mut marks);
         }
@@ -450,6 +450,9 @@ impl Chart<'_> {
         out.extend(marks.flat.into_iter().map(|m| m.1));
         marks.bodies.into_shapes(out);
         self.color_bars(out);
+        if self.ax.grid_over && !self.ax.hide_axes && self.space.is_flat() {
+            self.grid(out);
+        }
         self.words(out);
     }
 
@@ -463,7 +466,7 @@ impl Chart<'_> {
     fn color_bars(&self, out: &mut Vec<Shape>) {
         let mut used = self.m.within;
         for &(i, side, room) in &self.m.bars {
-            let Some(colors) = self.ax.artists[i].colors(self.style) else {
+            let Some(colors) = self.ax.colors_of(i, self.style) else {
                 continue;
             };
             let used = &mut used[side.index()];
@@ -601,14 +604,21 @@ impl Chart<'_> {
         }
     }
 
+    /// The look that it has from the cycle.
+    pub fn look(&self, common: &Common) -> Look {
+        self.ax.look(self.style, common.series)
+    }
+
     /// The colour of lines and points: the one that was asked for, or that of the series.
     pub fn color(&self, paint: Option<Paint>, common: &Common) -> Color {
-        self.style.color(paint, common)
+        let color = paint.map_or_else(|| self.look(common).color, |p| self.style.color(p));
+        color.fade(common.alpha)
     }
 
     /// The colour of areas, such as bars.
     pub fn area_color(&self, paint: Option<Paint>, common: &Common) -> Color {
-        self.style.area_color(paint, common)
+        let color = paint.map_or_else(|| self.look(common).area, |p| self.style.area_color(p));
+        color.fade(common.alpha)
     }
 
     /// Whether a point is inside the limits of a flat chart. In space, ask [`holds`](Self::holds).

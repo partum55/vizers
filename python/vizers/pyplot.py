@@ -4,13 +4,16 @@ import functools
 
 from . import _charts, cm, style
 from ._figure import Axes, Figure
+from ._state import findobj as _findobj
+from ._state import getp, setp
 from .colors import get_cmap
 from .image import imread, imsave
 
 __all__ = [
-    "axes", "axis", "bar", "cla", "clf", "close", "cm", "figimage", "figure", "gca", "gcf", "get_cmap", "get_fignums", "grid", "imread", "imsave", "legend",
+    "axes", "axis", "bar", "cla", "clf", "close", "cm", "figimage", "figure", "findobj", "gca", "gcf", "get", "get_cmap", "get_fignums", "getp",
+    "grid", "imread", "imsave", "legend",
     "plot",
-    "savefig", "scatter", "show", "style", "subplot", "subplots", "subplots_adjust", "suptitle", "tick_params",
+    "savefig", "scatter", "setp", "show", "style", "subplot", "subplots", "subplots_adjust", "suptitle", "tick_params",
     "tight_layout", "title", "xlabel", "xlim", "xticks", "ylabel", "ylim", "yticks",
 ]  # fmt: skip
 
@@ -168,6 +171,14 @@ def figaspect(arg):
         arg = arg.shape[0] / arg.shape[1]
     height = 4.0
     return min(max(height / float(arg), 4.0), 56.0), height
+
+
+get = getp
+
+
+def findobj(o=None, match=None, include_self=True):
+    """What is in a figure, the one in use if none is given: all, those of a class, or those that a function says yes to."""
+    return _findobj(gcf() if o is None else o, match, include_self)
 
 
 def show(block=None):

@@ -1,6 +1,5 @@
 //! How a chart looks, apart from what it shows: plain data that is read while drawing.
 
-use crate::artists::Common;
 use crate::color::{Color, Paint};
 use crate::error::{Error, Result};
 use crate::geom::{Path, Point};
@@ -52,6 +51,23 @@ pub struct Look {
     pub hollow: bool,
 }
 
+/// One step of a cycle of a chart's own: what it does not say is that of the style's first series.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Turn {
+    pub color: Option<Color>,
+    pub dash: Option<Dash>,
+    pub marker: Option<Marker>,
+}
+
+impl From<Color> for Turn {
+    fn from(color: Color) -> Self {
+        Self {
+            color: Some(color),
+            ..Self::default()
+        }
+    }
+}
+
 /// How a line is broken.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Dash {
@@ -81,6 +97,17 @@ impl Dash {
                 )));
             }
         })
+    }
+
+    /// The short name that [`parse`](Self::parse) reads. Lengths of one's own are `"--"`, as in matplotlib.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Solid => "-",
+            Self::Dashed | Self::Custom(_) => "--",
+            Self::Dotted => ":",
+            Self::DashDot => "-.",
+            Self::None => "None",
+        }
     }
 
     /// In points for a line of this width; empty for a solid one.
@@ -187,6 +214,21 @@ impl Marker {
         })
     }
 
+    /// The letter that [`parse`](Self::parse) reads.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Circle => "o",
+            Self::Dot => ".",
+            Self::Square => "s",
+            Self::Diamond => "D",
+            Self::TriangleUp => "^",
+            Self::TriangleDown => "v",
+            Self::Plus => "+",
+            Self::Cross => "x",
+            Self::Star => "*",
+        }
+    }
+
     /// Whether it is only strokes, with no inside.
     pub(crate) fn is_lines(self) -> bool {
         matches!(self, Self::Plus | Self::Cross)
@@ -267,24 +309,20 @@ fn colors(colors: [u32; 8]) -> Vec<Look> {
 }
 
 impl Style {
-    /// The colour of lines and points: the one that was asked for, or that of the series.
-    pub(crate) fn color(&self, paint: Option<Paint>, common: &Common) -> Color {
+    /// This colour for lines and points.
+    pub(crate) fn color(&self, paint: Paint) -> Color {
         match paint {
-            Some(Paint::Fixed(color)) => color,
-            Some(Paint::Cycle(i)) => self.look(i).color,
-            None => self.look(common.series).color,
+            Paint::Fixed(color) => color,
+            Paint::Cycle(i) => self.look(i).color,
         }
-        .fade(common.alpha)
     }
 
-    /// The colour of areas, such as bars.
-    pub(crate) fn area_color(&self, paint: Option<Paint>, common: &Common) -> Color {
+    /// This colour for areas, such as bars.
+    pub(crate) fn area_color(&self, paint: Paint) -> Color {
         match paint {
-            Some(Paint::Fixed(color)) => color,
-            Some(Paint::Cycle(i)) => self.look(i).area,
-            None => self.look(common.series).area,
+            Paint::Fixed(color) => color,
+            Paint::Cycle(i) => self.look(i).area,
         }
-        .fade(common.alpha)
     }
 
     /// The names of the built-in styles.
@@ -376,7 +414,8 @@ impl Style {
         }
     }
 
-    pub(crate) fn look(&self, i: usize) -> Look {
+    /// The look of series `i` of the cycle.
+    pub fn look(&self, i: usize) -> Look {
         let fallback = || Look {
             color: self.ink,
             area: self.ink,

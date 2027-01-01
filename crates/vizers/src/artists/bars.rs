@@ -82,7 +82,12 @@ impl Bars {
         Ok(self)
     }
 
-    /// Left edge, right edge, bottom and top of a bar, as it is drawn.
+    /// Where a bar is in a style: its left and right edge, its bottom and its top.
+    pub fn sides(&self, i: usize, style: &Style) -> [f64; 4] {
+        self.bar(i, style.bar_width)
+    }
+
+    /// The same with this width where none was given.
     pub(crate) fn bar(&self, i: usize, default_width: f64) -> [f64; 4] {
         let width = pick(&self.width, i).unwrap_or(default_width);
         let left = if self.from_edge {

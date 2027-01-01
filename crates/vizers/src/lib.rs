@@ -36,9 +36,10 @@ mod tween;
 pub use animation::{Animation, Film, Frame, Transition, frames};
 pub use artists::{
     Area, Arrows, Artist, BarOf, BarPlace, Barbs, Bars, Bars3, Blend, Boxes, ColorBar, Colors,
-    Common, Contours, Edge, ErrorBars, Events, Heat, Hexes, HistKind, HistLook, Length, Levels,
-    Line, LineLabels, Mesh, Object, Pie, PieLabels, Pivot, Reading, Reduce, Scatter, Scope, Shaded,
-    Shades, SharedBar, Sheet, Side, Stairs, Stems, Streams, Surface, Violins, Wedge, Wires,
+    Common, Contours, Edge, ErrorBars, Events, Every, Heat, Hexes, HistKind, HistLook, Length,
+    Levels, Line, LineLabels, Mesh, Object, Patch, Pie, PieLabels, Pivot, Reading, Reduce, Scatter,
+    Scope, Shaded, Shades, SharedBar, Sheet, Side, Stairs, Stems, Streams, Surface, Violins, Wedge,
+    Wires,
 };
 pub use axes::{Align, Axes, Cell, Corner, Inset, Places, Spot};
 pub use axis::{Axis, Ticks};
@@ -65,6 +66,6 @@ pub use stat::{
     box_stats, coherence, correlate, cross_spectrum, hex_bins, histogram2, histograms,
     shares_up_to, spectra, stream_lines, violin_stats,
 };
-pub use style::{Dash, LineFormat, Look, Marker, Style};
+pub use style::{Dash, LineFormat, Look, Marker, Style, Turn};
 pub use text::{Cut, Glyph, Letters, Spelled, Weight, check as check_words};
 pub use triangles::Triangles;

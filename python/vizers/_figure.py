@@ -63,13 +63,19 @@ class Axes(*_charts.MIXINS):
     def _add_one(self, kind, index, given):
         """The same for one of several that one call makes. After the last, `settle` says that the call is over."""
         label = given.get("label")
-        artist = kind(self, index, "" if label is None else str(label))
+        artist = kind.__new__(kind)
+        artist.axes, artist.figure, artist._index = self, self.figure, index
+        artist._label = "" if label is None else str(label)
+        return self._dress(artist, given)
+
+    def _dress(self, artist, given):
+        """Gives an artist that the core has its look."""
         try:
-            if label is not None:
-                given["label"] = str(label)
+            if given.get("label") is not None:
+                given["label"] = str(given["label"])
             artist._put_all(given)
         except BaseException:
-            artist._put("visible", False)  # half an artist is worse than none
+            artist.remove()  # half an artist is worse than none
             raise
         self._artists.append(artist)
         return artist

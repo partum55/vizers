@@ -635,12 +635,6 @@ class Placed:
         """Leaves the labels to the charts at the edges of the grid."""
         self.figure._core.label_outer(self._index)
 
-    def sharex(self, other):
-        self.figure._core.share(self._index, other._index, 0)
-
-    def sharey(self, other):
-        self.figure._core.share(self._index, other._index, 1)
-
     def remove(self):
         """Takes the chart off the figure. Its place stays empty."""
         self.clear()

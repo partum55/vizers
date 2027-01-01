@@ -5,9 +5,9 @@ should have too. A module may also have `PROJECTIONS`: classes for axes that `pr
 it here.
 """
 
-from . import _bins, _fields, _layout, _signals, _space, _stats, _triangles
+from . import _bins, _fields, _layout, _signals, _space, _state, _stats, _triangles
 
-_modules = [_bins, _stats, _fields, _signals, _triangles, _space, _layout]
+_modules = [_bins, _stats, _fields, _signals, _triangles, _space, _layout, _state]
 
 MIXINS = [cls for module in _modules for cls in module.MIXINS]
 FIGURE_MIXINS = [cls for module in _modules for cls in getattr(module, "FIGURE_MIXINS", [])]

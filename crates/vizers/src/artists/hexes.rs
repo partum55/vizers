@@ -9,7 +9,7 @@ use crate::layout::{Chart, Extent, Marks};
 use crate::norm::Norm;
 use crate::scene::{Shape, Stroke};
 use crate::stat::{HexBins, hex_bins, quantile};
-use crate::style::Style;
+use crate::style::{Look, Style};
 
 /// Points sorted into hexagons, coloured by how many there are in each, or by a number that they give.
 #[derive(Clone, Debug)]
@@ -234,7 +234,7 @@ impl Artist for Hexes {
         out.push(Shape::filled(Path::polygon(&corners), color));
     }
 
-    fn colors(&self, style: &Style) -> Option<Colors<'_>> {
+    fn colors(&self, style: &Style, _: &Look) -> Option<Colors<'_>> {
         Some(self.shades.colors(style, self.common.alpha))
     }
 }

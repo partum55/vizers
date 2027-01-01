@@ -102,11 +102,6 @@ impl Figure {
         Ok(())
     }
 
-    /// Gives chart `i` the limits of chart `of`, along `x` (0) or `y` (1).
-    fn share(&mut self, i: usize, of: usize, axis: usize) {
-        self.0.share(i, of, axis);
-    }
-
     /// Gives all these charts one axis.
     fn share_all(&mut self, charts: Vec<usize>, axis: usize) {
         self.0.share_all(&charts, axis);

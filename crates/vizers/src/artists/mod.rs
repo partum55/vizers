@@ -14,12 +14,14 @@ mod color_bar;
 mod contours;
 mod error_bars;
 mod events;
+mod gone;
 mod group;
 mod heat;
 mod hexes;
 mod histograms;
 mod line;
 mod mesh;
+mod patch;
 mod pie;
 mod scale;
 mod scatter;
@@ -43,11 +45,13 @@ pub use color_bar::{BarOf, BarPlace, ColorBar, Colors, Edge, SharedBar};
 pub use contours::{Contours, Levels, LineLabels};
 pub use error_bars::ErrorBars;
 pub use events::Events;
+use gone::Gone;
 pub use heat::{Blend, Heat};
 pub use hexes::{Hexes, Reduce};
 pub use histograms::{HistKind, HistLook};
-pub use line::Line;
+pub use line::{Every, Line};
 pub use mesh::Mesh;
+pub use patch::Patch;
 pub use pie::{Pie, PieLabels, Wedge};
 pub use scale::{Shaded, Shades};
 pub use scatter::Scatter;
@@ -63,7 +67,7 @@ use crate::error::{Error, Result};
 use crate::geom::Rect;
 use crate::layout::{Chart, Extent, Limits, Marks};
 use crate::scene::Shape;
-use crate::style::Style;
+use crate::style::{Look, Style};
 
 /// Something that can be in a chart.
 pub trait Artist: Object + Debug + Send + Sync {
@@ -122,7 +126,7 @@ pub trait Artist: Object + Debug + Send + Sync {
     }
 
     /// What a colour bar of it shows, if it draws numbers as colours.
-    fn colors(&self, _style: &Style) -> Option<Colors<'_>> {
+    fn colors(&self, _style: &Style, _look: &Look) -> Option<Colors<'_>> {
         None
     }
 
@@ -259,6 +263,20 @@ impl Axes {
             .last_mut()
             .and_then(|a| a.get_mut())
             .expect("it was just added")
+    }
+
+    /// Takes an artist out. The numbers of the others stay, so nothing is left in its place.
+    pub fn remove(&mut self, i: usize) -> Option<Box<dyn Artist>> {
+        let artist = self
+            .artists
+            .get_mut(i)
+            .filter(|a| a.get::<Gone>().is_none())?;
+        Some(std::mem::replace(artist, Box::new(Gone::new())))
+    }
+
+    /// Whether something was drawn here.
+    pub fn has_data(&self) -> bool {
+        self.artists.iter().any(|a| a.get::<Gone>().is_none())
     }
 
     /// The artist with this number, if it is of this kind.

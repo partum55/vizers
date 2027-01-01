@@ -9,7 +9,7 @@ use crate::matrix::Matrix;
 use crate::norm::Norm;
 use crate::scene::{Shape, Stroke};
 use crate::stat::{Lattice, Streaming, stream_lines};
-use crate::style::{Dash, Style};
+use crate::style::{Dash, Look, Style};
 
 /// Lines that follow a field of arrows, such as the flow around something.
 #[derive(Clone, Debug)]
@@ -277,7 +277,7 @@ impl Artist for Streams {
         true
     }
 
-    fn colors(&self, style: &Style) -> Option<Colors<'_>> {
+    fn colors(&self, style: &Style, _: &Look) -> Option<Colors<'_>> {
         self.numbers.as_ref()?;
         Some(self.shades.colors(style, self.common.alpha))
     }

@@ -10,10 +10,6 @@ readme = "README.md"
 keywords = ["plot", "chart", "matplotlib", "svg", "visualization"]
 categories = ["visualization", "graphics", "science"]
 
-[features]
-# Videos. This compiles Cisco's OpenH264, which is C++, and so needs a C++ compiler.
-mp4 = ["dep:openh264"]
-
 [dependencies]
 delaunator = "1"
 flate2 = "1.1"
@@ -22,7 +18,6 @@ harfrust = "0.16"
 image-webp = "0.2"
 jpeg-encoder = "0.7"
 numers = { version = "2.3", optional = true }
-openh264 = { version = "0.9", optional = true }
 pdf-writer = "0.16"
 png = "0.18"
 rayon = "1.10"

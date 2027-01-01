@@ -11,7 +11,7 @@ use crate::geom::{Path, Point, Rect};
 use crate::layout::{Chart, Extent, FaceLook, Marks};
 use crate::norm::Norm;
 use crate::scene::{Shape, Stroke};
-use crate::style::Style;
+use crate::style::{Look, Style};
 
 /// Points of a sheet in space, row by row.
 #[derive(Clone, Debug, PartialEq)]
@@ -141,10 +141,10 @@ impl Surface {
     }
 
     /// The map of its heights in a style.
-    fn ramp(&self, style: &Style) -> Cow<'_, Colormap> {
+    fn ramp(&self, style: &Style, look: &Look) -> Cow<'_, Colormap> {
         match &self.shades.map {
             Some(map) => Cow::Borrowed(map),
-            None => Cow::Owned(shades(style.look(self.common.series).area, style.paper)),
+            None => Cow::Owned(shades(look.area, style.paper)),
         }
     }
 }
@@ -266,12 +266,12 @@ impl Artist for Surface {
         self.shades.end_at(ends);
     }
 
-    fn colors(&self, style: &Style) -> Option<Colors<'_>> {
+    fn colors(&self, style: &Style, look: &Look) -> Option<Colors<'_>> {
         if self.color.is_some() {
             return None;
         }
         let mut shades = self.shades.clone();
-        shades.map = Some(self.ramp(style).into_owned());
+        shades.map = Some(self.ramp(style, look).into_owned());
         Some(shades.owned_colors(style, self.common.alpha))
     }
 
@@ -284,7 +284,10 @@ impl Artist for Surface {
     }
 
     fn draw(&self, chart: &Chart, marks: &mut Marks) {
-        let (s, map) = (&self.sheet, self.ramp(chart.style));
+        let (s, map) = (
+            &self.sheet,
+            self.ramp(chart.style, &chart.look(&self.common)),
+        );
         // The faces are made transparent, whatever they are coloured by.
         let whole = Common {
             alpha: 1.0,
@@ -324,7 +327,7 @@ impl Artist for Surface {
     }
 
     fn sample(&self, chart: &Chart, area: Rect, out: &mut Vec<Shape>) {
-        let map = self.ramp(chart.style);
+        let map = self.ramp(chart.style, &chart.look(&self.common));
         let one = self.color.map(|c| chart.area_color(Some(c), &self.common));
         let side = area.h;
         let x = area.x + (area.w - side) / 2.0;

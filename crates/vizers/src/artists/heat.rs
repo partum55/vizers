@@ -11,7 +11,7 @@ use crate::layout::{Chart, Extent, Marks, Place};
 use crate::matrix::Matrix;
 use crate::norm::Norm;
 use crate::scene::{Picture, Shape, Stroke};
-use crate::style::Style;
+use crate::style::{Look, Style};
 use crate::text::{CAP, LINE};
 use crate::ticks;
 
@@ -645,7 +645,7 @@ impl Artist for Heat {
         true
     }
 
-    fn colors(&self, style: &Style) -> Option<Colors<'_>> {
+    fn colors(&self, style: &Style, _: &Look) -> Option<Colors<'_>> {
         self.colors
             .is_none()
             .then(|| self.shades.colors(style, self.common.alpha))

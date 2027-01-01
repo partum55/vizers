@@ -277,7 +277,7 @@ impl Shades {
                     steps.filter(|v| (min..=max).contains(v)).collect()
                 }
             }
-            (None, _, Spread::SymLog { threshold, .. }) => {
+            (None, _, Spread::SymLog { threshold, .. } | Spread::Asinh(threshold)) => {
                 each_alone = true;
                 let side = |end: f64| {
                     if end > *threshold {

@@ -1,6 +1,5 @@
 """Matrices, contours and arrows: numbers as colours."""
 
-
 from ._artist import _SHADES, ScalarMappable, only, take
 from ._colorbar import Colorbar, colorbar, extend_parts
 from ._data import many, numbers, values

@@ -1,3 +1,5 @@
+use std::fmt;
+
 use crate::color_names::NAMES;
 use crate::error::{Error, Result};
 
@@ -67,12 +69,70 @@ impl Color {
         }
     }
 
+    /// From red, green, blue and alpha between 0 and 1. What is outside goes to the nearer end.
+    pub fn from_parts(parts: [f64; 4]) -> Self {
+        let [r, g, b, a] = parts.map(|p| (p.clamp(0.0, 1.0) * 255.0).round() as u8);
+        Self { r, g, b, a }
+    }
+
+    /// Red, green, blue and alpha from 0 to 1.
+    pub fn parts(self) -> [f64; 4] {
+        [self.r, self.g, self.b, self.a].map(|p| f64::from(p) / 255.0)
+    }
+
+    /// Hue, saturation and value of red, green and blue, all from 0 to 1.
+    pub fn rgb_to_hsv([r, g, b]: [f64; 3]) -> [f64; 3] {
+        let (most, least) = (r.max(g).max(b), r.min(g).min(b));
+        let range = most - least;
+        if range <= 0.0 {
+            return [0.0, 0.0, most];
+        }
+        let sixths = if r == most {
+            (g - b) / range
+        } else if g == most {
+            2.0 + (b - r) / range
+        } else {
+            4.0 + (r - g) / range
+        };
+        [(sixths / 6.0).rem_euclid(1.0), range / most, most]
+    }
+
+    /// What [`rgb_to_hsv`](Self::rgb_to_hsv) undoes.
+    pub fn hsv_to_rgb([h, s, v]: [f64; 3]) -> [f64; 3] {
+        let sixths = h.rem_euclid(1.0) * 6.0;
+        let part = sixths.fract();
+        let (low, down, up) = (
+            v * (1.0 - s),
+            v * (1.0 - s * part),
+            v * (1.0 - s * (1.0 - part)),
+        );
+        match sixths as u8 {
+            0 => [v, up, low],
+            1 => [down, v, low],
+            2 => [low, v, up],
+            3 => [low, down, v],
+            4 => [up, low, v],
+            _ => [v, low, down],
+        }
+    }
+
     /// This colour, `alpha` times as opaque.
     pub fn fade(self, alpha: f64) -> Self {
         Self {
             a: (f64::from(self.a) * alpha.clamp(0.0, 1.0)).round() as u8,
             ..self
         }
+    }
+}
+
+/// `#2a78d6`, and `#2a78d680` if it is not opaque.
+impl fmt::Display for Color {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "#{:02x}{:02x}{:02x}", self.r, self.g, self.b)?;
+        if self.a < 255 {
+            write!(f, "{:02x}", self.a)?;
+        }
+        Ok(())
     }
 }
 
@@ -91,6 +151,16 @@ impl Paint {
             return Ok(Self::Cycle(i));
         }
         Color::parse(text).map(Self::Fixed)
+    }
+}
+
+/// As [`Paint::parse`] reads it.
+impl fmt::Display for Paint {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Cycle(i) => write!(f, "C{i}"),
+            Self::Fixed(color) => color.fmt(f),
+        }
     }
 }
 
@@ -118,6 +188,36 @@ mod tests {
             assert!(Color::parse(wrong).is_err(), "{wrong}");
         }
         assert_eq!(Paint::parse("C12").unwrap(), Paint::Cycle(12));
+    }
+
+    #[test]
+    fn colours_are_written_as_they_are_read() {
+        for text in ["#2a78d6", "#2a78d680", "C12"] {
+            assert_eq!(Paint::parse(text).unwrap().to_string(), text);
+        }
+        let steel = Color::hex(0x4682b4);
+        assert_eq!(Color::from_parts(steel.parts()), steel);
+    }
+
+    #[test]
+    fn hues_go_round() {
+        // As `colorsys` and matplotlib have them.
+        assert_eq!(Color::rgb_to_hsv([1.0, 0.0, 0.0]), [0.0, 1.0, 1.0]);
+        assert_eq!(Color::rgb_to_hsv([0.0, 0.0, 0.5]), [2.0 / 3.0, 1.0, 0.5]);
+        assert_eq!(Color::rgb_to_hsv([0.3; 3]), [0.0, 0.0, 0.3]);
+        for rgb in [
+            [0.1, 0.5, 0.9],
+            [0.9, 0.2, 0.3],
+            [0.4, 0.7, 0.1],
+            [0.0; 3],
+            [0.6, 0.1, 0.8],
+        ] {
+            let back = Color::hsv_to_rgb(Color::rgb_to_hsv(rgb));
+            assert!(
+                back.iter().zip(rgb).all(|(a, b)| (a - b).abs() < 1e-12),
+                "{rgb:?}"
+            );
+        }
     }
 
     #[test]

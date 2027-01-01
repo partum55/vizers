@@ -9,7 +9,7 @@ use crate::layout::{Chart, Extent, Marks};
 use crate::matrix::Matrix;
 use crate::norm::Norm;
 use crate::scene::Shape;
-use crate::style::Style;
+use crate::style::{Look, Style};
 
 /// An arrow at each place, such as the wind on a map.
 #[derive(Clone, Debug)]
@@ -316,7 +316,7 @@ impl Artist for Arrows {
         true
     }
 
-    fn colors(&self, style: &Style) -> Option<Colors<'_>> {
+    fn colors(&self, style: &Style, _: &Look) -> Option<Colors<'_>> {
         self.numbers.as_ref()?;
         Some(self.shades.colors(style, self.common.alpha))
     }

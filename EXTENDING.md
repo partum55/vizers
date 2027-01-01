@@ -22,7 +22,8 @@ several people can add some at once without touching the same lines.
    arguments and `only` to refuse what is not there: an argument is never ignored in silence. `self._add(Class, index, look)`
    wraps the artist. If one call makes several, wrap each with `self._add_one(...)` and end with
    `self.figure._core.settle(self._index)`.
-4. **Tests:** unit tests beside the Rust code and `tests/test_<group>.py`. **Words:** a line in `COMPATIBILITY.md` and in
+4. **Tests:** unit tests beside the Rust code, `tests/test_<group>.py`, and one chart in `crates/vizers/examples/both.rs` with its
+   twin in `tests/test_both_languages.py`, which have to give the same files. **Words:** a line in `COMPATIBILITY.md` and in
    `CHANGELOG.md` under `Unreleased`.
 5. **The list:** in `docs/matplotlib.toml`, which has every name of matplotlib, the state of the new one goes from `open ...` to
    `yes Type::item`, where `Type::item` is how a Rust program does the same. `tests/test_compatibility.py` fails until it is so.
