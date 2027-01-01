@@ -6,14 +6,25 @@ use pyo3::prelude::*;
 use vizers::{Artist, Bars, Histogram, Line, Marker, Scatter};
 
 use crate::convert::{Floats, Painted, Values, dash, fixed, paints, size, wrong};
-use crate::{Figure, added};
+use crate::{Figure, added, stats};
 
 /// Sets one thing of an artist. Gives `false` if it has no such thing, or is of another kind.
 pub type Setter = fn(&mut (dyn Artist + 'static), &str, &Bound<'_, PyAny>) -> PyResult<bool>;
 
-pub const SETTERS: &[Setter] = &[common, line, scatter, bars];
+pub const SETTERS: &[Setter] = &[
+    common,
+    line,
+    scatter,
+    bars,
+    stats::boxes,
+    stats::violins,
+    stats::error_bars,
+    stats::area,
+    stats::stems,
+    stats::wedge,
+];
 
-fn marker(value: &Bound<'_, PyAny>) -> PyResult<Marker> {
+pub fn marker(value: &Bound<'_, PyAny>) -> PyResult<Marker> {
     Marker::parse(&value.extract::<String>()?).map_err(wrong)
 }
 
@@ -38,15 +49,21 @@ fn line(
     key: &str,
     value: &Bound<'_, PyAny>,
 ) -> PyResult<bool> {
-    let Some(a) = artist.get_mut::<Line>() else {
-        return Ok(false);
-    };
+    match artist.get_mut::<Line>() {
+        Some(a) => set_line(a, key, value),
+        None => Ok(false),
+    }
+}
+
+/// Sets one thing of a line, which may be a part of another artist.
+pub fn set_line(a: &mut Line, key: &str, value: &Bound<'_, PyAny>) -> PyResult<bool> {
     match key {
         "color" => a.color = Some(value.extract::<Painted>()?.0),
         "width" => a.width = Some(size(value)?),
         "dash" => a.dash = Some(dash(value)?),
         "marker" => a.marker = Some(marker(value)?),
         "size" => a.marker_size = Some(size(value)?),
+        "steps" => a.steps = Some(stats::steps(value)?),
         "data" => {
             let (x, y): (Floats, Floats) = value.extract()?;
             a.set_data(x.0, y.0).map_err(wrong)?;
@@ -102,7 +119,7 @@ fn bars(
     Ok(true)
 }
 
-fn drop_ref<T>(_: &mut T) {}
+pub fn drop_ref<T>(_: &mut T) {}
 
 #[pymethods]
 impl Figure {
@@ -121,6 +138,18 @@ impl Figure {
     fn bars(&mut self, ax: usize, x: Values, height: Values, own_color: bool) -> PyResult<usize> {
         let ax = self.axes(ax)?;
         ax.bar(x.0, height.0).map_err(wrong)?;
+        Ok(added(ax, own_color))
+    }
+
+    fn bars_across(
+        &mut self,
+        ax: usize,
+        y: Values,
+        width: Values,
+        own_color: bool,
+    ) -> PyResult<usize> {
+        let ax = self.axes(ax)?;
+        ax.barh(y.0, width.0).map_err(wrong)?;
         Ok(added(ax, own_color))
     }
 
