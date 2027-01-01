@@ -6,6 +6,7 @@
 
 mod areas;
 mod bars;
+mod bars3;
 mod boxes;
 mod error_bars;
 mod group;
@@ -13,6 +14,7 @@ mod line;
 mod pie;
 mod scatter;
 mod stems;
+mod surface;
 mod violins;
 
 use std::any::Any;
@@ -20,12 +22,14 @@ use std::fmt::Debug;
 
 pub use areas::Area;
 pub use bars::Bars;
+pub use bars3::Bars3;
 pub use boxes::Boxes;
 pub use error_bars::ErrorBars;
 pub use line::Line;
 pub use pie::{Pie, PieLabels, Wedge};
 pub use scatter::Scatter;
 pub use stems::Stems;
+pub use surface::{Sheet, Surface, Wires};
 pub use violins::{Side, Violins};
 
 use crate::axes::Axes;

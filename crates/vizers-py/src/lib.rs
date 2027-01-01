@@ -3,6 +3,7 @@
 
 mod artists;
 mod convert;
+mod space;
 mod stats;
 
 use pyo3::exceptions::{PyIndexError, PyValueError};
@@ -25,7 +26,11 @@ impl Figure {
 
     fn axis(&mut self, ax: usize, i: usize) -> PyResult<&mut Axis> {
         let ax = self.axes(ax)?;
-        Ok(if i == 0 { &mut ax.x } else { &mut ax.y })
+        Ok(match i {
+            0 => &mut ax.x,
+            1 => &mut ax.y,
+            _ => &mut ax.z,
+        })
     }
 
     fn scene(
@@ -136,7 +141,7 @@ impl Figure {
         Ok(())
     }
 
-    /// Sets one thing of an axis: 0 for `x`, 1 for `y`.
+    /// Sets one thing of an axis: 0 for `x`, 1 for `y`, 2 for `z`.
     fn set_axis(
         &mut self,
         ax: usize,
@@ -231,5 +236,6 @@ fn _vizers(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Figure>()?;
     m.add_function(wrap_pyfunction!(histogram, m)?)?;
     m.add_function(wrap_pyfunction!(check_style, m)?)?;
+    m.add_function(wrap_pyfunction!(space::mapped, m)?)?;
     Ok(())
 }

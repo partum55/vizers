@@ -90,6 +90,41 @@ plt.bar(t['city'], t['n'])
 plt.plot(t.n)
 plt.scatter(t.index, t.n)
 """,
+    "a surface": """
+fig = plt.figure(figsize=(8, 6))
+ax = fig.add_subplot(111, projection='3d')
+X, Y = np.meshgrid(np.arange(-5, 5, 0.25), np.arange(-5, 5, 0.25))
+Z = np.sin(np.sqrt(X**2 + Y**2))
+surf = ax.plot_surface(X, Y, Z, cmap='viridis', linewidth=0, antialiased=False, vmin=-1, vmax=1)
+ax.set_zlim(-1.01, 1.01)
+ax.set_xlabel('X'); ax.set_ylabel('Y'); ax.set_zlabel('Z')
+ax.view_init(elev=20, azim=45)
+assert (ax.elev, ax.azim) == (20, 45)
+assert tuple(ax.get_zlim()) == (-1.01, 1.01)
+""",
+    "a wireframe": """
+fig, ax = plt.subplots(subplot_kw={'projection': '3d'})
+X, Y = np.meshgrid(x, x)
+ax.plot_wireframe(X, Y, X * Y, rstride=2, cstride=2, color='k', linewidth=0.5)
+ax.set_box_aspect((1, 1, 1))
+""",
+    "lines and points in space": """
+ax = plt.axes(projection='3d')
+t = np.linspace(0, 10, 50)
+ax.plot(np.cos(t), np.sin(t), t, 'r--', lw=1, label='curve')
+ax.plot(t, t, zs=0)
+ax.scatter(np.cos(t), np.sin(t), t, c=t, cmap='plasma', marker='^', s=20, label='points')
+ax.scatter(0, 0, 5, color='red')
+ax.set_title('3D'); ax.legend(); ax.set_proj_type('ortho')
+plt.xlabel('x')
+""",
+    "bars in space": """
+ax = plt.figure().add_subplot(projection='3d')
+X, Y = (v.ravel() for v in np.meshgrid(np.arange(4), np.arange(3)))
+ax.bar3d(X, Y, np.zeros_like(X), 0.8, 0.8, X + Y + 1, shade=True, color='steelblue')
+ax.set_xticks([0, 1, 2, 3], ['a', 'b', 'c', 'd'])
+ax.set_zticks([0, 2, 4])
+""",
 }  # fmt: skip
 
 NOT_YET = {
@@ -101,7 +136,8 @@ NOT_YET = {
     "twinx": "fig, ax = plt.subplots(); ax.twinx()",
     "dates": "plt.plot(np.array(['2026-01-01', '2026-01-02'], dtype='datetime64[D]'), [1, 2])",
     "colour map": "plt.scatter(x, x, c=x, cmap='viridis')",
-    "3D": "plt.figure().add_subplot(projection='3d')",
+    "polar": "plt.figure().add_subplot(projection='polar')",
+    "contours in space": "plt.figure().add_subplot(projection='3d').contour(*np.meshgrid(x, x), np.eye(5))",
     "rcParams": "plt.rcParams['font.size'] = 12",
     "font size": "plt.title('T', fontsize=20)",
     "error bars of bars": "plt.bar(x, x, yerr=.1)",

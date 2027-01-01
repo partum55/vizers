@@ -1,5 +1,6 @@
 //! Every line and letter of a figure.
 
+use super::around;
 use super::bodies::Bodies;
 use super::limits::Limits;
 use super::measure::{
@@ -345,74 +346,12 @@ impl Chart<'_> {
         ));
 
         let size = self.style.text_size;
-        let middle = at([0.5; 3]);
-        for i in 0..3 {
-            // Along the edge that is in front on the floor, and for heights along the one on the left.
-            let mut edge = [1.0 - back[0], 1.0 - back[1], back[2]];
-            if i == 2 {
-                let (a, b) = ([back[0], 1.0 - back[1], 0.5], [1.0 - back[0], back[1], 0.5]);
-                edge = if at(a).x < at(b).x { a } else { b };
-            }
-            let on_edge = |u: f64| {
-                let mut p = edge;
-                p[i] = u;
-                at(p)
-            };
-            let (a, b, center) = (on_edge(0.0), on_edge(1.0), on_edge(0.5));
-            let (dx, dy) = (b.x - a.x, b.y - a.y);
-            let long = dx.hypot(dy);
-            // An edge that is seen from its end has no room for numbers.
-            if long < 3.0 * size {
-                continue;
-            }
-            // Away from the edge, on the side where the box is not.
-            let (mut nx, mut ny) = (-dy / long, dx / long);
-            if nx * (center.x - middle.x) + ny * (center.y - middle.y) < 0.0 {
-                (nx, ny) = (-nx, -ny);
-            }
-            let out_by = |p: Point, d: f64| Point::new(p.x + nx * d, p.y + ny * d);
-            // A word goes with its near side to the edge, so that at a corner the numbers of two edges part.
-            let (across, down) = ((nx * 2.5).clamp(-1.0, 1.0), (ny * 2.5).clamp(-1.0, 1.0));
-            let gap = 0.5 * size;
-            let mut widest: f64 = 0.0;
-            let mut last: Option<(Point, f64)> = None;
-            for t in &self.m.ticks[i] {
-                let (width, height) = (t.line.width, CAP * size);
-                let near = out_by(on_edge(t.unit), gap);
-                let p = Point::new(near.x + across * width / 2.0, near.y + down * height / 2.0);
-                // Far ends of a perspective have room for fewer numbers.
-                let touches = last.is_some_and(|(q, w)| {
-                    (p.x - q.x).abs() < (width + w) / 2.0 + 0.35 * size
-                        && (p.y - q.y).abs() < 1.15 * size
-                });
-                if touches {
-                    continue;
-                }
-                last = Some((p, width));
-                widest = widest.max((nx * across * width) + (ny * down * height));
-                let base = Point::new(p.x, p.y + height / 2.0);
-                write(out, &t.line, base, 0.5, self.style.muted);
-            }
-            if let Some(label) = &self.m.label[i] {
-                // Along the edge: that of the heights reads up, and the others from left to right.
-                let (rx, ry) = if (i == 2 && dy > 0.0) || (i < 2 && dx < 0.0) {
-                    (-dx, -dy)
-                } else {
-                    (dx, dy)
-                };
-                let turn = (-ry).atan2(rx).to_degrees();
-                let (sin, cos) = turn.to_radians().sin_cos();
-                let p = out_by(center, gap + widest + gap + CAP * size / 2.0);
-                let half = CAP * size / 2.0;
-                write_turned(
-                    out,
-                    label,
-                    Point::new(p.x + half * sin, p.y + half * cos),
-                    0.5,
-                    self.style.muted,
-                    turn,
-                );
-            }
+        for word in around::words(&self.space, &self.m.ticks, &self.m.label, size) {
+            // From the middle of the capitals to the line that they stand on.
+            let (sin, cos) = word.turn.to_radians().sin_cos();
+            let half = CAP * size / 2.0;
+            let base = Point::new(word.middle.x + half * sin, word.middle.y + half * cos);
+            write_turned(out, word.line, base, 0.5, self.style.muted, word.turn);
         }
     }
 

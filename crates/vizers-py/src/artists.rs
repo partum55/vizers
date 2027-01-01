@@ -22,6 +22,7 @@ pub const SETTERS: &[Setter] = &[
     stats::area,
     stats::stems,
     stats::wedge,
+    crate::space::bodies,
 ];
 
 pub fn marker(value: &Bound<'_, PyAny>) -> PyResult<Marker> {

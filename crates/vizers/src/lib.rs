@@ -25,8 +25,8 @@ mod ticks;
 
 pub use animation::{Animation, Frame, frames};
 pub use artists::{
-    Area, Artist, Bars, Boxes, Common, ErrorBars, Line, Object, Pie, PieLabels, Scatter, Scope,
-    Side, Stems, Violins, Wedge,
+    Area, Artist, Bars, Bars3, Boxes, Common, ErrorBars, Line, Object, Pie, PieLabels, Scatter,
+    Scope, Sheet, Side, Stems, Surface, Violins, Wedge, Wires,
 };
 pub use axes::{Align, Axes, Cell, Corner, Legend};
 pub use axis::{Axis, Ticks};

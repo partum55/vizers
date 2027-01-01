@@ -11,4 +11,6 @@ All notable changes to this project will be documented in this file.
 - The styles `simple`, `dark`, `mono` and `minimal`, and styles of your own.
 - PNG with transparency and its size in inches, and SVG with text as outlines.
 - Box plots, violins, error bars, bands, stacked areas, pies and rings, bars that lie, steps and stems.
-- In Rust, 3D lines and points in an exact order, and animated PNG.
+- Charts in space with `projection="3d"`: lines, points, surfaces, wireframes and boxes. What is in front hides what is behind,
+  also where surfaces cross, in PNG and SVG alike.
+- In Rust, animated PNG.

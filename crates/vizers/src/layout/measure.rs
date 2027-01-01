@@ -1,5 +1,6 @@
 //! How much room words need, and where that leaves the charts.
 
+use super::around;
 use super::limits::Limits;
 use crate::artists::{Artist, Bars, Line};
 use crate::axes::{Axes, Cell, Legend};
@@ -359,14 +360,14 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64) -> Measure
 
     let mut margin = [0.0_f64; 4];
     let (mut beside, mut drop) = (0.0, TICK_GAP);
-    if flat {
-        for (i, axis) in [(0, &ax.x), (1, &ax.y)] {
-            if axis.hide_labels {
-                ticks[i]
-                    .iter_mut()
-                    .for_each(|t| t.line = text::line("", size, Weight::Regular));
-            }
+    for (i, marks) in ticks.iter_mut().enumerate() {
+        if ax.axis(i).hide_labels {
+            marks
+                .iter_mut()
+                .for_each(|t| t.line = text::line("", size, Weight::Regular));
         }
+    }
+    if flat {
         let widest = ticks[1].iter().map(|t| t.line.width).fold(0.0, f64::max);
         margin[0] = if widest > 0.0 { widest + TICK_GAP } else { 0.0 };
         beside = margin[0] + (LINE + 0.2) * size;
@@ -435,14 +436,8 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64) -> Measure
             margin[0] = margin[0].max(beside);
         }
     }
-    if !flat {
-        // The box turns, and the words around it with it, so there is room for any of them on each side.
-        let widest = |i: usize| ticks[i].iter().map(|t| t.line.width).fold(0.0, f64::max);
-        let named = |i: usize| if label[i].is_some() { 1.5 * size } else { 0.0 };
-        let floor = widest(0).max(widest(1)) / 2.0 + 0.5 * size;
-        let side = floor.max(widest(2) + 0.6 * size + named(2));
-        let below = 1.6 * size + named(0).max(named(1)) / 2.0;
-        margin = [side, 0.6 * size, side, below];
+    if let View::Orbit(camera) = ax.view {
+        margin = around::margin(camera, (w, h), &ticks, &label, size);
     }
     let shown = ax
         .artists
