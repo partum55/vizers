@@ -4,15 +4,23 @@
 //! A new kind of chart is a file here: a struct that implements [`Artist`], its setters, and an `impl Axes` with the function
 //! that adds it. Nothing else in the core knows what kinds there are.
 
+mod arrows;
 mod bars;
+mod contours;
+mod heat;
 mod line;
+mod scale;
 mod scatter;
 
 use std::any::Any;
 use std::fmt::Debug;
 
+pub use arrows::{Arrows, Length, Pivot};
 pub use bars::Bars;
+pub use contours::{Contours, Levels, LineLabels};
+pub use heat::{Blend, Heat};
 pub use line::Line;
+pub use scale::{ColorBar, Shaded, Shades};
 pub use scatter::Scatter;
 
 use crate::axes::Axes;
@@ -60,6 +68,11 @@ pub trait Artist: Object + Debug + Send + Sync {
     /// How far its words reach beyond the chart: left, above, right and below. `size` is that of the chart, both in points.
     fn room(&self, _limits: &Limits, _style: &Style, _size: (f64, f64)) -> [f64; 4] {
         [0.0; 4]
+    }
+
+    /// Whether it covers the chart like a picture, so that there is no grid and no line under it.
+    fn covers(&self) -> bool {
+        false
     }
 
     /// The room that it needs beside the chart, such as for a colour bar.

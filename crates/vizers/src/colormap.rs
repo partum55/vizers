@@ -182,6 +182,25 @@ impl Color {
     pub fn is_light(self) -> bool {
         to_oklab(self)[0] > 0.67
     }
+
+    /// This colour, blended with `other` until its lightness is well away from that of `paper`.
+    pub(crate) fn apart_from(self, paper: Self, other: Self) -> Self {
+        let far = |c: Self| (to_oklab(c)[0] - to_oklab(paper)[0]).abs() > 0.3;
+        let blends = (0..=10).map(|k| other.fade(f64::from(k) / 10.0).over(self));
+        blends.into_iter().find(|c| far(*c)).unwrap_or(other)
+    }
+
+    /// What is seen where this lies on `below`, which is opaque.
+    pub(crate) fn over(self, below: Self) -> Self {
+        let part = f64::from(self.a) / 255.0;
+        let mix = |a: u8, b: u8| (f64::from(a) * part + f64::from(b) * (1.0 - part)).round() as u8;
+        Self {
+            r: mix(self.r, below.r),
+            g: mix(self.g, below.g),
+            b: mix(self.b, below.b),
+            a: 255,
+        }
+    }
 }
 
 fn parse(hex: &str) -> Vec<Color> {
