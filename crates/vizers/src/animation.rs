@@ -495,7 +495,11 @@ mod tests {
         let film = Film::new(&[figure.clone(), figure.clone()], 25.0).unwrap();
         assert!(film.to_bytes(Format::Gif).unwrap().starts_with(b"GIF89a"));
         assert!(film.to_bytes(Format::Apng).unwrap().starts_with(b"\x89PNG"));
-        assert_eq!(film.to_bytes(Format::Mp4).is_ok(), cfg!(feature = "mp4"));
+        assert!(
+            film.to_bytes(Format::Mp4)
+                .unwrap()
+                .starts_with(b"\0\0\0\x20ftyp")
+        );
         assert!(Format::of("a.webp".as_ref()).is_err());
         assert!(Film::new(&[], 25.0).is_err());
         assert!(Film::new(&[figure.clone()], f64::NAN).is_err());

@@ -3,7 +3,7 @@
 
 use pyo3::exceptions::PyIndexError;
 use pyo3::prelude::*;
-use vizers::{Artist, Bars, Bins, Line, Marker, Scatter};
+use vizers::{Artist, Bars, Bins, Line, Marker, Paint, Scatter};
 
 use crate::convert::{Floats, Painted, Values, dash, fixed, paints, size, wrong};
 use crate::{Figure, added, fields, marks, stats};
@@ -35,6 +35,7 @@ pub const SETTERS: &[Setter] = &[
     stats::stems,
     stats::wedge,
     crate::space::bodies,
+    crate::state::patch,
 ];
 
 pub fn marker(value: &Bound<'_, PyAny>) -> PyResult<Marker> {
@@ -76,13 +77,14 @@ pub fn set_line(a: &mut Line, key: &str, value: &Bound<'_, PyAny>) -> PyResult<b
         "dash" => a.dash = Some(dash(value)?),
         "marker" => a.marker = Some(marker(value)?),
         "size" => a.marker_size = Some(size(value)?),
+        "steps" if value.is_none() => a.steps = None,
         "steps" => a.steps = stats::steps(value)?,
         "round" => a.round = value.extract()?,
         "data" => {
             let (x, y): (Floats, Floats) = value.extract()?;
             a.set_data(x.0, y.0).map_err(wrong)?;
         }
-        _ => return marks::set_markers(&mut a.markers, key, value),
+        _ => return crate::state::markers(a, key, value),
     }
     Ok(true)
 }
@@ -122,6 +124,11 @@ fn bars(
     match key {
         "color" => a.colors = vec![value.extract::<Painted>()?.0],
         "colors" => drop_ref(a.colors(paints(value)?).map_err(wrong)?),
+        "one_color" => {
+            let (i, color): (usize, Painted) = value.extract()?;
+            let usual = Paint::Cycle(a.common.series);
+            stats::set_one(&mut a.colors, a.x.len(), usual, i, color.0)?;
+        }
         "bottom" => drop_ref(a.bottom(value.extract::<Floats>()?.0).map_err(wrong)?),
         "widths" => drop_ref(a.widths(value.extract::<Floats>()?.0).map_err(wrong)?),
         "from_edge" => a.from_edge = value.extract()?,

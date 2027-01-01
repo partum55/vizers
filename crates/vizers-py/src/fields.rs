@@ -27,7 +27,7 @@ fn shaded<'a>(artist: &'a mut (dyn Artist + 'static)) -> Option<&'a mut dyn Shad
 #[derive(Clone, PartialEq)]
 pub struct Map(vizers::Colormap);
 
-fn parts(c: Color) -> (f64, f64, f64, f64) {
+pub fn parts(c: Color) -> (f64, f64, f64, f64) {
     let part = |v: u8| f64::from(v) / 255.0;
     (part(c.r), part(c.g), part(c.b), part(c.a))
 }
@@ -138,12 +138,28 @@ pub fn colormap(value: &Bound<'_, PyAny>) -> PyResult<Colormap> {
 
 /// A kind with its numbers, the limits, and whether values are kept inside them.
 fn norm(value: &Bound<'_, PyAny>) -> PyResult<Norm> {
-    let (kind, numbers, min, max, clip): (String, Vec<f64>, Option<f64>, Option<f64>, bool) =
-        value.extract()?;
+    type Parts<'py> = (String, Bound<'py, PyAny>, Option<f64>, Option<f64>, bool);
+    let (kind, numbers, min, max, clip): Parts<'_> = value.extract()?;
+    if kind == "function" {
+        let function = numbers.unbind();
+        // It is asked only when the limits are known, from any thread. What is wrong in it is a number that there is not.
+        let norm = Norm::by(move |v| {
+            Python::attach(|py| {
+                let found = function.bind(py).call1((v,)).and_then(|v| v.extract());
+                found.unwrap_or(f64::NAN)
+            })
+        });
+        return Ok(Norm {
+            clip,
+            ..norm.between(min, max)
+        });
+    }
+    let numbers: Vec<f64> = numbers.extract()?;
     let norm = match (kind.as_str(), numbers.as_slice()) {
         ("linear", []) => Norm::default(),
         ("log", []) => Norm::log(),
         ("symlog", &[threshold, scale]) => Norm::symlog(threshold, scale),
+        ("asinh", &[width]) => Norm::asinh(width),
         ("power", &[gamma]) => Norm::power(gamma),
         ("two slopes", &[center]) => Norm::two_slopes(center),
         ("centered", &[center]) => Norm::centered(center),

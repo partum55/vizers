@@ -4,11 +4,43 @@ use crate::color::Paint;
 use crate::data::{Data, alike};
 use crate::error::Result;
 use crate::geom::{Path, Point, Rect, thin};
-use crate::layout::{Chart, Extent, MarkerLook, MarkerStyle, Marks, Place};
+use crate::layout::{Chart, Extent, MarkerLook, Marks, Place};
 use crate::scene::{Shape, Stroke};
 use crate::stat::Steps;
 use crate::style::{Dash, LineFormat, Marker, Style};
 use crate::tween;
+
+/// Which of many points have something, such as a marker.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Every {
+    /// Every so many points, from one on.
+    Nth {
+        first: usize,
+        step: usize,
+    },
+    At(Vec<usize>),
+}
+
+impl Default for Every {
+    fn default() -> Self {
+        Self::Nth { first: 0, step: 1 }
+    }
+}
+
+impl Every {
+    pub fn holds(&self, i: usize) -> bool {
+        match self {
+            Self::Nth { first, step } => i >= *first && (i - first).is_multiple_of((*step).max(1)),
+            Self::At(places) => places.contains(&i),
+        }
+    }
+}
+
+impl From<usize> for Every {
+    fn from(step: usize) -> Self {
+        Self::Nth { first: 0, step }
+    }
+}
 
 /// Points joined in their order. What is not finite is a gap.
 #[derive(Clone, Debug, PartialEq)]
@@ -22,9 +54,15 @@ pub struct Line {
     pub dash: Option<Dash>,
     pub marker: Option<Marker>,
     pub marker_size: Option<f64>,
-    pub markers: MarkerStyle,
     /// Whether its ends and corners are round. By itself a solid line has them round, and a dashed one has not.
     pub round: Option<bool>,
+    /// The colour inside the markers: that of the line where absent, and nothing if it is see-through.
+    pub marker_face: Option<Paint>,
+    /// The colour around the markers: that of the slide where absent, which parts them from each other.
+    pub marker_edge: Option<Paint>,
+    pub marker_edge_width: Option<f64>,
+    /// Which points have markers.
+    pub every: Every,
     /// Joins the points by steps in place of straight lines.
     pub steps: Option<Steps>,
     pub common: Common,
@@ -75,6 +113,34 @@ impl Line {
         self
     }
 
+    /// The colour inside the markers. With a see-through one they are outlines in the colour of the line.
+    pub fn marker_face(&mut self, color: impl Into<Paint>) -> &mut Self {
+        self.marker_face = Some(color.into());
+        self
+    }
+
+    /// A line around the markers, this wide in points.
+    pub fn marker_edge(&mut self, color: impl Into<Paint>, width: f64) -> &mut Self {
+        (self.marker_edge, self.marker_edge_width) = (Some(color.into()), Some(width));
+        self
+    }
+
+    /// Markers only at every so many points, or at some: `line.every(10)`, `line.every(Every::At(vec![0, 7]))`.
+    pub fn every(&mut self, every: impl Into<Every>) -> &mut Self {
+        self.every = every.into();
+        self
+    }
+
+    /// The width in a style.
+    pub fn width_in(&self, style: &Style) -> f64 {
+        self.width.unwrap_or(style.line_width)
+    }
+
+    /// The diameter of the markers in a style.
+    pub fn marker_size_in(&self, style: &Style) -> f64 {
+        self.marker_size.unwrap_or(style.marker_size)
+    }
+
     /// Other points in space in place of these.
     pub fn set_data3(&mut self, x: Vec<f64>, y: Vec<f64>, z: Vec<f64>) -> Result<()> {
         same_length(("x", x.len()), ("y", y.len()))?;
@@ -117,7 +183,7 @@ impl Axes {
     fn add_line(&mut self, x: Vec<f64>, y: Vec<f64>, z: Option<Vec<f64>>) -> &mut Line {
         let common = self.common(2.0);
         let (color, width, dash, marker, marker_size, steps) = Default::default();
-        let (markers, round) = Default::default();
+        let (marker_face, marker_edge, marker_edge_width, every, round) = Default::default();
         self.add(Line {
             x,
             y,
@@ -127,7 +193,10 @@ impl Axes {
             dash,
             marker,
             marker_size,
-            markers,
+            marker_face,
+            marker_edge,
+            marker_edge_width,
+            every,
             round,
             steps,
             common,
@@ -137,11 +206,11 @@ impl Axes {
 
 impl Line {
     fn stroke(&self, chart: &Chart) -> Option<Stroke> {
-        let width = self.width.unwrap_or(chart.style.line_width);
+        let width = self.width_in(chart.style);
         let dash = self
             .dash
             .clone()
-            .unwrap_or_else(|| chart.style.look(self.common.series).dash);
+            .unwrap_or_else(|| chart.look(&self.common).dash);
         (dash != Dash::None && width > 0.0).then(|| Stroke {
             color: chart.color(self.color, &self.common),
             width,
@@ -151,14 +220,26 @@ impl Line {
     }
 
     fn marker_look(&self, chart: &Chart, most: f64) -> Option<MarkerLook> {
-        let size = self
-            .marker_size
-            .unwrap_or(chart.style.marker_size)
-            .min(most);
-        self.marker.map(|marker| {
-            let color = chart.color(self.color, &self.common);
-            chart.marker_as(&self.markers, marker, size, color)
-        })
+        let size = self.marker_size_in(chart.style).min(most);
+        let color = chart.color(self.color, &self.common);
+        let mut look = chart.marker(self.marker?, size, color);
+        let edge = self
+            .marker_edge
+            .map(|edge| chart.color(Some(edge), &self.common));
+        let width = self.marker_edge_width;
+        if look.fill.is_none() {
+            // Only strokes.
+            look.stroke = Some(Stroke::solid(edge.unwrap_or(color), width.unwrap_or(1.6)));
+            return Some(look);
+        }
+        if let Some(face) = self.marker_face {
+            look.fill = Some(chart.color(Some(face), &self.common)).filter(|c| c.a > 0);
+        }
+        if edge.is_some() || width.is_some() || look.fill.is_none() {
+            look.stroke = Some(Stroke::solid(edge.unwrap_or(color), width.unwrap_or(1.2)))
+                .filter(|s| s.color.a > 0);
+        }
+        Some(look)
     }
 }
 
@@ -224,9 +305,8 @@ impl Artist for Line {
             }
         }
         if let Some(look) = self.marker_look(chart, f64::INFINITY) {
-            let shown = (0..self.x.len()).filter(|&i| {
-                self.markers.every.has(i) && chart.holds([self.x[i], self.y[i], z(i)])
-            });
+            let shown = (0..self.x.len())
+                .filter(|&i| self.every.holds(i) && chart.holds([self.x[i], self.y[i], z(i)]));
             chart.markers(&look, shown.filter_map(|i| places[i]).collect(), marks);
         }
     }

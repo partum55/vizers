@@ -1,10 +1,8 @@
 """Lines at limits, spans, filled areas, arrows, labels of bars and pies, tables and patterns."""
 
-from types import SimpleNamespace
-
-from . import _vizers
-from ._artist import Artist, BarContainer, Line2D, only, take
+from ._artist import Artist, BarContainer, only, take
 from ._data import flat, many, numbers, parse_format
+from ._state import CollectionState, PatchState
 from ._text import FONT, _Fonts, _one_name
 
 _LINE = {"color": "color", "linewidth": "width", "linestyle": "dash"}
@@ -30,15 +28,19 @@ class Guide(Artist):
     set_xdata = set_ydata
 
 
-class Span(Artist):
-    """A band across the chart."""
-
-    _keys = Artist._keys | _FACE | {"linewidth": "width", "color": "color", "fill": "hollow"}
+class _Filled:
+    """What `fill=False` says to the areas here."""
 
     def _put_all(self, given):
         if "hollow" in given:
             given["hollow"] = not given["hollow"]
         super()._put_all(given)
+
+
+class Span(PatchState, _Filled, Artist):
+    """A band across the chart."""
+
+    _keys = Artist._keys | _FACE | {"linewidth": "width", "color": "color", "fill": "hollow"}
 
 
 class Segments(Artist):
@@ -55,15 +57,16 @@ class Segments(Artist):
         super()._put_all(given)
 
 
-class Polygon(Artist):
-    """An area, or several in one look."""
+class Polygon(PatchState, _Filled, Artist):
+    """An area of `fill`."""
 
     _keys = Artist._keys | _FACE | {"color": "color", "fill": "hollow"}
 
-    def _put_all(self, given):
-        if "hollow" in given:
-            given["hollow"] = not given["hollow"]
-        super()._put_all(given)
+
+class Pieces(CollectionState, _Filled, Artist):
+    """The bars of `broken_barh`."""
+
+    _keys = Polygon._keys
 
 
 class FancyArrow(Artist):
@@ -275,7 +278,7 @@ class Marking:
         y, high = (float(v) for v in yrange)
         y -= {"bottom": 0.0, "center": high / 2, "top": high}[align]
         pieces = [(float(x), float(w)) for x, w in xranges]
-        return self._add(Polygon, self.figure._core.broken_bar(self._index, pieces, y, y + high), look)
+        return self._add(Pieces, self.figure._core.broken_bar(self._index, pieces, y, y + high), look)
 
     def arrow(
         self,
@@ -423,26 +426,6 @@ class Marking:
         if labelcolor is not None:
             options["color"] = labelcolor
         Q.figure._core.arrow_key(Q.axes._index, Q._index, float(U), str(label), options)
-
-
-def _alone(kind, name, make, given):
-    """An artist that is in no chart: a sample for a legend."""
-    core = _vizers.Figure()
-    core.add_subplot(1, 1, 1, 1)
-    axes = SimpleNamespace(figure=SimpleNamespace(_core=core), _index=0)
-    look = take(name, given, kind._keys)
-    artist = kind(axes, make(core), str(look.get("label", "")))
-    artist._put_all(look)
-    return artist
-
-
-def patch(name, **given):
-    corners = numbers([0, 1, 1]), numbers([0, 0, 1])
-    return _alone(Polygon, name, lambda core: core.fill(0, *corners), given)
-
-
-def line(xdata=(), ydata=(), **given):
-    return _alone(Line2D, "Line2D", lambda core: core.line(0, flat(xdata), flat(ydata)), given)
 
 
 MIXINS = [Marking]

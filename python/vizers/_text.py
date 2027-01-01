@@ -1,6 +1,10 @@
 """What is written in a chart and on a figure: titles, names of axes, legends, text and annotations."""
 
-from ._artist import Artist, _setter, take
+import copy
+from types import SimpleNamespace
+
+from . import _vizers
+from ._artist import Artist, Line2D, _setter, take
 
 # What can be asked of letters, by the names of the core.
 FONT = {
@@ -116,9 +120,7 @@ class Text(_Fonts, Artist):
         "arrowprops": "arrow",
     }
 
-    def __init__(self, axes, index, label):
-        super().__init__(axes, index, label)
-        self._text, self._at = "", (0.0, 0.0)
+    _text, _at = "", (0.0, 0.0)
 
     def _core_of(self):
         return self.figure
@@ -271,6 +273,25 @@ class Legend:
         return _Frame(self)
 
 
+def _sample(artist):
+    """The figure, the axes and the number of an artist. One that is in no chart gets a figure of its own, which nobody sees."""
+    if artist.axes is not None:
+        return artist.figure._core, artist.axes._index, artist._index
+    if getattr(artist, "_made", None) is None:
+        raise ValueError("this was taken out of its chart for good: make another one")
+    core = _vizers.Figure()
+    core.add_subplot(1, 1, 1, 1)
+    twin = copy.copy(artist)
+    twin.figure = SimpleNamespace(_core=core)
+    twin.axes, twin._index = SimpleNamespace(figure=twin.figure, _index=0), 0
+    if isinstance(artist, Line2D):
+        core.line(0, *artist._made)
+    else:
+        core.patch(0, artist._made)
+    twin._put_all(dict(artist._waiting))
+    return core, 0, 0
+
+
 def _set_legend(figure, index, artists, args, given):
     """`legend()`, `legend(labels)`, `legend(handles)` and `legend(handles, labels)`, of a chart or of a figure."""
     asked = (figure, index, artists, args, dict(given))
@@ -290,7 +311,7 @@ def _set_legend(figure, index, artists, args, given):
         handles = list(handles)
         names = [h.get_label() for h in handles] if labels is None else [str(v) for v in labels]
         named = [(h, n) for h, n in zip(handles, names) if n and (labels is not None or not n.startswith("_"))]
-        handles = [(n, h.figure._core, h.axes._index, h._index) for h, n in named]
+        handles = [(n, *_sample(h)) for h, n in named]
     loc = given.pop("loc", None)
     prop = given.pop("prop", None) or {}
     given.pop("fancybox", None)  # the corners of its frame are the style's
@@ -345,9 +366,6 @@ class Writing:
         name._put("gap", None if pad is None else float(pad))
         return name
 
-    def get_title(self):
-        return Words(self.figure, "title", self._index).get_text()
-
     def set_xlabel(self, xlabel, fontdict=None, labelpad=None, *, loc="center", **given):
         name = self._name("xlabel", xlabel, given, fontdict)
         name._put("align", loc)
@@ -359,12 +377,6 @@ class Writing:
         name._put("align", loc)
         name._put("gap", 4.0 if labelpad is None else float(labelpad))
         return name
-
-    def get_xlabel(self):
-        return Words(self.figure, "xlabel", self._index).get_text()
-
-    def get_ylabel(self):
-        return Words(self.figure, "ylabel", self._index).get_text()
 
     def text(self, x, y, s, fontdict=None, *, transform=None, **given):
         """Words at a point of the data, or with `transform=ax.transAxes` at a place of the chart."""

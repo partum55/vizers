@@ -27,7 +27,7 @@ pub fn steps(value: &Bound<'_, PyAny>) -> PyResult<Option<Steps>> {
 }
 
 /// Sets the value of one mark of `n`, and keeps the others at what they were.
-fn set_one<T: Clone>(all: &mut Vec<T>, n: usize, rest: T, i: usize, value: T) -> PyResult<()> {
+pub fn set_one<T: Clone>(all: &mut Vec<T>, n: usize, rest: T, i: usize, value: T) -> PyResult<()> {
     if all.len() != n {
         let rest = all.first().cloned().unwrap_or(rest);
         *all = vec![rest; n];

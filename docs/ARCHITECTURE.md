@@ -63,8 +63,13 @@ paint over the seams between them, so these can be seen as fine lines.
 | Format | Why it is there | How it stays small |
 | --- | --- | --- |
 | GIF | The one that PowerPoint, Google Slides and Keynote all play, and it can be transparent | One palette for all frames, in which the large areas are exact; each frame is only what changed |
-| MP4 | Smooth, small, all colours. H.264 by OpenH264 (BSD, compiled in), in a container that `backend/mux.rs` writes | Frames that repeat take a few bytes |
+| MP4 | Smooth, small, all colours. H.264 by `backend/h264`, in a container that `backend/mux.rs` writes | What stands still takes nothing, and what moves is found where it was |
 | Animated PNG | Smooth transparency on web pages | Each frame is only what changed |
+
+The encoder of H.264 is vizers' own, so that a build needs Rust and nothing else. It does what charts need and no more: one
+quality, movement by whole pixels, and no filter that would blur lines. FFmpeg and OpenH264 decode what it writes to exactly the
+pixels that it expects, and its files are about as large as those of OpenH264 at the same quality. H.264 itself is covered by
+patents in some countries, whoever writes the encoder.
 
 Not there: WebP, which no presentation program takes as a moving picture, and animated SVG, which none of them plays.
 

@@ -7,6 +7,7 @@ mod convert;
 mod fields;
 mod marks;
 mod space;
+mod state;
 mod stats;
 mod text;
 
@@ -29,7 +30,7 @@ impl Figure {
             .ok_or_else(|| PyIndexError::new_err("the figure has no such axes"))
     }
 
-    fn axis(&mut self, ax: usize, i: usize) -> PyResult<&mut Axis> {
+    pub fn axis(&mut self, ax: usize, i: usize) -> PyResult<&mut Axis> {
         let ax = self.axes(ax)?;
         Ok(match i {
             0 => &mut ax.x,
@@ -171,6 +172,7 @@ impl Figure {
             "title" => ax.title = value.extract::<Words>()?.0,
             "title_align" => ax.title_align = align(&value.extract::<String>()?)?,
             "hide_axes" => ax.hide_axes = value.extract()?,
+            "grid_over" => ax.grid_over = value.extract()?,
             "aspect" => ax.aspect = value.extract()?,
             "legend" => {
                 ax.legend = Some(Legend::named(&value.extract::<String>()?).map_err(wrong)?);
@@ -273,6 +275,7 @@ fn _vizers(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Figure>()?;
     m.add_class::<animation::Film>()?;
     fields::register(m)?;
+    state::register(m)?;
     m.add_function(wrap_pyfunction!(split_format, m)?)?;
     m.add_function(wrap_pyfunction!(check_style, m)?)?;
     m.add_function(wrap_pyfunction!(animation::check_easing, m)?)?;

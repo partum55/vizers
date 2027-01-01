@@ -4,13 +4,16 @@ import functools
 
 from . import _charts, style
 from ._figure import Axes, Figure
+from ._state import findobj as _findobj
+from ._state import getp, setp
 from .colors import colormaps as cm
 from .colors import get_cmap
 
 __all__ = [
-    "axes", "axis", "bar", "cla", "clf", "close", "cm", "figlegend", "figtext", "figure", "gca", "gcf", "get_cmap", "get_fignums", "grid", "hist", "legend",
+    "axes", "axis", "bar", "cla", "clf", "close", "cm", "figlegend", "figtext", "figure", "findobj", "gca", "gcf", "get",
+    "get_cmap", "get_fignums", "getp", "grid", "hist", "legend",
     "plot",
-    "savefig", "scatter", "show", "style", "subplot", "subplots", "subplots_adjust", "suptitle", "tick_params",
+    "savefig", "scatter", "setp", "show", "style", "subplot", "subplots", "subplots_adjust", "suptitle", "tick_params",
     "tight_layout", "title", "xlabel", "xlim", "xticks", "ylabel", "ylim", "yticks",
 ]  # fmt: skip
 
@@ -91,6 +94,14 @@ def close(fig=None):
 
 def get_fignums():
     return sorted(n for n in _figures if isinstance(n, int))
+
+
+get = getp
+
+
+def findobj(o=None, match=None, include_self=True):
+    """What is in a figure, the one in use if none is given: all, those of a class, or those that a function says yes to."""
+    return _findobj(gcf() if o is None else o, match, include_self)
 
 
 def show(block=None):

@@ -22,6 +22,11 @@ What is not there raises an error that says so. vizers never ignores an argument
 | `show` | a picture in a notebook, or in the viewer of the computer. No window to zoom in |
 | `gca`, `gcf`, `close`, `clf`, `cla` | yes |
 
+| `setp`, `getp`, `get`, `findobj`, and `get_...` of charts, lines, points, areas, bars and shapes | `line.get_color()` is `"C0"` while the line follows the style: `colors.to_rgb` makes numbers of it. Points that were given no edge say that they have none |
+| `patches` | `Rectangle`, `Circle`, `Ellipse`, `Polygon`, `Wedge`, `Arc`, `RegularPolygon`; the axes follow them, which matplotlib does not do. `hatch` is there, `transform` is not |
+
+`docs/matplotlib.toml` has every public name of matplotlib with its state in vizers, and a test checks it.
+
 Data are lists, and arrays of numers, NumPy and pandas. Names make an axis of names.
 
 ## Words, lines and marks
@@ -107,7 +112,7 @@ several charts, and `scatter(c=numbers)`.
 - Lines and arrows in the map of a style leave out its palest part, which can't be seen on a slide.
 
 `vizers.colors` has `Normalize`, `LogNorm`, `SymLogNorm` (base 10), `PowerNorm`, `TwoSlopeNorm`, `CenteredNorm`,
-`BoundaryNorm`, `ListedColormap` and `LinearSegmentedColormap.from_list`. Norms can't be called. `vizers.colormaps`, `plt.cm`
+`BoundaryNorm`, `AsinhNorm`, `FuncNorm`, `ListedColormap`, `LinearSegmentedColormap.from_list` and `from_levels_and_colors`. `vizers.colormaps`, `plt.cm`
 and `plt.get_cmap` have the maps.
 
 ## Charts in space
@@ -141,9 +146,10 @@ the other. `zorder` only decides between things at the same depth.
 | `blit`, `cache_frame_data` | Taken; they change nothing. |
 | Limits | Hold the data of all frames and stand still. Those that `func` sets with `set_xlim` or `set_ylim` move. |
 | Colours for numbers | Hold the data of all frames too, where matplotlib keeps those of the first. `vmin`, `vmax` and `set_clim` decide otherwise. |
-| `ArtistAnimation`, `to_jshtml`, `to_html5_video`, live windows, `pause` | No. |
+| `ArtistAnimation` | Yes. What is in no frame is there all the time. |
+| `to_jshtml`, `to_html5_video`, live windows, `pause` | No. |
 | `Line2D.set_data`, `set_xdata`, `set_ydata`, `PathCollection.set_offsets`, `set_sizes` | Yes. |
-| `for bar in bars: bar.set_height(...)` | Yes, and `bars.set_heights([...])` for all at once. Other setters of one bar: no. |
+| `for bar in bars: bar.set_height(...)` | Yes, and `bars.set_heights([...])` for all at once. Of one bar there is also `set_color`. |
 | `title.set_text`, and the setters of text, guides and labels | Yes. |
 | — | `Transition`: matplotlib has nothing like it. Lines, points, bars and the camera move; all other kinds fade from one state to the next. |
 

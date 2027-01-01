@@ -69,7 +69,7 @@ impl Stems {
     }
 
     fn head(&self, chart: &Chart) -> MarkerLook {
-        let look = chart.style.look(self.common.series);
+        let look = chart.look(&self.common);
         let color = chart.color(self.marker_color.or(self.color), &self.common);
         let size = self.marker_size.unwrap_or(chart.style.marker_size);
         let mut marker = chart.marker(self.marker.unwrap_or(look.marker), size, color);

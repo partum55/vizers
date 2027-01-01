@@ -51,6 +51,23 @@ pub struct Look {
     pub hollow: bool,
 }
 
+/// One step of a cycle of a chart's own: what it does not say is that of the style's first series.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Turn {
+    pub color: Option<Color>,
+    pub dash: Option<Dash>,
+    pub marker: Option<Marker>,
+}
+
+impl From<Color> for Turn {
+    fn from(color: Color) -> Self {
+        Self {
+            color: Some(color),
+            ..Self::default()
+        }
+    }
+}
+
 /// How a line is broken.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Dash {
@@ -120,6 +137,17 @@ impl Dash {
                 )));
             }
         })
+    }
+
+    /// The short name that [`parse`](Self::parse) reads. Lengths of one's own are `"--"`, as in matplotlib.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Solid => "-",
+            Self::Dashed | Self::Custom(_) => "--",
+            Self::Dotted => ":",
+            Self::DashDot => "-.",
+            Self::None => "None",
+        }
     }
 
     /// In points for a line of this width; empty for a solid one.
@@ -225,6 +253,33 @@ pub enum Marker {
 }
 
 impl Marker {
+    pub const ALL: [Self; 24] = [
+        Self::Circle,
+        Self::Dot,
+        Self::Square,
+        Self::Diamond,
+        Self::ThinDiamond,
+        Self::TriangleUp,
+        Self::TriangleDown,
+        Self::TriangleLeft,
+        Self::TriangleRight,
+        Self::Pentagon,
+        Self::Hexagon,
+        Self::HexagonFlat,
+        Self::Octagon,
+        Self::Star,
+        Self::WidePlus,
+        Self::WideCross,
+        Self::Plus,
+        Self::Cross,
+        Self::Bar,
+        Self::Dash,
+        Self::TriDown,
+        Self::TriUp,
+        Self::TriLeft,
+        Self::TriRight,
+    ];
+
     /// One of `o . s D d ^ v < > p h H 8 * P X + x | _ 1 2 3 4`, as in matplotlib.
     pub fn parse(text: &str) -> Result<Self> {
         Ok(match text {
@@ -258,6 +313,36 @@ impl Marker {
                 )));
             }
         })
+    }
+
+    /// The letter that [`parse`](Self::parse) reads.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Circle => "o",
+            Self::Dot => ".",
+            Self::Square => "s",
+            Self::Diamond => "D",
+            Self::TriangleUp => "^",
+            Self::TriangleDown => "v",
+            Self::Plus => "+",
+            Self::Cross => "x",
+            Self::Star => "*",
+            Self::TriangleLeft => "<",
+            Self::TriangleRight => ">",
+            Self::ThinDiamond => "d",
+            Self::Pentagon => "p",
+            Self::Hexagon => "h",
+            Self::HexagonFlat => "H",
+            Self::Octagon => "8",
+            Self::WidePlus => "P",
+            Self::WideCross => "X",
+            Self::Bar => "|",
+            Self::Dash => "_",
+            Self::TriDown => "1",
+            Self::TriUp => "2",
+            Self::TriLeft => "3",
+            Self::TriRight => "4",
+        }
     }
 
     /// Whether it is only strokes, with no inside.
@@ -478,7 +563,8 @@ impl Style {
         }
     }
 
-    pub(crate) fn look(&self, i: usize) -> Look {
+    /// The look of series `i` of the cycle.
+    pub fn look(&self, i: usize) -> Look {
         let fallback = || Look {
             color: self.ink,
             area: self.ink,

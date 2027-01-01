@@ -4,8 +4,8 @@ use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use vizers::{
-    Area, Arrows, Artist, BarLabels, Bars, Boxes, Color, Contours, Endless, ErrorBars, Every,
-    Guide, Hatch, KeyGround, KeySide, Line, MarkerStyle, Paint, Patches, PieLabels, Pointer,
+    Area, Arrows, Artist, BarLabels, Bars, Boxes, Color, Contours, Endless, ErrorBars, Guide,
+    Hatch, KeyGround, KeySide, Line, MarkerStyle, Paint, Patch, Patches, PieLabels, Pointer,
     Scatter, Segments, Stems, Table, TableCell, TablePlace, Toward, Violins, Wedge, Written,
 };
 
@@ -13,7 +13,7 @@ use crate::convert::{Floats, Painted, Values, dash, fixed, paints, size, wrong};
 use crate::text::{Words, across, font, known, turn};
 use crate::{Figure, added};
 
-const CLEAR: Color = Color {
+pub const CLEAR: Color = Color {
     r: 0,
     g: 0,
     b: 0,
@@ -46,7 +46,7 @@ pub fn hatches(value: &Bound<'_, PyAny>) -> PyResult<Vec<Option<Hatch>>> {
     value.try_iter()?.map(|v| hatch(&v?)).collect()
 }
 
-/// What `markeredgecolor`, `markevery` and their like ask for.
+/// The colours and the edge of a marker.
 pub fn set_markers(look: &mut MarkerStyle, key: &str, value: &Bound<'_, PyAny>) -> PyResult<bool> {
     let seen = |value: &Bound<'_, PyAny>| -> PyResult<Option<Paint>> {
         let paint = value.extract::<Painted>()?.0;
@@ -62,13 +62,6 @@ pub fn set_markers(look: &mut MarkerStyle, key: &str, value: &Bound<'_, PyAny>) 
             None => look.edge_width = Some(0.0),
         },
         "marker_edge_width" => look.edge_width = Some(size(value)?),
-        "marker_hollow" => look.hollow = value.extract()?,
-        "every" => {
-            look.every = match value.extract::<(usize, usize)>() {
-                Ok((first, step)) => Every::Nth(first, step.max(1)),
-                Err(_) => Every::At(value.extract()?),
-            }
-        }
         _ => return Ok(false),
     }
     Ok(true)
@@ -98,6 +91,8 @@ pub fn patterns(
     } else if let Some(a) = artist.get_mut::<Guide>() {
         a.hatch = hatch(value)?;
     } else if let Some(a) = artist.get_mut::<Patches>() {
+        a.hatch = hatch(value)?;
+    } else if let Some(a) = artist.get_mut::<Patch>() {
         a.hatch = hatch(value)?;
     } else {
         return Ok(false);
@@ -334,15 +329,6 @@ pub fn table(
 
 fn written(format: &str) -> PyResult<Written> {
     Written::parse(format, &["x"]).map_err(wrong)
-}
-
-/// A colour as Python writes it.
-fn spelled(paint: Paint) -> String {
-    match paint {
-        Paint::Cycle(i) => format!("C{i}"),
-        Paint::Fixed(Color { r, g, b, a: 255 }) => format!("#{r:02x}{g:02x}{b:02x}"),
-        Paint::Fixed(Color { r, g, b, a }) => format!("#{r:02x}{g:02x}{b:02x}{a:02x}"),
-    }
 }
 
 #[pymethods]
@@ -618,6 +604,6 @@ impl Figure {
             a.get::<Endless>().and_then(|a| a.color),
         ];
         let own = own.into_iter().flatten().next();
-        Ok(spelled(own.unwrap_or(Paint::Cycle(a.common().series))))
+        Ok(own.unwrap_or(Paint::Cycle(a.common().series)).to_string())
     }
 }

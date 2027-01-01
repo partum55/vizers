@@ -242,3 +242,34 @@ def test_what_is_not_known_is_refused(code):
     _, ax = plt.subplots()
     with pytest.raises((AttributeError, TypeError, ValueError, NotImplementedError)):
         exec(code, {"ax": ax})
+
+
+def test_what_is_written_is_found_again():
+    _fig, ax = plt.subplots()
+    guide, band = ax.axhline(1), ax.axvspan(0, 1, fc="#00ff00", ec="k")
+    area, pieces = (
+        ax.fill([0, 1, 1], [0, 0, 1], "r")[0],
+        ax.broken_barh([(0, 1), (2, 1)], (0, 1), facecolors=["r", "b"]),
+    )
+    words, arrow, line = ax.text(0, 0, "a"), ax.arrow(0, 0, 1, 1), ax.plot([1, 2])[0]
+    assert ax.lines == [guide, line] and ax.texts == [words] and ax.collections == [pieces]
+    assert ax.patches == [band, area, arrow]
+    assert band.get_facecolor() == (0, 1, 0, 1) and band.get_edgecolor() == (0, 0, 0, 1)
+    assert area.get_facecolor() == (1, 0, 0, 1) and area.get_linewidth() == 0
+    assert pieces.get_facecolor().tolist() == [[1, 0, 0, 1], [0, 0, 1, 1]]
+    guide.remove()
+    words.remove()
+    assert ax.lines == [line] and ax.texts == []
+
+
+def test_a_legend_takes_lines_and_patches_that_are_in_no_chart():
+    from vizers.lines import Line2D
+    from vizers.patches import Patch
+
+    fig, ax = plt.subplots()
+    handles = [Line2D([], [], color="#123456", marker="o", label="line"), Patch(fc="#654321", hatch="/", label="patch")]
+    ax.legend(handles=handles, title="key")
+    out = io.BytesIO()
+    fig.savefig(out, format="svg")
+    assert b"#123456" in out.getvalue() and b"#654321" in out.getvalue()
+    assert ax.lines == [] and handles[0].axes is None
