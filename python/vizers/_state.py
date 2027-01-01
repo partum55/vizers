@@ -409,7 +409,7 @@ class AxesState:
     def _share(self, other, axis):
         if other.figure is not self.figure:
             raise ValueError("charts of one figure can have an axis together, not those of two")
-        _core(self).share(self._index, other._index, axis)
+        _core(self).share_axis(self._index, other._index, axis)
 
     def sharex(self, other):
         """Takes the limits of the `x` axis of another chart of this figure, now and later."""

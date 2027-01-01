@@ -369,7 +369,7 @@ impl Figure {
     }
 
     /// Gives one chart the limits of another.
-    fn share(&mut self, ax: usize, of: usize, axis: usize) -> PyResult<()> {
+    fn share_axis(&mut self, ax: usize, of: usize, axis: usize) -> PyResult<()> {
         self.axes(ax)?;
         self.axes(of)?;
         self.0.share(ax, of, axis);
