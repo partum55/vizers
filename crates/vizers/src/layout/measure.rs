@@ -218,7 +218,7 @@ fn direct(ax: &Axes, limits: &Limits, (w, h): (f64, f64), style: &Style) -> Dire
     let shown: Vec<&dyn Artist> = ax
         .artists
         .iter()
-        .filter(|a| a.common().visible)
+        .filter(|a| a.common().visible && !a.is_note())
         .map(|a| &**a)
         .collect();
     if shown.is_empty() {

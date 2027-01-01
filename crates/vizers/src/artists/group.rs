@@ -91,7 +91,7 @@ fn contrast(a: Color, b: Color) -> f64 {
 }
 
 /// The colour for what is drawn on an area of this colour: that of the slide where it can be seen, else the ink.
-pub(super) fn on(chart: &Chart, area: Color) -> Color {
+pub(crate) fn on(chart: &Chart, area: Color) -> Color {
     let paper = chart.style.paper;
     let a = f64::from(area.a) / 255.0;
     let mix = |c: u8, p: u8| (f64::from(c) * a + f64::from(p) * (1.0 - a)).round() as u8;

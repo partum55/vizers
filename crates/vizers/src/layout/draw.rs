@@ -16,6 +16,7 @@ use crate::artists::{self, Bars, Common, Line, Text};
 use crate::axes::{Align, Axes};
 use crate::color::{Color, Paint};
 use crate::geom::{Path, Point, Rect};
+use crate::hatch::Hatch;
 use crate::scene::{Scene, Shape, Stroke};
 use crate::space::Space;
 use crate::style::{Marker, Style};
@@ -218,6 +219,58 @@ impl Marks {
             self.flat.push((key, shape));
         }
     }
+}
+
+impl Marks {
+    /// An area with a pattern on it and a line around it. What is not asked for is `None`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn area(
+        &mut self,
+        key: f64,
+        path: &Path,
+        fill: Color,
+        edge: Option<Stroke>,
+        hatch: Option<&Hatch>,
+        clip: Option<Rect>,
+        chart: &Chart,
+    ) {
+        for shape in area(path, fill, edge, hatch, clip, chart) {
+            self.push(key, shape);
+        }
+    }
+}
+
+/// An area, the pattern on it, and the line around both.
+fn area(
+    path: &Path,
+    fill: Color,
+    edge: Option<Stroke>,
+    hatch: Option<&Hatch>,
+    clip: Option<Rect>,
+    chart: &Chart,
+) -> Vec<Shape> {
+    let ground = Shape {
+        clip,
+        ..Shape::filled(path.clone(), fill)
+    };
+    let Some(hatch) = hatch else {
+        return vec![Shape {
+            stroke: edge,
+            ..ground
+        }];
+    };
+    // In the colour of the edge, as in matplotlib, or in one that can be seen on the area.
+    let color = match &edge {
+        Some(edge) => edge.color,
+        None => artists::on(chart, fill).fade(f64::from(fill.a.max(130)) / 255.0),
+    };
+    let mut out = vec![ground];
+    out.extend(hatch.shapes(path, color, clip));
+    out.extend(edge.map(|edge| Shape {
+        clip,
+        ..Shape::stroked(path.clone(), edge)
+    }));
+    out
 }
 
 /// The look of a marker.
@@ -514,6 +567,21 @@ impl Chart<'_> {
             color,
         );
         out.pop()
+    }
+
+    /// A sample of an area for a legend: a square, or something wider if there is a pattern on it.
+    pub(crate) fn sample_area(
+        &self,
+        r: Rect,
+        fill: Color,
+        edge: Option<Stroke>,
+        hatch: Option<&Hatch>,
+        out: &mut Vec<Shape>,
+    ) {
+        let side = r.h.min(r.w);
+        let square = Rect::new(r.x + (r.w - side) / 2.0, r.y, side, r.h);
+        let path = Path::rect(if hatch.is_some() { r } else { square });
+        out.extend(area(&path, fill, edge, hatch, None, self));
     }
 
     /// Everything that is written in a chart, and above it.

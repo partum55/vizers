@@ -223,13 +223,7 @@ impl Text {
             turn: 0.0,
             turn_at_place: false,
             panel: None,
-            common: Common {
-                label: String::new(),
-                alpha: 1.0,
-                zorder: 4.0,
-                visible: true,
-                series: 0,
-            },
+            common: Common::plain(4.0),
         }
     }
 
@@ -701,6 +695,10 @@ impl Artist for Text {
             line.shape(color)
                 .map(|s| s.moved(1.0, 0.0, Point::new(area.x, area.bottom()))),
         );
+    }
+
+    fn is_note(&self) -> bool {
+        true
     }
 
     fn room(&self, limits: &Limits, style: &Style, (w, h): (f64, f64)) -> [f64; 4] {

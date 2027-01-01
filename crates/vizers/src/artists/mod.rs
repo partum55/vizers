@@ -12,11 +12,14 @@ mod boxes;
 mod contours;
 mod error_bars;
 mod group;
+mod guides;
 mod heat;
 mod line;
+mod patches;
 mod pie;
 mod scale;
 mod scatter;
+mod segments;
 mod stems;
 mod surface;
 mod text;
@@ -32,11 +35,15 @@ pub use bars3::Bars3;
 pub use boxes::Boxes;
 pub use contours::{Contours, Levels, LineLabels};
 pub use error_bars::ErrorBars;
+pub(crate) use group::on;
+pub use guides::{Endless, Guide, Toward};
 pub use heat::{Blend, Heat};
 pub use line::Line;
+pub use patches::{Patches, Pointer};
 pub use pie::{Pie, PieLabels, Wedge};
 pub use scale::{ColorBar, Shaded, Shades};
 pub use scatter::Scatter;
+pub use segments::Segments;
 pub use stems::Stems;
 pub use surface::{Sheet, Surface, Wires};
 pub use text::{Across, Ground, Panel, PanelShape, Spot, Text, Up};
@@ -131,6 +138,11 @@ pub trait Artist: Object + Debug + Send + Sync {
         None
     }
 
+    /// Whether it says something about the chart and is not its data, such as words or a line at a limit.
+    fn is_note(&self) -> bool {
+        false
+    }
+
     /// What words that look for a place should not cover, as boxes on the page.
     fn obstacles(&self, _chart: &Chart, _out: &mut Vec<Rect>) {}
 
@@ -198,6 +210,17 @@ pub struct Common {
 }
 
 impl Common {
+    /// That of something that is not one of the series, and takes no look from the cycle.
+    pub fn plain(zorder: f64) -> Self {
+        Self {
+            label: String::new(),
+            alpha: 1.0,
+            zorder,
+            visible: true,
+            series: 0,
+        }
+    }
+
     pub fn is_named(&self) -> bool {
         self.visible && !self.label.is_empty() && !self.label.starts_with('_')
     }
