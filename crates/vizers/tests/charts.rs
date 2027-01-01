@@ -534,7 +534,7 @@ fn a_chart_with_an_aspect_leaves_no_room_twice() {
 
     let mut figure = Figure::subplots(1, 2);
     figure.size = (12.0, 3.0);
-    let z = vizers::Matrix::new(2, 2, vec![1.0, 2.0, 3.0, 4.0]).unwrap();
+    let z = vizers::Matrix::new(90, 90, (0..8100).map(f64::from).collect()).unwrap();
     figure.ax(0).imshow(z).unwrap().colorbar();
     figure.ax(1).plot([0, 1], [0, 1]).unwrap();
     let scene = figure.scene();
