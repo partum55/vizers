@@ -83,7 +83,7 @@ impl<const N: usize> From<[&str; N]> for Data {
 #[cfg(feature = "numers")]
 impl From<&numers::Array> for Data {
     fn from(x: &numers::Array) -> Self {
-        Self::Numbers(x.to_vec().unwrap_or_else(|| vec![f64::NAN; x.size()]))
+        Self::Numbers(x.to_vec().unwrap_or_else(|| vec![f64::NAN; x.shape().iter().product()]))
     }
 }
 
