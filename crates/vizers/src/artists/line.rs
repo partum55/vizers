@@ -1,13 +1,13 @@
 use super::{Artist, Common, Scope, common_setters, same_length};
 use crate::axes::Axes;
 use crate::color::Paint;
-use crate::data::Data;
+use crate::data::{Data, alike};
 use crate::error::Result;
 use crate::geom::{Path, Point, Rect, thin};
 use crate::layout::{Chart, Extent, MarkerLook, Marks, Place};
 use crate::scene::{Shape, Stroke};
 use crate::stat::Steps;
-use crate::style::{Dash, Marker, Style};
+use crate::style::{Dash, LineFormat, Marker, Style};
 use crate::tween;
 
 /// Points joined in their order. What is not finite is a gap.
@@ -35,6 +35,15 @@ impl Line {
         self
     }
 
+    /// Colour, dashes and marker in matplotlib's short form: `"r--o"`. What it does not say stays.
+    pub fn format(&mut self, text: &str) -> Result<&mut Self> {
+        let format = LineFormat::parse(text)?;
+        self.color = format.color.or(self.color);
+        self.dash = format.dash.or(self.dash.take());
+        self.marker = format.marker.or(self.marker);
+        Ok(self)
+    }
+
     /// In points.
     pub fn width(&mut self, width: f64) -> &mut Self {
         self.width = Some(width);
@@ -57,6 +66,20 @@ impl Line {
         self
     }
 
+    /// The diameter of the markers, in points.
+    pub fn marker_size(&mut self, size: f64) -> &mut Self {
+        self.marker_size = Some(size);
+        self
+    }
+
+    /// Other points in space in place of these.
+    pub fn set_data3(&mut self, x: Vec<f64>, y: Vec<f64>, z: Vec<f64>) -> Result<()> {
+        same_length(("x", x.len()), ("y", y.len()))?;
+        same_length(("x", x.len()), ("z", z.len()))?;
+        (self.x, self.y, self.z) = (x, y, Some(z));
+        Ok(())
+    }
+
     /// Other points in place of these.
     pub fn set_data(&mut self, x: Vec<f64>, y: Vec<f64>) -> Result<()> {
         same_length(("x", x.len()), ("y", y.len()))?;
@@ -75,15 +98,16 @@ impl Axes {
         Ok(self.add_line(x, y, None))
     }
 
-    /// A line in space. The axes become a 3D chart if they were flat.
+    /// A line in space, where one number does for all points. The axes become a 3D chart if they were flat.
     pub fn plot3(
         &mut self,
         x: impl Into<Data>,
         y: impl Into<Data>,
         z: impl Into<Data>,
     ) -> Result<&mut Line> {
-        let (x, y) = self.numbers(x.into(), y.into())?;
-        let z = self.heights(z.into(), x.len())?;
+        let [x, y, z] = alike([x.into(), y.into(), z.into()]);
+        let (x, y) = self.numbers(x, y)?;
+        let z = self.heights(z, x.len())?;
         Ok(self.add_line(x, y, Some(z)))
     }
 
@@ -137,6 +161,10 @@ impl Artist for Line {
 
     fn common_mut(&mut self) -> &mut Common {
         &mut self.common
+    }
+
+    fn has_own_color(&self) -> bool {
+        self.color.is_some()
     }
 
     fn extent(&self, axis: usize, scope: Scope, extent: &mut Extent) {

@@ -1,8 +1,9 @@
 //! Whole figures, from data to shapes and pixels.
 
 use vizers::{
-    Align, Animation, Axes, Bins, Camera, Cell, Color, Dash, Figure, Image, Legend, Marker, Rect,
-    Scene, Shaded, Shape, Style, Ticks, View,
+    Align, Animation, Axes, Background, Baseline, Bins, Camera, Cell, Color, Dash, Figure, Image,
+    Legend, LineFormat, Marker, Matrix, Output, Paint, Rect, Scene, Shaded, Shape, Share, Style,
+    Ticks, View,
 };
 
 fn pixel(image: &Image, x: f64, y: f64) -> [u8; 4] {
@@ -543,4 +544,128 @@ fn a_chart_with_an_aspect_leaves_no_room_twice() {
     let areas: Vec<_> = pictures.map(|p| p.area).collect();
     assert_eq!(areas.len(), 2);
     assert!(areas[0].right() < areas[1].x);
+}
+
+#[test]
+fn what_has_a_colour_of_its_own_takes_none_from_the_cycle() {
+    let series =
+        |ax: &Axes| -> Vec<usize> { ax.artists.iter().map(|a| a.common().series).collect() };
+    let mut ax = Axes::default();
+    ax.plot([0, 1], [0, 1]).unwrap();
+    ax.plot([0, 1], [1, 2]).unwrap().color(Color::hex(0));
+    ax.bar([0, 1], [1, 2]).unwrap();
+    assert_eq!(series(&ax), [0, 1, 1]);
+    // A colour that comes later changes nothing for the others.
+    ax.artist::<vizers::Line>(0).unwrap().color(Color::hex(0));
+    ax.plot([0, 1], [0, 1]).unwrap();
+    assert_eq!(series(&ax), [0, 1, 1, 2]);
+    // All layers of a stack, and of a pie.
+    let mut ax = Axes::default();
+    let layers = [vec![1.0, 2.0], vec![1.0, 2.0]];
+    for layer in ax.stackplot([0, 1], &layers, Baseline::Zero).unwrap() {
+        layer.color(Color::hex(0));
+    }
+    ax.plot([0, 1], [0, 1]).unwrap();
+    assert_eq!(series(&ax)[2], 0);
+}
+
+#[test]
+fn formats_are_those_of_matplotlib() {
+    let read = |text| LineFormat::parse(text).unwrap();
+    let red = Some(Paint::Fixed(Color::hex(0xff0000)));
+    let full = read("r--o");
+    assert_eq!(
+        (full.color, full.dash, full.marker),
+        (red, Some(Dash::Dashed), Some(Marker::Circle))
+    );
+    assert_eq!(read("s").dash, Some(Dash::None), "only markers");
+    assert_eq!(read("C12-.").color, Some(Paint::Cycle(12)));
+    assert_eq!(
+        read("steelblue").color,
+        Some(Paint::Fixed(Color::hex(0x4682b4)))
+    );
+    assert_eq!(read(""), LineFormat::default());
+    for wrong in ["r--oo", "rb", "ї", "r-ї"] {
+        assert!(LineFormat::parse(wrong).is_err(), "{wrong}");
+    }
+    let mut ax = Axes::default();
+    let line = ax.plot([0, 1], [0, 1]).unwrap();
+    line.width(3.0).format("g:").unwrap();
+    assert_eq!(
+        (line.width, line.dash.clone()),
+        (Some(3.0), Some(Dash::Dotted))
+    );
+}
+
+#[test]
+fn a_grid_shares_its_axes() {
+    let mut f = Figure::subplots(2, 2);
+    f.sharex(Share::Columns).sharey(Share::All);
+    f.ax(0).plot([0, 9], [0, 1]).unwrap();
+    f.ax(3).plot([0, 1], [0, 50]).unwrap();
+    let ends = f.ends();
+    assert_eq!(ends[0][0], ends[2][0]);
+    assert_ne!(ends[0][0], ends[1][0]);
+    assert!(ends.iter().all(|e| e[1] == ends[3][1]));
+    let hidden: Vec<_> = f
+        .axes
+        .iter()
+        .map(|a| (a.x.hide_labels, a.y.hide_labels))
+        .collect();
+    assert_eq!(
+        hidden,
+        [(true, false), (true, true), (false, false), (false, true)]
+    );
+}
+
+#[test]
+fn places_of_a_grid_are_counted_from_one() {
+    let cell = |a, b| Cell::numbered(2, 3, a..=b).unwrap();
+    assert_eq!((cell(1, 2).at, cell(1, 2).span), ([0, 0], [1, 2]));
+    assert_eq!((cell(3, 4).at, cell(3, 4).span), ([0, 0], [2, 3]));
+    assert_eq!(Cell::numbered(2, 3, 5).unwrap().at, [1, 1]);
+    assert!(Cell::numbered(2, 3, 0).is_err() && Cell::numbered(2, 3, 7).is_err());
+    assert!(Figure::new().add_subplot(0, 0, 1).is_err());
+}
+
+#[test]
+fn a_file_can_differ_from_the_figure() {
+    let mut f = Figure::subplots(1, 1);
+    f.ax(0).plot([0, 1], [0, 1]).unwrap();
+    assert!(f.scene().background.is_none());
+    let dark = f.render(&Output::new().style(Style::dark()).paper());
+    assert_eq!(dark.background, Some(Style::dark().paper));
+    let clear = Output {
+        background: Background::Color(Color::parse("none").unwrap()),
+        ..Output::new()
+    };
+    assert!(f.render(&clear).background.is_none());
+    let path = std::env::temp_dir().join("vizers-output.png");
+    f.save_as(&path, &Output::new().dpi(50.0)).unwrap();
+    let size = std::fs::read(&path).unwrap()[16..24].to_vec();
+    assert_eq!(size, [0, 0, 1, 64, 0, 0, 0, 200]);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn one_number_does_for_all() {
+    let mut f = Figure::subplots(1, 2);
+    assert_eq!(f.ax(0).bar(["a", "b"], 3).unwrap().height, [3.0, 3.0]);
+    let line = f.ax(1).plot3([0, 1, 2], [0, 1, 2], 7).unwrap();
+    assert_eq!(line.z, Some(vec![7.0; 3]));
+    let boxes = f
+        .ax(1)
+        .bar3d(0, 0, 0, [vec![1.0], vec![1.0], vec![1.0, 2.0]]);
+    assert_eq!(boxes.unwrap().corner[0], [0.0, 0.0]);
+    assert!(f.ax(1).plot3([0, 1, 2], [0, 1], 7).is_err());
+    let (u, v) = (Matrix::from([[1.0, 2.0]]), Matrix::from([[3.0, 4.0]]));
+    let arrows = f
+        .ax(0)
+        .quiver_grid(&[5.0, 6.0], &[7.0], u.clone(), v)
+        .unwrap();
+    assert_eq!(
+        (&arrows.x[..], &arrows.y[..]),
+        (&[5.0, 6.0][..], &[7.0, 7.0][..])
+    );
+    assert!(f.ax(0).quiver_grid(&[5.0], &[7.0], u.clone(), u).is_err());
 }

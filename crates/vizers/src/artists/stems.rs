@@ -115,6 +115,10 @@ impl Artist for Stems {
         &mut self.common
     }
 
+    fn has_own_color(&self) -> bool {
+        self.color.is_some()
+    }
+
     fn extent(&self, axis: usize, _: Scope, extent: &mut Extent) {
         if axis == 2 {
             return extent.add(0.0);

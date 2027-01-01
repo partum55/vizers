@@ -16,6 +16,8 @@ pub struct Axis {
     pub tick_font: Font,
     /// The ends; what is `None` follows the data. The first may be the greater one, which turns the axis round.
     pub limits: (Option<f64>, Option<f64>),
+    /// Whether the two ends change places.
+    pub inverted: bool,
     pub ticks: Ticks,
     /// Degrees that the words at the ticks are turned by; `None` turns long names by themselves.
     pub rotation: Option<f64>,
@@ -41,7 +43,7 @@ pub enum Ticks {
 impl Default for Axis {
     fn default() -> Self {
         let (label, label_font, label_turn, label_gap, tick_font) = Default::default();
-        let (limits, ticks, rotation, hide_labels, grid, names) = Default::default();
+        let (limits, inverted, ticks, rotation, hide_labels, grid, names) = Default::default();
         Self {
             label,
             label_font,
@@ -50,6 +52,7 @@ impl Default for Axis {
             label_gap,
             tick_font,
             limits,
+            inverted,
             ticks,
             rotation,
             hide_labels,

@@ -1,7 +1,7 @@
 use crate::artists::{Artist, same_length};
 use crate::axis::Axis;
 use crate::data::Data;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::font::Font;
 use crate::legend::Legend;
 use crate::space::View;
@@ -31,6 +31,8 @@ pub struct Axes {
     pub(crate) cell: Cell,
     /// The look from the style's cycle that the next artist takes.
     pub next_series: usize,
+    /// Artists from this one on may still turn out to have a colour of their own, and then give their looks back.
+    pub(crate) fresh: usize,
 }
 
 /// The place of an axes in a grid over the figure.
@@ -42,6 +44,43 @@ pub struct Cell {
     pub at: [usize; 2],
     /// How many rows and columns it takes.
     pub span: [usize; 2],
+}
+
+/// Places of a grid, counted from 1: one, or from one to another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Places(usize, usize);
+
+impl From<usize> for Places {
+    fn from(place: usize) -> Self {
+        Self(place, place)
+    }
+}
+
+impl From<std::ops::RangeInclusive<usize>> for Places {
+    fn from(places: std::ops::RangeInclusive<usize>) -> Self {
+        Self(*places.start(), *places.end())
+    }
+}
+
+impl Cell {
+    /// The cell of a place, or the one that two places span.
+    pub fn numbered(rows: usize, columns: usize, place: impl Into<Places>) -> Result<Self> {
+        let Places(first, last) = place.into();
+        if !(1 <= first && first <= last && last <= rows * columns) {
+            return Err(Error::value(format!(
+                "a grid of {rows} by {columns} has places 1 to {}",
+                rows * columns
+            )));
+        }
+        let at = |place: usize| [(place - 1) / columns, (place - 1) % columns];
+        let (a, b) = (at(first), at(last));
+        let left = a[1].min(b[1]);
+        Ok(Self {
+            grid: [rows, columns],
+            at: [a[0], left],
+            span: [b[0] - a[0] + 1, a[1].max(b[1]) - left + 1],
+        })
+    }
 }
 
 impl Default for Cell {
@@ -90,6 +129,21 @@ impl Axes {
     /// The axis in this direction: 0, 1 or 2.
     pub(crate) fn axis(&self, i: usize) -> &Axis {
         [&self.x, &self.y, &self.z][i]
+    }
+
+    /// Where the boxes, violins and the like of this chart stand along an axis, each with its name or its number.
+    pub(crate) fn group_ticks(&self, axis: usize) -> Vec<(f64, String)> {
+        let mut all: Vec<(f64, Option<String>)> = Vec::new();
+        let shown = self.artists.iter().filter(|a| a.common().visible);
+        for (at, name) in shown.flat_map(|a| a.group_ticks(axis)) {
+            match all.iter_mut().find(|known| known.0 == at) {
+                Some(known) => known.1 = name.or(known.1.take()),
+                None => all.push((at, name)),
+            }
+        }
+        let written =
+            |(at, name): (f64, Option<String>)| (at, name.unwrap_or_else(|| format!("{at}")));
+        all.into_iter().map(written).collect()
     }
 
     /// Data as numbers, with names put on their axis.

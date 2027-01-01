@@ -37,7 +37,7 @@ module-name = "vizers._vizers"
 testpaths = ["tests"]
 
 [dependency-groups]
-dev = ["matplotlib", "pillow", "pytest", "ruff>=0.17.8"]
+dev = ["matplotlib==3.11.*", "pillow", "pytest", "ruff>=0.17.8"]
 
 [tool.ruff]
 line-length = 120

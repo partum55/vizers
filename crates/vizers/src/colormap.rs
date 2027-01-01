@@ -122,6 +122,45 @@ impl Colormap {
         Self::listed(name, between(colors, STEPS))
     }
 
+    /// A map in `n` steps through these colours, each at its place. The first is at 0, the last at 1, and none goes back.
+    pub fn through(name: &str, stops: &[(f64, Color)], n: usize) -> Result<Self> {
+        let rising = stops.windows(2).all(|w| w[0].0 <= w[1].0);
+        let ends = stops.first().zip(stops.last());
+        let whole = ends.is_some_and(|(a, b)| a.0 == 0.0 && (b.0 == 1.0 || stops.len() == 1));
+        if !(rising && whole) {
+            return Err(Error::value("the places of the colours go up from 0 to 1"));
+        }
+        let last = (n.max(2) - 1) as f64;
+        let mut k = 0;
+        let color = |i: usize| {
+            let t = i as f64 / last;
+            while k + 2 < stops.len() && t > stops[k + 1].0 {
+                k += 1;
+            }
+            let (a, b) = (stops[k], stops[(k + 1).min(stops.len() - 1)]);
+            let part = if b.0 > a.0 {
+                (t - a.0) / (b.0 - a.0)
+            } else {
+                t - a.0
+            };
+            mixed(a.1, b.1, part.min(1.0))
+        };
+        Self::listed(name, (0..n).map(color).collect())
+    }
+
+    /// The colours of numbers, evenly from `low` to `high`; `None` is the least and the greatest of them.
+    pub fn colors_of(&self, values: &[f64], low: Option<f64>, high: Option<f64>) -> Vec<Color> {
+        let finite = || values.iter().copied().filter(|v| v.is_finite());
+        let low = low.unwrap_or_else(|| finite().fold(f64::INFINITY, f64::min));
+        let high = high.unwrap_or_else(|| finite().fold(f64::NEG_INFINITY, f64::max));
+        let part = |v: f64| match v {
+            v if !v.is_finite() => f64::NAN,
+            _ if high == low => 0.5,
+            v => (v - low) / (high - low),
+        };
+        values.iter().map(|v| self.at(part(*v))).collect()
+    }
+
     /// A map of just these colours, with sharp steps between them.
     pub fn listed(name: &str, colors: Vec<Color>) -> Result<Self> {
         if colors.is_empty() {
@@ -210,6 +249,17 @@ fn parse(hex: &str) -> Vec<Color> {
     colors.iter().map(|c| Color::hex(number(c))).collect()
 }
 
+/// The colour that is so far on the way from one to another.
+fn mixed(a: Color, b: Color, t: f64) -> Color {
+    let mix = |a: u8, b: u8| (f64::from(a) + (f64::from(b) - f64::from(a)) * t).round() as u8;
+    Color {
+        r: mix(a.r, b.r),
+        g: mix(a.g, b.g),
+        b: mix(a.b, b.b),
+        a: mix(a.a, b.a),
+    }
+}
+
 /// `n` colours on straight lines through `colors`, or none through none.
 fn between(colors: &[Color], n: usize) -> Vec<Color> {
     let Some(last) = colors.len().checked_sub(1) else {
@@ -218,14 +268,7 @@ fn between(colors: &[Color], n: usize) -> Vec<Color> {
     let step = |i: usize| {
         let at = i as f64 / (n.max(2) - 1) as f64 * last as f64;
         let low = (at as usize).min(last.saturating_sub(1));
-        let (a, b, t) = (colors[low], colors[(low + 1).min(last)], at - low as f64);
-        let mix = |a: u8, b: u8| (f64::from(a) + (f64::from(b) - f64::from(a)) * t).round() as u8;
-        Color {
-            r: mix(a.r, b.r),
-            g: mix(a.g, b.g),
-            b: mix(a.b, b.b),
-            a: mix(a.a, b.a),
-        }
+        mixed(colors[low], colors[(low + 1).min(last)], at - low as f64)
     };
     (0..n).map(step).collect()
 }

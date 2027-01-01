@@ -11,9 +11,9 @@ mod stats;
 use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
-use vizers::{Axes, Axis, Bins, Cell, Legend, Scene, Style, Ticks};
+use vizers::{Axes, Axis, Background, Legend, LineFormat, Output, Scene, Share, Style};
 
-use crate::convert::{Floats, align, fixed, size, style, wrong};
+use crate::convert::{Floats, align, background, size, style, wrong};
 
 #[pyclass(module = "vizers._vizers")]
 pub struct Figure(pub vizers::Figure);
@@ -37,28 +37,19 @@ impl Figure {
 
     fn scene(
         &self,
-        style_: Option<&Bound<'_, PyAny>>,
-        background: Option<&Bound<'_, PyAny>>,
+        look: Option<&Bound<'_, PyAny>>,
+        behind: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Scene> {
-        let style = match style_ {
-            Some(s) => style(s)?,
-            None => self.0.style.clone(),
-        };
-        let mut scene = self.0.scene_in(&style);
-        scene.background = match background {
-            Some(b) if b.extract::<String>().is_ok_and(|b| b == "paper") => Some(style.paper),
-            Some(b) => Some(fixed(b)?).filter(|c| c.a > 0),
-            None => None,
-        };
-        Ok(scene)
+        Ok(self.0.render(&Output {
+            dpi: None,
+            style: look.map(style).transpose()?,
+            background: behind.map_or(Ok(Background::Clear), background)?,
+        }))
     }
 }
 
-/// Gives the last artist its place in the cycle back if it has a colour of its own, as matplotlib does.
-pub fn added(ax: &mut Axes, own_color: bool) -> usize {
-    if own_color {
-        ax.next_series -= 1;
-    }
+/// The number of the last artist.
+pub fn added(ax: &Axes) -> usize {
     ax.artists.len() - 1
 }
 
@@ -102,8 +93,17 @@ impl Figure {
         self.0.style.name.clone()
     }
 
-    fn add_axes(&mut self, grid: [usize; 2], at: [usize; 2], span: [usize; 2]) -> PyResult<usize> {
-        self.0.add_axes(Cell { grid, at, span }).map_err(wrong)?;
+    /// A chart from one place of a grid to another, counted from 1.
+    fn add_subplot(
+        &mut self,
+        rows: usize,
+        columns: usize,
+        first: usize,
+        last: usize,
+    ) -> PyResult<usize> {
+        self.0
+            .add_subplot(rows, columns, first..=last)
+            .map_err(wrong)?;
         Ok(self.0.axes.len() - 1)
     }
 
@@ -119,8 +119,27 @@ impl Figure {
         Ok(())
     }
 
-    fn share(&mut self, ax: usize, of: usize, axis: usize) {
-        self.0.share(ax, of, axis);
+    /// Gives the charts of the grid that begins with `first` their axes together: 0 for `x`, 1 for `y`.
+    fn share_grid(&mut self, first: usize, axis: usize, share: &str) -> PyResult<()> {
+        let share = match share {
+            "none" => Share::None,
+            "all" => Share::All,
+            "row" => Share::Rows,
+            "col" => Share::Columns,
+            _ => {
+                return Err(PyValueError::new_err(
+                    "sharex and sharey are True, False, 'all', 'none', 'row' or 'col'",
+                ));
+            }
+        };
+        self.0.share_grid(first, axis, share);
+        Ok(())
+    }
+
+    /// Ends a call that added artists: what has a colour of its own by now gives its look back to the style's cycle.
+    fn settle(&mut self, ax: usize) -> PyResult<()> {
+        self.axes(ax)?.settle();
+        Ok(())
     }
 
     /// Sets one thing of an axes.
@@ -132,14 +151,7 @@ impl Figure {
             "hide_axes" => ax.hide_axes = value.extract()?,
             "aspect" => ax.aspect = value.extract()?,
             "legend" => {
-                let place: Option<(String, String)> = value.extract()?;
-                let inside = place
-                    .map(|(x, y)| Ok::<_, PyErr>((align(&x)?, align(&y)?)))
-                    .transpose()?;
-                ax.legend = Some(Legend {
-                    inside,
-                    ..Legend::default()
-                });
+                ax.legend = Some(Legend::named(&value.extract::<String>()?).map_err(wrong)?);
             }
             _ => return Err(PyValueError::new_err(format!("an axes has no {key:?}"))),
         }
@@ -157,15 +169,13 @@ impl Figure {
         let axis = self.axis(ax, axis)?;
         match key {
             "label" => axis.label = value.extract()?,
-            "limits" => axis.limits = value.extract()?,
-            "ticks" => axis.ticks = Ticks::At(value.extract::<Floats>()?.0),
-            "names" => {
-                let (at, names): (Floats, Vec<String>) = value.extract()?;
-                if at.0.len() != names.len() {
-                    let message = format!("{} ticks and {} labels", at.0.len(), names.len());
-                    return Err(PyValueError::new_err(message));
-                }
-                axis.ticks = Ticks::Named(at.0, names);
+            "limits" => {
+                let (first, last) = value.extract()?;
+                axis.set_limits(first, last);
+            }
+            "inverted" => axis.inverted = value.extract()?,
+            "ticks" => {
+                axis.set_ticks(value.extract::<Floats>()?.0);
             }
             "rotation" => axis.rotation = value.extract()?,
             "hide_labels" => axis.hide_labels = value.extract()?,
@@ -173,6 +183,16 @@ impl Figure {
             _ => return Err(PyValueError::new_err(format!("an axis has no {key:?}"))),
         }
         Ok(())
+    }
+
+    /// Words in place of the numbers at the ticks that an axis has.
+    fn set_tick_labels(&mut self, ax: usize, axis: usize, names: Vec<String>) -> PyResult<()> {
+        self.axes(ax)?.set_tick_labels(axis, names).map_err(wrong)?;
+        Ok(())
+    }
+
+    fn is_inverted(&mut self, ax: usize, axis: usize) -> PyResult<bool> {
+        Ok(self.axis(ax, axis)?.inverted)
     }
 
     /// Where an axis ends.
@@ -207,20 +227,10 @@ impl Figure {
     }
 }
 
-/// Counts and edges, as `numpy.histogram` gives them.
+/// The colour, the line style and the marker of a format such as `"r--o"`, as they are written there.
 #[pyfunction]
-fn histogram(
-    data: Floats,
-    bins: &Bound<'_, PyAny>,
-    range: Option<(f64, f64)>,
-    density: bool,
-) -> PyResult<(Vec<f64>, Vec<f64>)> {
-    let bins = match bins.extract::<usize>() {
-        Ok(n) => Bins::Count(n),
-        Err(_) => Bins::Edges(bins.extract::<Floats>()?.0),
-    };
-    let h = vizers::histogram(&data.0, &bins, range, density).map_err(wrong)?;
-    Ok((h.counts, h.edges))
+fn split_format(text: &str) -> PyResult<[Option<&str>; 3]> {
+    LineFormat::split(text).map_err(wrong)
 }
 
 /// Raises if this is not a style.
@@ -241,7 +251,7 @@ fn _vizers(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Figure>()?;
     m.add_class::<animation::Film>()?;
     fields::register(m)?;
-    m.add_function(wrap_pyfunction!(histogram, m)?)?;
+    m.add_function(wrap_pyfunction!(split_format, m)?)?;
     m.add_function(wrap_pyfunction!(check_style, m)?)?;
     m.add_function(wrap_pyfunction!(animation::check_easing, m)?)?;
     m.add_function(wrap_pyfunction!(space::mapped, m)?)?;

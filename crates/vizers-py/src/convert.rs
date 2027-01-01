@@ -4,7 +4,7 @@ use pyo3::buffer::PyBuffer;
 use pyo3::exceptions::{PyOSError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
-use vizers::{Align, Color, Colormap, Dash, Data, Error, Look, Marker, Paint, Style};
+use vizers::{Align, Background, Color, Colormap, Dash, Data, Error, Look, Marker, Paint, Style};
 
 /// An error of the core as the exception that Python has for it.
 pub fn wrong(e: Error) -> PyErr {
@@ -78,6 +78,14 @@ pub fn fixed(value: &Bound<'_, PyAny>) -> PyResult<Color> {
             "this needs a colour of its own, not one of the cycle",
         )),
     }
+}
+
+/// `"paper"` for the slide of the style, or a colour.
+pub fn background(value: &Bound<'_, PyAny>) -> PyResult<Background> {
+    if value.extract::<String>().is_ok_and(|b| b == "paper") {
+        return Ok(Background::Paper);
+    }
+    fixed(value).map(Background::Color)
 }
 
 pub fn paints(value: &Bound<'_, PyAny>) -> PyResult<Vec<Paint>> {

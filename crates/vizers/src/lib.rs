@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod animation;
+mod arrow;
 mod artists;
 mod axes;
 mod axis;
@@ -23,6 +24,7 @@ mod matrix;
 mod norm;
 mod order;
 mod scene;
+mod setters;
 mod space;
 mod stat;
 mod style;
@@ -31,12 +33,13 @@ mod ticks;
 mod tween;
 
 pub use animation::{Animation, Film, Frame, Transition, frames};
+pub use arrow::{Arrow, Body, Tip, Way};
 pub use artists::{
     Area, Arrows, Artist, Bars, Bars3, Blend, Boxes, ColorBar, Common, Contours, ErrorBars, Heat,
     Length, Levels, Line, LineLabels, Object, Pie, PieLabels, Pivot, Scatter, Scope, Shaded,
     Shades, Sheet, Side, Stems, Surface, Violins, Wedge, Wires,
 };
-pub use axes::{Align, Axes, Cell, Corner};
+pub use axes::{Align, Axes, Cell, Corner, Places};
 pub use axis::{Axis, Ticks};
 pub use backend::{Format, Image};
 pub use color::{Color, Paint};
@@ -45,7 +48,7 @@ pub use contour::{Curve, Grid};
 pub use data::{Bins, Data, Histogram, histogram};
 pub use easing::Easing;
 pub use error::{Error, Result};
-pub use figure::Figure;
+pub use figure::{Background, Figure, Output, Share};
 pub use font::{Font, FontSize};
 pub use geom::{Path, Point, Rect, Step};
 pub use layout::{Chart, Extent, FaceLook, Limits, MarkerLook, Marks, Place};
@@ -57,5 +60,5 @@ pub use space::{Camera, Placed, Space, View};
 pub use stat::{
     Bandwidth, Baseline, BoxStats, Steps, ViolinStats, Whiskers, box_stats, violin_stats,
 };
-pub use style::{Dash, Look, Marker, Style};
+pub use style::{Dash, LineFormat, Look, Marker, Style};
 pub use text::{Glyph, Letters, Weight, check as check_words};

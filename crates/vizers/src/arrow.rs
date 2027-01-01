@@ -32,10 +32,7 @@ pub enum Body {
     /// A line with these at its start and its end.
     Line(Tip, Tip),
     /// An area with these widths at the start and where the head begins, and the width and the length of the head, in points.
-    Area {
-        tail: [f64; 2],
-        head: [f64; 2],
-    },
+    Area { tail: [f64; 2], head: [f64; 2] },
 }
 
 /// The end of a line. Lengths are parts of [`Arrow::size`].
@@ -61,11 +58,7 @@ pub enum Way {
     /// it.
     Bow(f64),
     /// Two lines that leave the ends at these angles, in degrees, and a round corner of this radius between them.
-    Corner {
-        start: f64,
-        end: f64,
-        radius: f64,
-    },
+    Corner { start: f64, end: f64, radius: f64 },
     /// A curve that leaves the ends at these angles.
     Bend { start: f64, end: f64 },
     /// Out to the side, along, and back, as a part of its length.
@@ -140,7 +133,10 @@ impl Body {
             }
             "fancy" => {
                 let tail = tail.unwrap_or(0.4);
-                return area([0.1 * tail, tail], [wide.unwrap_or(0.4) * 2.0, long.unwrap_or(0.4) * 1.4]);
+                return area(
+                    [0.1 * tail, tail],
+                    [wide.unwrap_or(0.4) * 2.0, long.unwrap_or(0.4) * 1.4],
+                );
             }
             "wedge" => return area([tail.unwrap_or(0.3), 0.0], [0.0, 0.0]),
             _ => {}
@@ -211,9 +207,7 @@ impl Way {
         let middle = Point::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
         match self {
             Self::Straight => vec![a, b],
-            Self::Bow(bow) => {
-                curve(a, Point::new(middle.x - bow * dy, middle.y + bow * dx), b)
-            }
+            Self::Bow(bow) => curve(a, Point::new(middle.x - bow * dy, middle.y + bow * dx), b),
             Self::Bend { start, end } => match crossing(a, start, b, end) {
                 Some(corner) => curve(a, corner, b),
                 None => vec![a, b],
@@ -222,7 +216,11 @@ impl Way {
                 Some(corner) => {
                     let toward = |p: Point| {
                         let long = (p.x - corner.x).hypot(p.y - corner.y);
-                        let part = if long > 0.0 { (radius / long).min(1.0) } else { 0.0 };
+                        let part = if long > 0.0 {
+                            (radius / long).min(1.0)
+                        } else {
+                            0.0
+                        };
                         Point::new(
                             corner.x + (p.x - corner.x) * part,
                             corner.y + (p.y - corner.y) * part,
@@ -401,11 +399,7 @@ impl Arrow {
                         Tip::Open(long, half) => {
                             let (long, half) = (long * size, half * size);
                             let u = unit(back(long));
-                            strokes.line_through(&[
-                                about(u, long, half),
-                                p,
-                                about(u, long, -half),
-                            ]);
+                            strokes.line_through(&[about(u, long, half), p, about(u, long, -half)]);
                         }
                         Tip::Full(long, half) => {
                             let (long, half) = (long * size, half * size);
@@ -504,19 +498,18 @@ fn area(points: &[Point], tail: [f64; 2], [head_width, head_long]: [f64; 2]) -> 
         let d = far(a, b).max(1e-9);
         Point::new(-(b.y - a.y) / d, (b.x - a.x) / d)
     };
-    let mut last = Point::default();
     for i in 0..n {
         if i > 0 {
             along += far(shaft[i - 1], shaft[i]);
         }
-        last = normal(shaft[i.saturating_sub(1)], shaft[(i + 1).min(n - 1)]);
+        let last = normal(shaft[i.saturating_sub(1)], shaft[(i + 1).min(n - 1)]);
         let half = 0.5 * scale * (tail[0] + (tail[1] - tail[0]) * along / long);
         let p = shaft[i];
         left.push(Point::new(p.x + half * last.x, p.y + half * last.y));
         right.push(Point::new(p.x - half * last.x, p.y - half * last.y));
     }
     if let (Some(&neck), Some(&tip), true) = (shaft.last(), points.last(), head_long > 0.0) {
-        last = normal(neck, tip);
+        let last = normal(neck, tip);
         let half = head_width / 2.0;
         left.push(Point::new(neck.x + half * last.x, neck.y + half * last.y));
         right.push(Point::new(neck.x - half * last.x, neck.y - half * last.y));
@@ -567,9 +560,16 @@ mod tests {
         assert_eq!(body("->").unwrap(), Body::Line(Tip::None, OPEN));
         assert_eq!(body("<|-|>").unwrap(), Body::Line(FULL, FULL));
         assert_eq!(body("-").unwrap(), Body::Line(Tip::None, Tip::None));
-        assert!(matches!(body("-[, widthB=2").unwrap(), Body::Line(_, Tip::Bracket(w, _)) if w == 2.0));
-        assert!(matches!(body("|-|").unwrap(), Body::Line(Tip::Bar(_), Tip::Bar(_))));
-        assert!(matches!(body("-|>,head_length=1").unwrap(), Body::Line(_, Tip::Full(l, _)) if l == 1.0));
+        assert!(
+            matches!(body("-[, widthB=2").unwrap(), Body::Line(_, Tip::Bracket(w, _)) if w == 2.0)
+        );
+        assert!(matches!(
+            body("|-|").unwrap(),
+            Body::Line(Tip::Bar(_), Tip::Bar(_))
+        ));
+        assert!(
+            matches!(body("-|>,head_length=1").unwrap(), Body::Line(_, Tip::Full(l, _)) if l == 1.0)
+        );
         assert!(matches!(body("simple").unwrap(), Body::Area { .. }));
         for wrong in ["", "=>", "->,size=3", "->,head_length=x", "~-"] {
             assert!(body(wrong).is_err(), "{wrong}");
@@ -587,24 +587,39 @@ mod tests {
         };
         let all = shapes(&arrow);
         let b = all[0].path.bounds().unwrap();
-        assert!((b.x - 10.0).abs() < 1e-6 && (b.right() - 95.0).abs() < 1e-6, "{b:?}");
+        assert!(
+            (b.x - 10.0).abs() < 1e-6 && (b.right() - 95.0).abs() < 1e-6,
+            "{b:?}"
+        );
         // One that is too short for them is not there.
-        let none = arrow.shapes(A, Point::new(12.0, 0.0), None, Color::hex(0), &Style::simple());
+        let none = arrow.shapes(
+            A,
+            Point::new(12.0, 0.0),
+            None,
+            Color::hex(0),
+            &Style::simple(),
+        );
         assert!(none.is_empty());
     }
 
     #[test]
     fn it_starts_where_it_leaves_the_box() {
-        let hull = [(-20.0, -5.0), (20.0, -5.0), (20.0, 5.0), (-20.0, 5.0)].map(|p| Point::new(p.0, p.1));
+        let hull =
+            [(-20.0, -5.0), (20.0, -5.0), (20.0, 5.0), (-20.0, 5.0)].map(|p| Point::new(p.0, p.1));
         let arrow = Arrow {
             gaps: [0.0; 2],
             way: Way::Bow(0.3),
             ..Arrow::default()
         };
         let all = arrow.shapes(A, B, Some(&hull), Color::hex(0), &Style::simple());
-        let Step::Move(start) = all[0].path.0[0] else { panic!() };
+        let Step::Move(start) = all[0].path.0[0] else {
+            panic!()
+        };
         // At the edge, not in it and not far from it.
-        assert!((start.y - 5.0).abs() < 1e-3 || (start.x - 20.0).abs() < 1e-3, "{start:?}");
+        assert!(
+            (start.y - 5.0).abs() < 1e-3 || (start.x - 20.0).abs() < 1e-3,
+            "{start:?}"
+        );
     }
 
     #[test]
@@ -614,7 +629,11 @@ mod tests {
         assert!(low[24].y > 20.0);
         let corner = Way::parse("angle,angleA=0,angleB=90,rad=5").unwrap();
         let points = corner.points(A, Point::new(50.0, 50.0));
-        assert!(points.iter().all(|p| p.y.abs() < 5.1 || (p.x - 50.0).abs() < 5.1));
+        assert!(
+            points
+                .iter()
+                .all(|p| p.y.abs() < 5.1 || (p.x - 50.0).abs() < 5.1)
+        );
         assert_eq!(Way::Bridge(0.2).points(A, B)[1], Point::new(0.0, 20.0));
     }
 
@@ -626,6 +645,9 @@ mod tests {
             ..Arrow::default()
         };
         let b = shapes(&arrow)[0].path.bounds().unwrap();
-        assert!((b.h - 10.0).abs() < 1e-6 && (b.w - 100.0).abs() < 1e-6, "{b:?}");
+        assert!(
+            (b.h - 10.0).abs() < 1e-6 && (b.w - 100.0).abs() < 1e-6,
+            "{b:?}"
+        );
     }
 }

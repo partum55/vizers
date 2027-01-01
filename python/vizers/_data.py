@@ -4,6 +4,8 @@ import math
 
 import numers as nm
 
+from . import _vizers
+
 
 def values(data):
     """Numbers as an array of float64, or names as a list of strings."""
@@ -62,29 +64,13 @@ def colors(value):
     return None, [v if isinstance(v, str) else tuple(float(p) for p in v) for v in value]
 
 
-_STYLES = ("--", "-.", "-", ":")
-_COLORS = "bgrcmykw"
+def flat(data):
+    """Numbers or names in one row. One number or name is a row of one."""
+    data = values([data] if isinstance(data, str) else data)
+    return data if isinstance(data, list) else data.reshape(-1)
 
 
 def parse_format(text):
     """matplotlib's short formats: 'r--o' is a red dashed line with circles."""
-    found = {}
-    rest = text
-    while rest:
-        dash = next((s for s in _STYLES if rest.startswith(s)), None)
-        if dash and "linestyle" not in found:
-            found["linestyle"], rest = dash, rest[len(dash) :]
-        elif rest[0] == "C" and rest[1:2].isdigit() and "color" not in found:
-            digits = len(rest[1:]) - len(rest[1:].lstrip("0123456789"))
-            found["color"], rest = rest[: 1 + digits], rest[1 + digits :]
-        elif rest[0] in _COLORS and "color" not in found:
-            found["color"], rest = rest[0], rest[1:]
-        elif rest[0] in "o.,sDd^v+xX*" and "marker" not in found:
-            found["marker"], rest = rest[0], rest[1:]
-        elif not found:
-            return {"color": text}  # a whole colour, such as 'steelblue' or '#2a78d6'
-        else:
-            raise ValueError(f"{text!r} is not a format such as 'r--o'")
-    if "marker" in found and "linestyle" not in found:
-        found["linestyle"] = "none"
-    return found
+    found = zip(("color", "linestyle", "marker"), _vizers.split_format(text))
+    return {key: value for key, value in found if value is not None}
