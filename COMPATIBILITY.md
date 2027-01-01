@@ -51,8 +51,7 @@ in formulas `\not` and a few rare accents such as `\overarc`.
 What differs in them:
 
 - `annotate` without `xytext` puts the words beside the point, where they cover no point, no line and no other words, and
-  stand nearer to it than to any other marker.
-  matplotlib puts them on the point.
+  stand nearer to it than to any other marker. matplotlib puts them on the point.
 - Lines and bands at a value are thin and grey, behind the data, and take no colour from the cycle.
 - Labels of bars that are wider than their bars get smaller, and then stand upright. They stand beyond error bars, and lines
   under them are broken.
