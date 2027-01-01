@@ -5,6 +5,7 @@ use pyo3::prelude::*;
 use vizers::{Color, Gaps, GridSpec, Inset, Rect, Site, Subfigure, tiles};
 
 use crate::Figure;
+use crate::axes::guarded;
 use crate::convert::{fixed, wrong};
 
 /// Heights of the rows, widths of the columns, and the rows and columns of a cell.
@@ -99,11 +100,6 @@ impl Figure {
         Ok(())
     }
 
-    /// Gives chart `i` the limits of chart `of`, along `x` (0) or `y` (1).
-    fn share(&mut self, i: usize, of: usize, axis: usize) {
-        self.0.share(i, of, axis);
-    }
-
     /// Gives all these charts one axis.
     fn share_all(&mut self, charts: Vec<usize>, axis: usize) {
         self.0.share_all(&charts, axis);
@@ -180,10 +176,11 @@ impl Figure {
     }
 
     /// Where the data of each chart is: left, top, width and height in parts of the page.
-    fn places(&self) -> Vec<(f64, f64, f64, f64)> {
+    fn places(&self, py: Python<'_>) -> PyResult<Vec<(f64, f64, f64, f64)>> {
         let (w, h) = (self.0.size.0 * 72.0, self.0.size.1 * 72.0);
-        let all = self.0.places().into_iter();
-        all.map(|r| (r.x / w, r.y / h, r.w / w, r.h / h)).collect()
+        let figure = &self.0;
+        let all = guarded(py, || figure.places())?.into_iter();
+        Ok(all.map(|r| (r.x / w, r.y / h, r.w / w, r.h / h)).collect())
     }
 }
 

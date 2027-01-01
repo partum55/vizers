@@ -512,12 +512,12 @@ impl Shades {
 /// A scale of colours that nothing in the chart has: what its bar says is about something else, such as the colours that were
 /// given to lines one by one.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Scale {
+pub struct ColorScale {
     shades: Shades,
     common: Common,
 }
 
-impl Scale {
+impl ColorScale {
     /// With the first colour at `min`, and the last at `max`.
     pub fn new(min: f64, max: f64) -> Result<Self> {
         Ok(Self {
@@ -527,7 +527,7 @@ impl Scale {
     }
 }
 
-impl Shaded for Scale {
+impl Shaded for ColorScale {
     fn shades(&self) -> &Shades {
         &self.shades
     }
@@ -542,7 +542,7 @@ impl Shaded for Scale {
     }
 }
 
-impl Artist for Scale {
+impl Artist for ColorScale {
     fn common(&self) -> &Common {
         &self.common
     }

@@ -268,8 +268,24 @@ impl Artist for Violins {
             }
             let around = edge(&self.edges, i, self.edge_width, self.common.alpha);
             let hatch = pick_hatch(&self.hatches, i);
-            marks.area(key, &Path::polygon(&body), area, around, hatch, clip, chart);
-            let mut push = |shape: Shape| marks.push(key, Shape { clip, ..shape });
+            marks.area(
+                key,
+                &Path::polygon(&body),
+                area,
+                around,
+                hatch,
+                clip.clone(),
+                chart,
+            );
+            let mut push = |shape: Shape| {
+                marks.push(
+                    key,
+                    Shape {
+                        clip: clip.clone(),
+                        ..shape
+                    },
+                )
+            };
 
             let inside = self.line_color.map(|c| chart.color(Some(c), &self.common));
             let cut = inside.unwrap_or(on(chart, area));

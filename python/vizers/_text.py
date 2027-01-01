@@ -138,7 +138,7 @@ class Text(_Fonts, Artist):
         return self._text
 
     def set_position(self, xy):
-        self._put("place", tuple(float(v) for v in xy))
+        self._put("place", self.axes._point(*xy))
         self._at = tuple(xy)
 
     def get_position(self):
@@ -159,6 +159,10 @@ class FigureText(Text):
 
     def __init__(self, figure, index):
         self.figure, self._index, self._label = figure, index, ""
+
+    def set_position(self, xy):
+        self._put("place", tuple(float(v) for v in xy))
+        self._at = tuple(xy)
 
     def _put(self, key, value):
         self.figure._core.set_figure_text(self._index, key, value)
@@ -387,7 +391,7 @@ class Writing:
 
     def text(self, x, y, s, fontdict=None, *, transform=None, **given):
         """Words at a point of the data, or with `transform=ax.transAxes` at a place of the chart."""
-        place = (x, y, 0.0, *_ground(DATA if transform is None else transform))
+        place = (*self._point(x, y), 0.0, *_ground(DATA if transform is None else transform))
         return self._text_at(place, s, {**(fontdict or {}), **given})
 
     def _text_at(self, place, s, given):
@@ -416,12 +420,12 @@ class Writing:
         ground = _ground(xycoords)
         at = None
         if xytext is not None:
-            at = (*xytext, 0.0, *(ground if textcoords is None else _ground(textcoords)))
+            at = (*self._point(*xytext), 0.0, *(ground if textcoords is None else _ground(textcoords)))
         elif {"across", "up"} & look.keys() and arrowprops is None:
-            at = (*xy, 0.0, *ground)  # asked to stand on the point itself
+            at = (*self._point(*xy), 0.0, *ground)  # asked to stand on the point itself
         if arrowprops is not None:
             look["arrow"] = dict(arrowprops)
-        index = self.figure._core.text(self._index, str(text), (*xy, 0.0, *ground), at, True)
+        index = self.figure._core.text(self._index, str(text), (*self._point(*xy), 0.0, *ground), at, True)
         note = self._add(Text, index, look)
         note._text, note._at, note._asked = str(text), xy if xytext is None else xytext, given
         return note

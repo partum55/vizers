@@ -15,7 +15,7 @@ use crate::figure::Figure;
 use crate::layout::{self, Limits};
 use crate::scene::Scene;
 use crate::space::View;
-use crate::tween::{Passage, mix};
+use crate::tween::Passage;
 
 /// A moment of an animation.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -204,11 +204,7 @@ fn between(a: &[Limits], b: &[Limits], t: f64) -> Vec<Limits> {
     let longer = if a.len() > b.len() { a } else { b };
     let mut all = longer.to_vec();
     for (limits, (a, b)) in all.iter_mut().zip(a.iter().zip(b)) {
-        for (end, (a, b)) in limits.ends.iter_mut().zip(a.ends.iter().zip(b.ends)) {
-            if *a != b {
-                *end = (mix(a.0, b.0, t), mix(a.1, b.1, t));
-            }
-        }
+        *limits = a.between(b, t);
     }
     all
 }

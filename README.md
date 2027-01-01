@@ -78,6 +78,13 @@ place by themselves:
 
 ![Notes with arrows, labels on bars, a formula, and names beside points](docs/assets/text-simple.png)
 
+## Axes
+
+Logarithmic axes, dates, a second axis and polar charts. An axis of dates writes the year once, legends of two charts over each
+other are one, and the months can be Ukrainian: `vizers.dates.set_language("uk")`.
+
+![Logarithmic axes, dates, two axes in one chart and polar charts](docs/assets/axes-simple.png)
+
 ## In space
 
 `add_subplot(projection="3d")`. What is in front hides what is behind, also where surfaces cross, in PNG and in SVG:

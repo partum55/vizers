@@ -1,5 +1,6 @@
 """The same charts from Rust and from Python are the same files. `crates/vizers/examples/both.rs` is the Rust half."""
 
+import datetime
 import io
 import math
 import os
@@ -11,7 +12,8 @@ import numpy as np
 import pytest
 
 import vizers.pyplot as plt
-from vizers import colors, patches
+from vizers import colors, patches, ticker
+from vizers import dates as days
 from vizers.animation import FuncAnimation, Transition
 
 ROOT = pathlib.Path(__file__).parent.parent
@@ -33,6 +35,64 @@ def chance(n, seed):
 
 def spaced(start, end, n):
     return [start + (end - start) / (n - 1) * i for i in range(n)]
+
+
+@chart
+def scales():
+    fig, ((a, b), (c, d)) = one(nrows=2, ncols=2)
+    x = np.array(spaced(1, 1000, 40))
+    a.loglog(x, x * x)
+    b.plot(spaced(-500, 500, 40), x)
+    b.set_xscale("symlog", linthresh=10)
+    b.margins(y=0.1)
+    c.bar(["a", "b", "c"], [0.02, 3, 400])
+    c.set_yscale("log")
+    d.plot(x, x)
+    d.set_yscale("function", functions=(math.sqrt, lambda v: v * v))
+    d.xaxis.set_major_locator(ticker.MultipleLocator(250))
+    d.xaxis.set_minor_locator(ticker.AutoMinorLocator())
+    d.xaxis.set_major_formatter(ticker.EngFormatter("Hz"))
+    return fig
+
+
+@chart
+def dates():
+    fig, (left, right) = one(ncols=2)
+    left.plot(np.datetime64("2026-01-01") + np.arange(90), spaced(0, 1, 90))
+    days.set_language("uk")
+    try:
+        right.bar([datetime.date(2026, m, 1) for m in range(1, 6)], [3, 5, 4, 6, 8])
+    finally:
+        days.set_language("en")
+    right.xaxis.set_major_locator(days.MonthLocator())
+    right.xaxis.set_major_formatter(days.DateFormatter("%b %y"))
+    return fig
+
+
+@chart
+def second_axes():
+    fig, (left, right) = one(ncols=2)
+    left.bar([1, 2, 3], [4, 6, 5], label="сума")
+    left.legend()
+    twin = left.twinx()
+    twin.plot([1, 2, 3], [100, 300, 200], label="штук")
+    twin.set_ylabel("штук")
+    twin.legend()
+    right.plot([0, 10], [0, 30])
+    right.secondary_yaxis("right", functions=(lambda c: c * 1.8 + 32, lambda f: (f - 32) / 1.8)).set_ylabel("°F")
+    return fig
+
+
+@chart
+def around():
+    fig, ax = one(subplot_kw={"projection": "polar"})
+    ax.set_theta_zero_location("N")
+    ax.set_theta_direction(-1)
+    turn = np.array(spaced(0, 6, 30))
+    ax.plot(turn, 1 + turn)
+    ax.bar([0.5, 1.5, 2.5], [2, 4, 3])
+    ax.set_rmax(8)
+    return fig
 
 
 @chart

@@ -1,7 +1,7 @@
 """Statistical charts with matplotlib's names."""
 
 from ._artist import _ALIASES, Artist, BarContainer, Line2D, only, take
-from ._data import colors, flat, many, numbers, parse_format, values
+from ._data import colors, flat, many, number, numbers, parse_format, values
 from ._marks import pie_words
 from ._settings import rcParams
 from ._state import CollectionState, PatchState
@@ -207,6 +207,7 @@ class Statistics:
     def _add_groups(self, kind, make, groups, positions, widths, sideways, look, names, ticks):
         look |= {"sideways": sideways, "ticks": bool(ticks)}
         if positions is not None:
+            self._dated(int(sideways), positions)
             look["at"] = numbers(positions)
         if names is not None:
             look["names"] = [str(v) for v in names]
@@ -371,6 +372,8 @@ class Statistics:
             look["only"] = ([bool(v) for v in where], bool(interpolate))
         if step is not None:
             look["steps"] = step
+        for limit in (low, high):
+            self._dated(int(not sideways), limit)
         index = self.figure._core.area(self._index, flat(x), numbers(low), numbers(high), sideways)
         return self._add(PolyCollection, index, look)
 
@@ -506,6 +509,7 @@ class Statistics:
         if height is not None:
             look["widths"] = numbers(height)
         if left is not None:
+            self._dated(0, left)
             look["bottom"] = numbers(left)
         look["from_edge"] = align == "edge"
         bars = self._add(BarContainer, self.figure._core.bars_across(self._index, flat(y), numbers(width)), look)
@@ -556,7 +560,7 @@ class Statistics:
         heads = flat(args[-1])
         places = flat(args[0]) if len(args) == 2 else numbers(range(len(heads)))
         sideways = _sideways(orientation, None)
-        look = {"bottom": float(bottom), "sideways": sideways, "label": label}
+        look = {"bottom": number(bottom), "sideways": sideways, "label": label}
         if linefmt is not None:
             look |= take("linefmt", parse_format(linefmt), {"color": "color", "linestyle": "dash"})
         if markerfmt is not None:

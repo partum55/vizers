@@ -9,7 +9,7 @@ use crate::hatch::Hatch;
 use crate::layout::{Chart, Extent, Marks};
 use crate::matrix::Matrix;
 use crate::norm::{Norm, Spread};
-use crate::scene::{Shape, Stroke};
+use crate::scene::{Clip, Shape, Stroke};
 use crate::style::{Dash, Style};
 use crate::text::CAP;
 use crate::ticks;
@@ -206,7 +206,26 @@ impl Contours {
 
     fn page(&self, curve: &Curve, chart: &Chart) -> Vec<Point> {
         let place = |p: &[f64; 2]| chart.place([p[0], p[1], 0.0], 0.0).map(|p| p.0);
-        curve.points.iter().filter_map(place).collect()
+        if !chart.space.is_round() {
+            return curve.points.iter().filter_map(place).collect();
+        }
+        // Around a circle a side of the grid is bent: a point every 2 degrees.
+        let mut points = Vec::new();
+        for (i, a) in curve.points.iter().enumerate() {
+            points.push(*a);
+            let last = i + 1 == curve.points.len();
+            let b = match last {
+                false => curve.points[i + 1],
+                true if curve.closed => curve.points[0],
+                true => continue,
+            };
+            let parts = ((b[0] - a[0]).abs().to_degrees() / 2.0).ceil().min(360.0);
+            points.extend((1..parts as usize).map(|k| {
+                let t = k as f64 / parts;
+                [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]
+            }));
+        }
+        points.iter().filter_map(place).collect()
     }
 
     fn draw_bands(&self, grid: &Grid, chart: &Chart, key: f64, marks: &mut Marks) {
@@ -361,7 +380,7 @@ impl Contours {
             .collect()
     }
 
-    fn clip(&self, chart: &Chart) -> Option<Rect> {
+    fn clip(&self, chart: &Chart) -> Option<Clip> {
         let (cols, n) = (self.z.cols, self.z.values.len());
         let all = if self.x.len() == n {
             (0..n).map(|i| [self.x[i], self.y[i]]).collect::<Vec<_>>()

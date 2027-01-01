@@ -1,10 +1,14 @@
-/// The values of an axis: numbers, or names that stand at 0, 1, 2, ...
+use crate::calendar::{Calendar, Date};
+
+/// The values of an axis: numbers, names that stand at 0, 1, 2, ..., or dates.
 ///
-/// Made from vectors, slices and arrays of numbers or text, and with the feature `numers` from a `numers::Array`.
+/// Made from vectors, slices and arrays of numbers, text or [`Date`]s, and with the feature `numers` from a `numers::Array`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Data {
     Numbers(Vec<f64>),
     Names(Vec<String>),
+    /// Days since the start of 1970 in UTC, and how they are shown; `None` is as the axis has it.
+    Dates(Vec<f64>, Option<Box<Calendar>>),
 }
 
 impl Data {
@@ -12,6 +16,7 @@ impl Data {
         match self {
             Self::Numbers(x) => x.len(),
             Self::Names(x) => x.len(),
+            Self::Dates(x, _) => x.len(),
         }
     }
 
@@ -24,6 +29,7 @@ impl Data {
         match self {
             Self::Numbers(v) if v.len() == 1 => Self::Numbers(vec![v[0]; n]),
             Self::Names(v) if v.len() == 1 => Self::Names(vec![v[0].clone(); n]),
+            Self::Dates(v, calendar) if v.len() == 1 => Self::Dates(vec![v[0]; n], calendar),
             _ => self,
         }
     }
@@ -82,6 +88,60 @@ impl From<&str> for Data {
     }
 }
 
+impl From<Date> for Data {
+    fn from(x: Date) -> Self {
+        [x].into()
+    }
+}
+
+impl From<Vec<Date>> for Data {
+    fn from(x: Vec<Date>) -> Self {
+        x.as_slice().into()
+    }
+}
+
+impl From<&[Date]> for Data {
+    fn from(x: &[Date]) -> Self {
+        Self::Dates(x.iter().map(|d| d.days()).collect(), None)
+    }
+}
+
+impl From<&Vec<Date>> for Data {
+    fn from(x: &Vec<Date>) -> Self {
+        x.as_slice().into()
+    }
+}
+
+impl<const N: usize> From<[Date; N]> for Data {
+    fn from(x: [Date; N]) -> Self {
+        x.as_slice().into()
+    }
+}
+
+#[cfg(feature = "chrono")]
+mod from_chrono {
+    use super::{Data, Date};
+    use chrono::{DateTime, NaiveDate, NaiveDateTime, TimeZone};
+
+    impl From<Vec<NaiveDate>> for Data {
+        fn from(x: Vec<NaiveDate>) -> Self {
+            x.into_iter().map(Date::from).collect::<Vec<_>>().into()
+        }
+    }
+
+    impl From<Vec<NaiveDateTime>> for Data {
+        fn from(x: Vec<NaiveDateTime>) -> Self {
+            x.into_iter().map(Date::from).collect::<Vec<_>>().into()
+        }
+    }
+
+    impl<Z: TimeZone> From<Vec<DateTime<Z>>> for Data {
+        fn from(x: Vec<DateTime<Z>>) -> Self {
+            x.into_iter().map(Date::from).collect::<Vec<_>>().into()
+        }
+    }
+}
+
 impl From<Vec<String>> for Data {
     fn from(x: Vec<String>) -> Self {
         Self::Names(x)
@@ -106,10 +166,22 @@ impl<const N: usize> From<[&str; N]> for Data {
     }
 }
 
-/// All elements, row by row. Text, dates and complex numbers have no place on an axis of numbers and become gaps.
+/// All elements, row by row. Text and complex numbers have no place on an axis of numbers and become gaps.
 #[cfg(feature = "numers")]
 impl From<&numers::Array> for Data {
     fn from(x: &numers::Array) -> Self {
+        if x.dtype().kind_char() == 'M' {
+            let days = numers::TimeUnit::new(numers::TimeBase::Micro, 1)
+                .ok()
+                .and_then(|unit| x.astype(numers::DType::Datetime(unit)).ok())
+                .and_then(|x| x.astype(numers::DType::I64).ok()?.to_vec::<i64>())
+                .unwrap_or_default();
+            let day = |v: i64| match v {
+                i64::MIN => f64::NAN,
+                v => v as f64 / 86_400e6,
+            };
+            return Self::Dates(days.into_iter().map(day).collect(), None);
+        }
         let real = matches!(x.dtype().kind_char(), 'b' | 'i' | 'u' | 'f');
         let numbers = real
             .then(|| x.astype(numers::DType::F64).ok()?.to_vec())

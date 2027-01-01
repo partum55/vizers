@@ -4,8 +4,8 @@ use pyo3::exceptions::{PyIndexError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyInt, PyList};
 use vizers::{
-    Arrows, Artist, Blend, Color, ColorBar, Colormap, Contours, Edge, Heat, Length, Levels,
-    LineLabels, Matrix, Norm, Paint, Pivot, Scale, Shaded,
+    Arrows, Artist, Blend, Color, ColorBar, ColorScale, Colormap, Contours, Edge, Heat, Length,
+    Levels, LineLabels, Matrix, Norm, Paint, Pivot, Shaded,
 };
 
 use crate::Figure;
@@ -19,8 +19,8 @@ fn shaded<'a>(artist: &'a mut (dyn Artist + 'static)) -> Option<&'a mut dyn Shad
     if artist.get::<Contours>().is_some() {
         return artist.get_mut::<Contours>().map(|a| a as _);
     }
-    if artist.get::<Scale>().is_some() {
-        return artist.get_mut::<Scale>().map(|a| a as _);
+    if artist.get::<ColorScale>().is_some() {
+        return artist.get_mut::<ColorScale>().map(|a| a as _);
     }
     artist.get_mut::<Arrows>().map(|a| a as _)
 }
@@ -387,7 +387,7 @@ impl Figure {
     /// Colours and their numbers that nothing in the chart has.
     fn scale(&mut self, ax: usize, min: f64, max: f64) -> PyResult<usize> {
         let ax = self.axes(ax)?;
-        ax.add(Scale::new(min, max).map_err(wrong)?);
+        ax.add(ColorScale::new(min, max).map_err(wrong)?);
         Ok(ax.artists.len() - 1)
     }
 

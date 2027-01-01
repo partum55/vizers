@@ -16,6 +16,11 @@ All notable changes to this project will be documented in this file.
 - Box plots, violins, error bars, bands, stacked areas, pies and rings, bars that lie, steps and stems.
 - Charts in space with `projection="3d"`: lines, points, surfaces, wireframes and boxes. What is in front hides what is behind,
   also where surfaces cross, in PNG and SVG alike.
+- Scales of axes: logarithmic, symmetric, logit, asinh and functions of your own.
+- Dates and times from Python, NumPy, numers, pandas and chrono, with months and years in a second row, in English or Ukrainian.
+- Second axes: `twinx`, `twiny`, and axes in other units with `secondary_xaxis`.
+- Polar charts, of all kinds that have a place there.
+- `vizers.ticker` and `vizers.dates` with matplotlib's locators and formatters, small marks, margins and spines.
 - `vizers.animation`: `FuncAnimation`, and `Transition` between states of a chart with easing.
 - Animations as transparent GIF, as MP4 and as animated PNG, with axes and colours that stand still and nothing to
   install.

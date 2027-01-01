@@ -433,7 +433,15 @@ impl Artist for Wedge {
             ..Stroke::solid(color.fade(self.common.alpha), width)
         });
         let hatch = self.hatch.as_ref();
-        marks.area(key, &self.outline(place), color, edge, hatch, clip, chart);
+        marks.area(
+            key,
+            &self.outline(place),
+            color,
+            edge,
+            hatch,
+            clip.clone(),
+            chart,
+        );
         if self.parted && self.edge.is_none_or(|e| e.0.a == 0) {
             let mut sides = Path::new();
             for angle in [self.start, self.end] {
@@ -445,7 +453,7 @@ impl Artist for Wedge {
             marks.push(
                 key + 1e-6,
                 Shape {
-                    clip,
+                    clip: clip.clone(),
                     ..Shape::stroked(sides, line)
                 },
             );

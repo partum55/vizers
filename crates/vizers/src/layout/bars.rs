@@ -137,7 +137,7 @@ pub fn draw(figure: &Figure, charts: &[Chart], style: &Style, out: &mut Vec<Shap
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::artists::{Scale, Shaded};
+    use crate::artists::{ColorScale, Shaded};
     use crate::matrix::Matrix;
 
     fn four() -> Figure {
@@ -155,7 +155,7 @@ mod tests {
     #[test]
     fn only_the_charts_beside_a_bar_make_room_for_it() {
         let mut figure = four();
-        let mut scale = Scale::new(0.0, 1.0).unwrap();
+        let mut scale = ColorScale::new(0.0, 1.0).unwrap();
         let bar = scale.colorbar();
         (bar.over, bar.side) = (vec![0, 1, 2, 3], Edge::Bottom);
         figure.ax(0).add(scale);
@@ -168,7 +168,7 @@ mod tests {
     fn two_bars_stand_beside_each_other() {
         let mut figure = four();
         for _ in 0..2 {
-            let mut scale = Scale::new(0.0, 1.0).unwrap();
+            let mut scale = ColorScale::new(0.0, 1.0).unwrap();
             scale.colorbar().side = Edge::Left;
             figure.ax(0).add(scale);
         }
@@ -181,11 +181,11 @@ mod tests {
     #[test]
     fn a_bar_in_the_place_of_a_chart_needs_room_for_its_words_alone() {
         let mut figure = four();
-        let mut scale = Scale::new(0.0, 1.0).unwrap();
+        let mut scale = ColorScale::new(0.0, 1.0).unwrap();
         scale.colorbar().within = Some(3);
         figure.ax(0).add(scale);
         // That it is for a chart that is not there is no mistake to stop at.
-        let mut lost = Scale::new(0.0, 1.0).unwrap();
+        let mut lost = ColorScale::new(0.0, 1.0).unwrap();
         lost.colorbar().within = Some(9);
         figure.ax(0).add(lost);
         let room = room(&figure, &Style::simple());

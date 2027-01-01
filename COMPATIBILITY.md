@@ -108,6 +108,29 @@ What differs in them:
 - `arrow` without sizes is a line with a head, and its head is never crooked where the units of the axes differ.
 - A table has thin lines between the rows and no frame, and stands under the numbers and the name of the axis.
 
+## Axes
+
+| matplotlib | vizers |
+| --- | --- |
+| `set_xscale`, `xscale`, `loglog`, `semilogx`, `semilogy` | `linear`, `log`, `symlog`, `logit`, `asinh`, and `function` and `functionlog` with two functions of your own; `base`, `subs`, `linthresh`, `linscale`, `linear_width`, `nonpositive` |
+| dates | `datetime`, `date`, `numpy.datetime64`, arrays of numers, pandas with time zones and periods, wherever numbers go: also as limits and marks, and `timedelta` as the width of a bar. An axis of dates writes the larger unit once, in a second row. `vizers.dates` has the locators and formatters, `date2num` and the rest, and `set_language("uk")` for Ukrainian months |
+| `twinx`, `twiny`, `secondary_xaxis`, `secondary_yaxis` | yes |
+| `projection="polar"`, `polar`, `rgrids`, `thetagrids` | yes, with lines, points, bars, areas, contours, `pcolormesh` and the rest; `set_theta_zero_location`, `set_theta_direction`, `set_thetamin`, `set_thetamax`, `set_rlim`, `set_rorigin`, `set_rlabel_position`. |
+| `vizers.ticker` | locators and formatters, also a function and a class of your own; `minorticks_on`, `locator_params`, `ticklabel_format`, `tick_params` with `which`, sides, lengths, colours and the grid |
+| `margins`, `autoscale`, `set_xbound`, `invert_xaxis`, `axis` | yes |
+| `ax.spines` | `set_visible`, `set_color`, `set_linewidth`, `set_position` with `"zero"`, `"center"`, `("data", v)`, `("axes", v)` and `("outward", points)` |
+
+What differs in them:
+
+- Logarithmic axes write 1, 10 and 100, and powers such as 10⁷ only where there are numbers from a million on or below 0.0001. Small marks stand there by themselves.
+- Dates keep to what they are: an axis of whole days has no hours, and one alone has a day on each side.
+- The numbers of a second axis have the colour of its line, if it has one. `tick_params(colors=...)` changes it.
+- The legends of two charts over each other are one. `loc` puts each where you say.
+- Numbers are always written whole: there is no offset or `1e6` at the end of an axis. Where `scilimits` ask for powers of ten, each
+  number has its own.
+- On a polar axis bars start at the middle. Numbers of `r` stand where there is room between the angles.
+- Numbers at the `y` axis can't be turned.
+
 ## Statistical charts
 
 | Function | Works | Not yet |
@@ -213,10 +236,8 @@ not tried in the programs themselves:
 
 ## What is not there yet
 
-- **Kinds of charts:** `hexbin`, `hist2d`, `streamplot`, `tricontour`, `eventplot`, polar axes, and all else that is not named on
+- **Kinds of charts:** `hexbin`, `hist2d`, `streamplot`, `tricontour`, `eventplot`, and all else that is not named on
   this page.
-- **Things on a chart:** a second axis with `twinx`.
-- **Axes:** logarithmic ones, and dates: pass dates as strings.
 - **Colours for numbers** in a flat `scatter(c=numbers, cmap=...)`.
 - **Layout:** `set_anchor`, `figimage`, `xkcd`, and frames around parts of a figure.
 

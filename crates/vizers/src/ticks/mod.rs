@@ -1,5 +1,9 @@
 //! Round numbers for an axis, and how they are written.
 
+pub mod dates;
+pub mod find;
+pub mod write;
+
 /// The step nearest to `raw` among 1, 2, 2.5 and 5 times a power of ten.
 fn round_step(raw: f64) -> f64 {
     let power = 10f64.powf(raw.log10().floor());
@@ -39,17 +43,23 @@ pub fn round_ticks(lo: f64, hi: f64, count: f64, whole: bool) -> Vec<f64> {
 
 /// Writes the numbers of one axis alike: as many decimals as the finest needs.
 pub fn labels(ticks: &[f64]) -> Vec<String> {
+    labels_within(ticks, -4, 9)
+}
+
+/// The same, with a power of ten where the largest number is under 10 to the power of `below`, or from 10 to the power of
+/// `above` on.
+pub fn labels_within(ticks: &[f64], below: i32, above: i32) -> Vec<String> {
     let top = ticks.iter().fold(0.0, |m: f64, t| m.max(t.abs()));
-    if top == 0.0 {
-        return ticks.iter().map(|_| "0".into()).collect();
+    if top == 0.0 || !top.is_finite() {
+        return ticks.iter().map(|t| fixed(*t, 0)).collect();
     }
     let step = ticks
         .windows(2)
         .map(|w| (w[1] - w[0]).abs())
         .filter(|d| *d > 0.0)
         .fold(top, f64::min);
-    if top >= 1e9 || top < 1e-4 {
-        let power = top.log10().floor() as i32;
+    let power = (top.log10() + 1e-12).floor() as i32;
+    if power >= above || power < below {
         let unit = 10f64.powi(power);
         let digits = decimals(ticks.iter().map(|t| t / unit), step / unit);
         return ticks
@@ -67,8 +77,26 @@ pub fn labels(ticks: &[f64]) -> Vec<String> {
     ticks.iter().map(|t| fixed(*t, digits)).collect()
 }
 
+/// One number on its own, as short as it is exact.
+pub fn short(v: f64) -> String {
+    if v != 0.0 && !(1e-12..1e15).contains(&v.abs()) {
+        return labels_within(&[v], -12, 15).remove(0);
+    }
+    let digits = (0..=15).find(|&d| {
+        let scale = 10f64.powi(d);
+        ((v * scale).round() / scale - v).abs() <= v.abs() * 1e-9
+    });
+    fixed(v, digits.unwrap_or(15) as usize)
+}
+
 /// Writes one value of data that spans `span`, with no more digits than can be seen.
 pub fn value(v: f64, span: f64) -> String {
+    // What can't be told from zero is zero.
+    let v = if v.abs() < span.abs() / 2000.0 {
+        0.0
+    } else {
+        v
+    };
     let digits = (-(span.abs().max(f64::MIN_POSITIVE) / 200.0).log10())
         .ceil()
         .clamp(0.0, 12.0) as usize;

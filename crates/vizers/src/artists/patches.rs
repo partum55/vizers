@@ -237,7 +237,13 @@ impl Artist for Pointer {
         }
         let clip = chart.clip([from, to].into_iter());
         for shape in self.shapes(a, b, sizes, chart) {
-            marks.push(key, Shape { clip, ..shape });
+            marks.push(
+                key,
+                Shape {
+                    clip: clip.clone(),
+                    ..shape
+                },
+            );
         }
     }
 

@@ -178,7 +178,7 @@ def test_styles_follow_each_other():
 
 def test_the_frame():
     fig, ax = plt.subplots()
-    assert [s.get_visible() for s in ax.spines.values()] == [False, False, False, True]
+    assert [s.get_visible() for s in ax.spines.values()] == [False, False, True, False]  # the third is the one below
     plain = colors(fig)
     plt.rcParams.update({"axes.edgecolor": "red", "axes.linewidth": 3, "axes.facecolor": "blue"})
     fig, ax = plt.subplots()

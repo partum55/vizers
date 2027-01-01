@@ -367,45 +367,6 @@ class AxesState:
 
     # -------------------------------------------------------------------------------------------------------- axes
 
-    def _bound(self, axis):
-        return tuple(sorted(_core(self).limits(self._index, axis)))
-
-    def _set_bound(self, axis, least, most):
-        if most is None and least is not None and many(least):
-            least, most = least
-        least, most = (None if v is None else float(v) for v in (least, most))
-        _core(self).set_bounds(self._index, axis, least, most)
-
-    def get_xbound(self):
-        """The least and the greatest `x`, whichever way the axis goes."""
-        return self._bound(0)
-
-    def get_ybound(self):
-        """The least and the greatest `y`, whichever way the axis goes."""
-        return self._bound(1)
-
-    def set_xbound(self, lower=None, upper=None):
-        self._set_bound(0, lower, upper)
-
-    def set_ybound(self, lower=None, upper=None):
-        self._set_bound(1, lower, upper)
-
-    def get_xinverted(self):
-        first, last = self.get_xlim()
-        return first > last
-
-    def get_yinverted(self):
-        first, last = self.get_ylim()
-        return first > last
-
-    xaxis_inverted, yaxis_inverted = get_xinverted, get_yinverted
-
-    def set_xinverted(self, inverted):
-        _core(self).set_inverted(self._index, 0, bool(inverted))
-
-    def set_yinverted(self, inverted):
-        _core(self).set_inverted(self._index, 1, bool(inverted))
-
     def _share(self, other, axis):
         if other.figure._root is not self.figure._root:
             raise ValueError("charts of one figure can have an axis together, not those of two")

@@ -1,5 +1,11 @@
 use crate::axes::Align;
+use crate::calendar::{Calendar, Date, Words, Zone};
+use crate::color::Paint;
+use crate::data::Data;
 use crate::font::Font;
+use crate::scale::{Beyond, Scale};
+use crate::ticks::find::Ticks;
+use crate::ticks::write::Writing;
 
 /// One axis of an axes: what it is called, where it ends and what is written along it.
 #[derive(Clone, Debug, PartialEq)]
@@ -18,32 +24,101 @@ pub struct Axis {
     pub limits: (Option<f64>, Option<f64>),
     /// Whether the two ends change places.
     pub inverted: bool,
+    /// The room beyond the data at both ends, as a part of how far it goes. `None` is what the charts on it need, and with it an
+    /// axis may begin at zero where that is near.
+    pub margin: Option<f64>,
+    /// How the numbers are spread along it.
+    pub scale: Scale,
+    /// How dates are shown, if this is an axis of dates.
+    pub dates: Option<Calendar>,
     pub ticks: Ticks,
+    /// Small marks between the others, which have no lines across the chart.
+    pub minor: Ticks,
+    /// What is written at the ticks.
+    pub writing: Writing,
+    /// The same at the small marks, where there is nothing at first.
+    pub minor_writing: Option<Writing>,
+    pub marks: TickMarks,
+    pub minor_marks: TickMarks,
+    /// On which sides of the chart the numbers stand.
+    pub side: AxisSide,
+    /// On which side its name is; `None` is where the numbers are.
+    pub label_side: Option<AxisSide>,
     /// Degrees that the words at the ticks are turned by; `None` turns long names by themselves.
     pub rotation: Option<f64>,
     /// Whether anything is written at the ticks.
     pub hide_labels: bool,
+    /// How far the numbers are from the chart, in points.
+    pub gap: Option<f64>,
     /// Lines across the chart at the ticks; `None` leaves it to the style.
     pub grid: Option<bool>,
+    /// Lines across the chart at the small marks.
+    pub minor_grid: bool,
     /// The names that stand at 0, 1, 2, ... if this is an axis of names.
     pub names: Vec<String>,
 }
 
-/// Where the marks along an axis are.
+/// The short lines at the edge of a chart. Without a length there are none at the large marks, unless there are small ones too.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub enum Ticks {
-    /// At round numbers, or at every name.
+pub struct TickMarks {
+    /// In points.
+    pub length: Option<f64>,
+    pub width: Option<f64>,
+    pub color: Option<Paint>,
+    pub way: TickWay,
+    /// On which sides of the chart they are; `None` is where the numbers are.
+    pub side: Option<AxisSide>,
+}
+
+/// Which way the short lines go from the edge.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TickWay {
     #[default]
-    Auto,
-    At(Vec<f64>),
-    /// With these words in place of the numbers.
-    Named(Vec<f64>, Vec<String>),
+    Out,
+    In,
+    Both,
+}
+
+/// A mark as it is in a chart: where it is, and what is written there.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mark {
+    pub value: f64,
+    pub words: String,
+    /// Whether it is one of the small ones.
+    pub minor: bool,
+}
+
+/// A side of the chart that an axis can be on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AxisSide {
+    /// Below for `x`, and at the left for `y`.
+    #[default]
+    Near,
+    /// Above, and at the right.
+    Far,
+    Both,
+    None,
+}
+
+impl AxisSide {
+    /// Whether it is on the near side (0) or the far one (1).
+    pub fn has(self, side: usize) -> bool {
+        match self {
+            Self::Near => side == 0,
+            Self::Far => side == 1,
+            Self::Both => true,
+            Self::None => false,
+        }
+    }
 }
 
 impl Default for Axis {
     fn default() -> Self {
         let (label, label_font, label_turn, label_gap, tick_font) = Default::default();
-        let (limits, inverted, ticks, rotation, hide_labels, grid, names) = Default::default();
+        let (limits, inverted, margin, scale, dates) = Default::default();
+        let (ticks, minor, writing, minor_writing) = Default::default();
+        let (marks, minor_marks, side, label_side) = Default::default();
+        let (rotation, hide_labels, gap, grid, minor_grid, names) = Default::default();
         Self {
             label,
             label_font,
@@ -53,10 +128,22 @@ impl Default for Axis {
             tick_font,
             limits,
             inverted,
+            margin,
+            scale,
+            dates,
             ticks,
+            minor,
+            writing,
+            minor_writing,
+            marks,
+            minor_marks,
+            side,
+            label_side,
             rotation,
             hide_labels,
+            gap,
             grid,
+            minor_grid,
             names,
         }
     }
@@ -74,5 +161,89 @@ impl Axis {
                 self.names.len() - 1
             });
         i as f64
+    }
+
+    /// Where data is on it, with names put on it. Dates make it an axis of dates.
+    pub(crate) fn place(&mut self, data: Data) -> Vec<f64> {
+        match data {
+            Data::Numbers(v) => v,
+            Data::Names(names) => names.iter().map(|n| self.place_of(n)).collect(),
+            Data::Dates(days, calendar) => {
+                if calendar.is_some() {
+                    self.dates = calendar.map(|c| *c);
+                }
+                self.dates.get_or_insert_default();
+                days
+            }
+        }
+    }
+
+    /// Makes it logarithmic, with powers of ten.
+    pub fn log(&mut self) -> &mut Self {
+        self.scale(Scale::log(10.0))
+    }
+
+    pub fn scale(&mut self, scale: Scale) -> &mut Self {
+        self.scale = scale;
+        self
+    }
+
+    pub fn ticks(&mut self, ticks: Ticks) -> &mut Self {
+        self.ticks = ticks;
+        self
+    }
+
+    pub fn writing(&mut self, writing: Writing) -> &mut Self {
+        self.writing = writing;
+        self
+    }
+
+    /// Shows dates on a clock in this zone. The dates themselves are in UTC.
+    pub fn zone(&mut self, zone: Zone) -> &mut Self {
+        self.dates.get_or_insert_default().zone = zone;
+        self
+    }
+
+    /// Names months and days with these words.
+    pub fn words(&mut self, words: Words) -> &mut Self {
+        self.dates.get_or_insert_default().words = words;
+        self
+    }
+
+    /// Whether a number can be seen on it that is not over zero, or not under 1 on a scale of shares: as a gap, and not as a
+    /// line that leaves the chart.
+    pub fn gaps(&mut self) -> &mut Self {
+        if let Scale::Log { beyond, .. } | Scale::Logit { beyond } = &mut self.scale {
+            *beyond = Beyond::Gap;
+        }
+        self
+    }
+}
+
+/// A number or a date at which an axis ends, or `None` to follow the data.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct End(pub Option<f64>);
+
+impl From<f64> for End {
+    fn from(v: f64) -> Self {
+        Self(Some(v))
+    }
+}
+
+impl From<i32> for End {
+    fn from(v: i32) -> Self {
+        Self(Some(v.into()))
+    }
+}
+
+impl From<Option<f64>> for End {
+    fn from(v: Option<f64>) -> Self {
+        Self(v)
+    }
+}
+
+impl From<Date> for End {
+    fn from(v: Date) -> Self {
+        Self(Some(v.days()))
     }
 }

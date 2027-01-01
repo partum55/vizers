@@ -1,7 +1,7 @@
 """Lines at limits, spans, filled areas, arrows, labels of bars and pies, tables and patterns."""
 
 from ._artist import Artist, BarContainer, only, take
-from ._data import flat, many, numbers, parse_format
+from ._data import flat, many, number, numbers, parse_format
 from ._state import CollectionState, PatchState
 from ._text import FONT, _Fonts, _one_name
 
@@ -208,6 +208,7 @@ class Marking:
     def _guide(self, name, upright, at, part, given):
         look = take(name, given, Guide._keys)
         look["part"] = tuple(float(v) for v in part)
+        self._dated(int(not upright), at)
         return self._add(Guide, self.figure._core.guide(self._index, upright, flat(at)), look)
 
     def axhline(self, y=0, xmin=0, xmax=1, **given):
@@ -221,6 +222,7 @@ class Marking:
     def _span(self, name, upright, low, high, part, given):
         look = take(name, given, Span._keys)
         look["part"] = tuple(float(v) for v in part)
+        self._dated(int(not upright), low)
         return self._add(Span, self.figure._core.guide(self._index, upright, flat(low), flat(high)), look)
 
     def axhspan(self, ymin, ymax, xmin=0, xmax=1, **given):
@@ -234,14 +236,20 @@ class Marking:
     def axline(self, xy1, xy2=None, *, slope=None, **given):
         """A line without ends, through two points or through one with a slope."""
         look = take("axline", given, Guide._keys)
-        point = None if xy2 is None else tuple(float(v) for v in xy2)
-        index = self.figure._core.endless(self._index, tuple(float(v) for v in xy1), point, slope)
+        point = None if xy2 is None else self._point(*xy2)
+        index = self.figure._core.endless(self._index, self._point(*xy1), point, slope)
         return self._add(Guide, index, look)
 
     def _segments(self, name, upright, at, low, high, given):
         look = take(name, {k: v for k, v in given.items() if v is not None and v != ""}, Segments._keys)
-        index = self.figure._core.segments(self._index, upright, flat(at), numbers(low), numbers(high))
+        self._dated(int(not upright), at)
+        self._dated(int(upright), low)
+        index = self.figure._core.segments(self._index, upright, flat(at), self._ends(low), self._ends(high))
         return self._add(Segments, index, look)
+
+    @staticmethod
+    def _ends(at):
+        return numbers(at if many(at) else [at])
 
     def hlines(self, y, xmin, xmax, colors=None, linestyles=None, *, label="", **given):
         """Lines that lie at each `y`, from `xmin` to `xmax`."""
@@ -277,7 +285,9 @@ class Marking:
             raise ValueError("align is 'bottom', 'center' or 'top'")
         y, high = (float(v) for v in yrange)
         y -= {"bottom": 0.0, "center": high / 2, "top": high}[align]
-        pieces = [(float(x), float(w)) for x, w in xranges]
+        xranges = [tuple(piece) for piece in xranges]
+        self._dated(0, [x for x, _ in xranges])
+        pieces = [(number(x), number(w)) for x, w in xranges]
         return self._add(Pieces, self.figure._core.broken_bar(self._index, pieces, y, y + high), look)
 
     def arrow(
@@ -301,7 +311,7 @@ class Marking:
             head = 3 * width if head_width is None else float(head_width)
             look["sizes"] = (width, head, 1.5 * head if head_length is None else float(head_length))
         look["head_inside"] = bool(length_includes_head)
-        index = self.figure._core.pointer(self._index, float(x), float(y), float(dx), float(dy))
+        index = self.figure._core.pointer(self._index, *self._point(x, y), number(dx), number(dy))
         return self._add(FancyArrow, index, look)
 
     def bar_label(self, container, labels=None, *, fmt=None, label_type="edge", padding=None, **given):

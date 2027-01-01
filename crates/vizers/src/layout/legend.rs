@@ -347,18 +347,64 @@ impl Block {
     }
 }
 
-/// The names above a chart, if they stand there.
-pub fn above(ax: &Axes, style: &Style, width: f64) -> Option<Block> {
-    let legend = ax.legend.as_ref().filter(|l| l.inside.is_none())?;
-    Block::new(legend, of_axes(legend, ax), ax, &[], style, Some(width))
+/// The legend of chart `i`, and the names in it. Charts that lie over each other have one legend where theirs would be at the
+/// same place: that of the first of them has all the names.
+fn together(figure: &Figure, i: usize, above: bool) -> Option<(&Legend, Vec<(String, Sample)>)> {
+    let base = figure.base(i);
+    let wanted = |k: &usize| {
+        let legend = figure.axes[*k].legend.as_ref();
+        legend.is_some_and(|l| l.inside.is_none() == above)
+    };
+    let all: Vec<usize> = (0..figure.axes.len())
+        .filter(|k| figure.base(*k) == base)
+        .filter(wanted)
+        .collect();
+    let legend = |k: usize| figure.axes[k].legend.as_ref();
+    let place = |k: usize| legend(k).map(|l| (l.inside, l.anchor));
+    // Above there is one place for all, and it belongs to the chart at the bottom.
+    let own = if above && i == base {
+        *all.first()?
+    } else {
+        *all.iter().find(|k| **k == i)?
+    };
+    let alike = all.into_iter().filter(|k| place(*k) == place(own));
+    let alike: Vec<usize> = alike.collect();
+    if alike[0] != own || (above && i != base) {
+        return None;
+    }
+    let names = alike.iter().flat_map(|&k| {
+        let names = legend(k).map_or(Vec::new(), |l| of_axes(l, &figure.axes[k]));
+        names.into_iter().map(move |(name, sample)| match sample {
+            Sample::Artist(n) => (name, Sample::Of(k, n)),
+            other => (name, other),
+        })
+    });
+    Some((legend(own)?, names.collect()))
 }
 
-/// The legend that is in a chart of this size or beside it, and where its left top corner is from that of the chart.
-pub fn inside(ax: &Axes, style: &Style, (w, h): (f64, f64)) -> Option<(Block, Point)> {
-    let legend = ax.legend.as_ref().filter(|l| l.inside.is_some())?;
-    let block = Block::new(legend, of_axes(legend, ax), ax, &[], style, None)?;
+/// The legend above chart `i`.
+pub fn of_above(figure: &Figure, i: usize) -> Option<&Legend> {
+    together(figure, i, true).map(|t| t.0)
+}
+
+/// The names above chart `i`, if they stand there.
+pub fn above(figure: &Figure, i: usize, style: &Style, width: f64) -> Option<Block> {
+    let (legend, names) = together(figure, i, true)?;
+    let ax = &figure.axes[i];
+    Block::new(legend, names, ax, &figure.axes, style, Some(width))
+}
+
+/// The legend that is in chart `i` of this size or beside it, and where its left top corner is from that of the chart.
+pub fn inside<'a>(
+    figure: &'a Figure,
+    i: usize,
+    style: &Style,
+    (w, h): (f64, f64),
+) -> Option<(&'a Legend, Block, Point)> {
+    let (legend, names) = together(figure, i, false)?;
+    let block = Block::new(legend, names, &figure.axes[i], &figure.axes, style, None)?;
     let at = block.place(legend, Rect::new(0.0, 0.0, w, h), style.text_size);
-    Some((block, at))
+    Some((legend, block, at))
 }
 
 /// Room under a legend that stands above a chart, in sizes of its text.

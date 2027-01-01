@@ -1,5 +1,7 @@
 //! Lines and bands that go from side to side of a chart and say something of the data: a limit, a mean, a time of the day.
 
+use std::sync::Arc;
+
 use super::{Artist, Common, Scope, common_setters};
 use crate::axes::Axes;
 use crate::color::{Color, Paint};
@@ -7,7 +9,8 @@ use crate::error::{Error, Result};
 use crate::geom::{Path, Point, Rect};
 use crate::hatch::Hatch;
 use crate::layout::{Chart, Extent, Marks};
-use crate::scene::{Shape, Stroke};
+use crate::scale::Scale;
+use crate::scene::{Clip, Shape, Stroke};
 use crate::style::{Dash, Style};
 use crate::tween::mix;
 
@@ -246,6 +249,24 @@ impl Artist for Guide {
         };
         let Some(to) = self.to else {
             if chart.limits.holds(axis, self.from) {
+                if let Some(disc) = &chart.space.disc {
+                    let (unit, [from, to]) = (chart.limits.unit(axis, self.from), self.part);
+                    let path = if self.upright {
+                        Path::segment(disc.at(unit, from), disc.at(unit, to))
+                    } else {
+                        disc.arc(from, to, unit)
+                    };
+                    let line = stroke(
+                        chart,
+                        self.color,
+                        self.width,
+                        self.dash.as_ref(),
+                        &self.common,
+                    );
+                    line.into_iter()
+                        .for_each(|s| marks.push(key, Shape::stroked(path.clone(), s)));
+                    return;
+                }
                 let at = along(self.from);
                 let path = Path::segment(corner(at, self.part[0]), corner(at, self.part[1]));
                 let stroke = stroke(
@@ -261,6 +282,23 @@ impl Artist for Guide {
             }
             return;
         };
+        if chart.space.is_round() {
+            // A part of a circle, or a ring.
+            let parts = self.part.map(|p| chart.limits.value(1 - axis, p));
+            let corner = |v: f64, part: f64| if self.upright { [v, part] } else { [part, v] };
+            let corners = [
+                corner(self.from, parts[0]),
+                corner(self.from, parts[1]),
+                corner(to, parts[1]),
+                corner(to, parts[0]),
+            ];
+            if let Some(path) = chart.outline(&corners) {
+                let clip = chart.clip(corners.into_iter());
+                let (fill, hatch) = (self.fill(chart), self.hatch.as_ref());
+                marks.area(key, &path, fill, self.around(), hatch, clip, chart);
+            }
+            return;
+        }
         let (a, b) = (along(self.from), along(to));
         if !a.is_finite() || !b.is_finite() {
             return;
@@ -274,7 +312,7 @@ impl Artist for Guide {
         let (a, b) = (a.clamp(lo - 10.0, hi + 10.0), b.clamp(lo - 10.0, hi + 10.0));
         let area = Rect::from_corners(corner(a, self.part[0]), corner(b, self.part[1]));
         let inside = |v: f64| chart.limits.holds(axis, v);
-        let clip = (!(inside(self.from) && inside(to))).then_some(r);
+        let clip = (!(inside(self.from) && inside(to))).then_some(Clip::Rect(r));
         let (path, fill) = (Path::rect(area), self.fill(chart));
         marks.area(
             key,
@@ -351,6 +389,42 @@ impl Artist for Endless {
         let [x, y] = self.through;
         let place = |x, y| chart.place([x, y, 0.0], 0.0).map(|p| p.0);
         let (span, r) = (chart.limits.ends[0].1 - chart.limits.ends[0].0, chart.rect);
+        let linear = (0..2).all(|i| *chart.limits.scale(i) == Scale::Linear);
+        if let (Toward::Slope(slope), false) = (self.way, linear && !chart.space.is_round()) {
+            // Straight among the numbers, and so bent on the page.
+            let on = |i: u32| {
+                let v = chart.limits.value(0, f64::from(i) / 256.0);
+                place(v, y + slope * (v - x))
+            };
+            let mut path = Path::new();
+            let all: Vec<Option<Point>> = (0..=256).map(on).collect();
+            for run in all.split(Option::is_none) {
+                path.line_through(&run.iter().flatten().copied().collect::<Vec<_>>());
+            }
+            let line = stroke(
+                chart,
+                self.color,
+                self.width,
+                self.dash.as_ref(),
+                &self.common,
+            );
+            if let Some(line) = line {
+                let clip = Some(
+                    chart
+                        .space
+                        .disc
+                        .map_or(Clip::Rect(r), |d| Clip::Path(Arc::new(d.outline()))),
+                );
+                marks.push(
+                    self.common.zorder,
+                    Shape {
+                        clip,
+                        ..Shape::stroked(path.clone(), line)
+                    },
+                );
+            }
+            return;
+        }
         let second = match self.way {
             Toward::Point([x, y]) => place(x, y),
             // About as far as the chart is wide, so that it is exact.

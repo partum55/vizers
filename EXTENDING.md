@@ -51,6 +51,7 @@ along an axis are in the core. If you write a loop or a formula in Python, it is
 | words on an area | `on(chart, color)` is the colour that can be read there |
 | room for words beyond the chart | `room(..)` beside it, `below(..)` under everything else |
 | pixels | `Shape::from(Picture { image, area, smooth })`: an `Image` of RGBA rows that fills a rectangle |
+| an area that is straight in the data, and round in a polar chart | `chart.outline(corners)` |
 | to cut at the limits | `clip: chart.clip(points)` |
 | the look from the cycle | `chart.look(&self.common)`, and not `chart.style.look`: a chart may have a cycle of its own |
 | other looks | `chart.style`: `ink` for titles, `muted` for axes, `paper` for what parts marks, sizes |

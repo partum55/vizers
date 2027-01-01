@@ -7,7 +7,8 @@ use crate::font::Font;
 use crate::geom::Rect;
 use crate::grid::GridSpec;
 use crate::legend::Legend;
-use crate::space::View;
+use crate::scale::{Scale, Warp};
+use crate::space::{Polar, View};
 use crate::style::{Dash, Look, Style, Turn};
 
 /// One chart of a figure.
@@ -27,10 +28,12 @@ pub struct Axes {
     pub legend: Option<Legend>,
     /// Whether the axes and the grid are drawn.
     pub hide_axes: bool,
-    /// Lines around the chart: left, right, at the top and at the bottom. `None` leaves them to the style.
-    pub frame: [Option<bool>; 4],
     /// How long one unit of `y` is, in units of `x`; `None` fills the room that there is. 1 makes circles round.
     pub aspect: Option<f64>,
+    /// The lines around the chart: at the left, at the right, below and above.
+    pub frame: [Spine; 4],
+    /// Charts with more are drawn over those with less. Of two with the same the later one is above.
+    pub zorder: f64,
     /// How high the chart is, in widths of it, whatever its units are; it goes before [`aspect`](Self::aspect). 1 is a square.
     pub box_aspect: Option<f64>,
     /// Whether the grid is over the data, and not behind it.
@@ -41,6 +44,8 @@ pub struct Axes {
     pub artists: Vec<Box<dyn Artist>>,
     /// The axes, by its place in the figure, whose limits these are too.
     pub(crate) share: [Option<usize>; 2],
+    /// The axes over which this one lies.
+    pub(crate) over: Option<Over>,
     pub place: Site,
     /// The [`Subfigure`](crate::Subfigure) that it is in, or `None` for the figure itself.
     pub panel: Option<usize>,
@@ -52,6 +57,41 @@ pub struct Axes {
     pub next_series: usize,
     /// Artists from this one on may still turn out to have a colour of their own, and then give their looks back.
     pub(crate) fresh: usize,
+}
+
+/// One of the lines around a chart. The numbers of an axis go with the line at their side.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Spine {
+    /// Whether it is drawn; `None` leaves it to the style, which has one line under the chart at most.
+    pub shown: Option<bool>,
+    pub color: Option<Color>,
+    /// In points.
+    pub width: Option<f64>,
+    pub at: EdgeAt,
+}
+
+/// Where a line around a chart is.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum EdgeAt {
+    /// At its side of the chart.
+    #[default]
+    Side,
+    /// So many points outside of it.
+    Out(f64),
+    /// At this part of the chart, from 0 at the left or below to 1.
+    Part(f64),
+    /// Where the other axis has this value.
+    Value(f64),
+}
+
+/// How a chart lies over another one.
+#[derive(Clone, Debug)]
+pub(crate) struct Over {
+    pub of: usize,
+    /// The axis that it has for itself: 0 or 1. The other is that of the chart under it.
+    pub axis: usize,
+    /// From the numbers of the chart under it to its own, if it is the same axis in other units.
+    pub warp: Option<Warp>,
 }
 
 /// Where a chart is.
@@ -175,6 +215,11 @@ impl Axes {
             place: self.place,
             panel: self.panel,
             share: self.share,
+            over: self.over.clone(),
+            view: match self.view {
+                View::Orbit(_) => View::Flat,
+                view => view,
+            },
             ..Self::default()
         };
     }
@@ -259,24 +304,36 @@ impl Axes {
         all.into_iter().map(written).collect()
     }
 
-    /// Data as numbers, with names put on their axis.
+    /// Data as numbers, with names put on their axis, and the axis told of dates.
     pub(crate) fn numbers(&mut self, x: Data, y: Data) -> Result<(Vec<f64>, Vec<f64>)> {
         same_length(("x", x.len()), ("y", y.len()))?;
-        let place = |data, axis: &mut Axis| match data {
-            Data::Numbers(v) => v,
-            Data::Names(names) => names.iter().map(|n| axis.place_of(n)).collect(),
-        };
-        Ok((place(x, &mut self.x), place(y, &mut self.y)))
+        Ok((self.x.place(x), self.y.place(y)))
     }
 
     pub(crate) fn heights(&mut self, z: Data, n: usize) -> Result<Vec<f64>> {
         same_length(("x", n), ("z", z.len()))?;
-        if self.view == View::Flat {
+        if !matches!(self.view, View::Orbit(_)) {
             self.view = View::Orbit(Default::default());
         }
-        Ok(match z {
-            Data::Numbers(z) => z,
-            Data::Names(names) => names.iter().map(|n| self.z.place_of(n)).collect(),
-        })
+        Ok(self.z.place(z))
+    }
+
+    /// Makes it a polar chart: `x` is an angle in radians, against the clock from three o'clock, and `y` is how far from the
+    /// middle.
+    pub fn polar(&mut self) -> &mut Polar {
+        if !matches!(self.view, View::Polar(_)) {
+            self.view = View::Polar(Polar::default());
+        }
+        match &mut self.view {
+            View::Polar(polar) => polar,
+            _ => unreachable!("it was just made one"),
+        }
+    }
+
+    /// Makes `x` and `y` logarithmic.
+    pub fn log_log(&mut self) -> &mut Self {
+        self.x.scale = Scale::log(10.0);
+        self.y.scale = Scale::log(10.0);
+        self
     }
 }

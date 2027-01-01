@@ -119,7 +119,11 @@ impl ErrorBars {
                     continue;
                 }
                 if self.cap > 0.0 {
-                    let (dx, dy) = if axis == 0 {
+                    let long = (b.x - a.x).hypot(b.y - a.y);
+                    let (dx, dy) = if chart.space.is_round() && long > 0.0 {
+                        let by = self.cap / long;
+                        ((a.y - b.y) * by, (b.x - a.x) * by)
+                    } else if axis == 0 {
                         (0.0, self.cap)
                     } else {
                         (self.cap, 0.0)
@@ -144,15 +148,33 @@ impl ErrorBars {
             };
             for (path, stroke) in [(&path, &bars), (&caps, &cap)] {
                 let under = Shape::stroked(path.clone(), halo(stroke));
-                marks.push(key, Shape { clip, ..under });
+                marks.push(
+                    key,
+                    Shape {
+                        clip: clip.clone(),
+                        ..under
+                    },
+                );
             }
         }
         if self.dash != Dash::None {
             let bars = Shape::stroked(path, bars);
-            marks.push(key, Shape { clip, ..bars });
+            marks.push(
+                key,
+                Shape {
+                    clip: clip.clone(),
+                    ..bars
+                },
+            );
         }
         for shape in [Shape::stroked(caps, cap), Shape::filled(tips, fill)] {
-            marks.push(key, Shape { clip, ..shape });
+            marks.push(
+                key,
+                Shape {
+                    clip: clip.clone(),
+                    ..shape
+                },
+            );
         }
     }
 }

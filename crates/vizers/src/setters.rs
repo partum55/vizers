@@ -2,10 +2,12 @@
 //! the same as `ax.set_title("...")`.
 
 use crate::axes::{Align, Axes};
-use crate::axis::{Axis, Ticks};
+use crate::axis::{Axis, End};
+use crate::data::Data;
 use crate::error::{Error, Result};
 use crate::legend::Legend;
 use crate::space::{Camera, View};
+use crate::ticks::find::Ticks;
 
 impl Axis {
     /// Ends the axis here. What is `None` stays as it was. If the first end is the greater one, the axis goes the other way.
@@ -20,6 +22,15 @@ impl Axis {
             (first, last)
         };
         self.limits = (first.or(self.limits.0), last.or(self.limits.1));
+        self
+    }
+
+    /// Lets both ends follow the data again. An axis that was turned round stays so.
+    pub fn follow(&mut self) -> &mut Self {
+        if let (Some(first), Some(last)) = self.limits {
+            self.inverted ^= first > last;
+        }
+        self.limits = (None, None);
         self
     }
 
@@ -54,18 +65,18 @@ impl Axis {
     }
 
     /// Marks at these values.
-    pub fn set_ticks(&mut self, at: impl Into<Vec<f64>>) -> &mut Self {
-        self.ticks = Ticks::At(at.into());
+    pub fn set_ticks(&mut self, at: impl Into<Data>) -> &mut Self {
+        self.ticks = Ticks::At(self.place(at.into()));
         self
     }
 
     /// Marks at these values, with words in place of the numbers.
     pub fn set_ticks_named<S: Into<String>>(
         &mut self,
-        at: impl Into<Vec<f64>>,
+        at: impl Into<Data>,
         names: impl IntoIterator<Item = S>,
     ) -> Result<&mut Self> {
-        let at = at.into();
+        let at = self.place(at.into());
         let names: Vec<String> = names.into_iter().map(Into::into).collect();
         if at.len() != names.len() {
             return Err(Error::value(format!(
@@ -89,18 +100,18 @@ macro_rules! each_axis {
         }
 
         #[doc = concat!("Ends the `", $letter, "` axis: `ax.", stringify!($limits), "(0.0, 10.0)`. `None` leaves an end as it is, \
-            at the data at first.")]
+            at the data at first. A date is an end too.")]
         pub fn $limits(
             &mut self,
-            first: impl Into<Option<f64>>,
-            last: impl Into<Option<f64>>,
+            first: impl Into<End>,
+            last: impl Into<End>,
         ) -> &mut Self {
-            self.$axis.set_limits(first.into(), last.into());
+            self.$axis.set_limits(first.into().0, last.into().0);
             self
         }
 
         #[doc = concat!("Marks along `", $letter, "` at these values.")]
-        pub fn $ticks(&mut self, at: impl Into<Vec<f64>>) -> &mut Self {
+        pub fn $ticks(&mut self, at: impl Into<Data>) -> &mut Self {
             self.$axis.set_ticks(at);
             self
         }
@@ -169,7 +180,7 @@ impl Axes {
         let names: Vec<String> = names.into_iter().map(Into::into).collect();
         let at = match &self.axis(i).ticks {
             Ticks::At(at) | Ticks::Named(at, _) => at.clone(),
-            Ticks::Auto => self.group_ticks(i).into_iter().map(|t| t.0).collect(),
+            _ => self.group_ticks(i).into_iter().map(|t| t.0).collect(),
         };
         if at.is_empty() && !names.is_empty() {
             return Err(Error::value("set the ticks before their labels"));
@@ -211,12 +222,12 @@ impl Axes {
 
     /// The camera of a chart in space. The axes become a 3D chart if they were flat.
     pub fn camera(&mut self) -> &mut Camera {
-        if self.view == View::Flat {
+        if !matches!(self.view, View::Orbit(_)) {
             self.view = View::Orbit(Camera::default());
         }
         match &mut self.view {
             View::Orbit(camera) => camera,
-            View::Flat => unreachable!("it was just turned"),
+            _ => unreachable!("it was just turned"),
         }
     }
 

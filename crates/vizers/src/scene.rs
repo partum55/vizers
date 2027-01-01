@@ -41,7 +41,7 @@ pub struct Shape {
     pub at: Vec<Point>,
     pub fill: Option<Color>,
     pub stroke: Option<Stroke>,
-    pub clip: Option<Rect>,
+    pub clip: Option<Clip>,
     /// Pixels in place of the path.
     pub picture: Option<Picture>,
     /// The words that the path is the outline of.
@@ -49,6 +49,23 @@ pub struct Shape {
     /// The same words as letters, for files that keep text as text. They stand where the path does, so what moves one has to
     /// move the other: see [`Shape::moved`].
     pub spelled: Spelled,
+}
+
+/// What a shape is cut to.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Clip {
+    Rect(Rect),
+    /// What is inside of a line, such as the circle of a polar chart.
+    Path(Arc<Path>),
+}
+
+impl Clip {
+    pub fn path(&self) -> Path {
+        match self {
+            Self::Rect(rect) => Path::rect(*rect),
+            Self::Path(path) => (**path).clone(),
+        }
+    }
 }
 
 /// Pixels that fill a rectangle of the page, such as those of a heat map.

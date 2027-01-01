@@ -48,7 +48,7 @@ pub use line::{Every, Line};
 pub use patch::Patch;
 pub use patches::{Patches, Pointer};
 pub use pie::{Pie, PieLabels, Wedge, WedgeWords};
-pub use scale::{ColorBar, Edge, Scale, Shaded, Shades};
+pub use scale::{ColorBar, ColorScale, Edge, Shaded, Shades};
 pub use scatter::Scatter;
 pub use segments::Segments;
 pub use stems::Stems;
@@ -63,6 +63,7 @@ use crate::error::{Error, Result};
 use crate::geom::{Point, Rect};
 use crate::hatch::Hatch;
 use crate::layout::{Chart, Extent, Limits, Marks};
+use crate::scale::Scale;
 use crate::scene::Shape;
 use crate::style::Style;
 
@@ -178,6 +179,8 @@ pub struct Scope<'a> {
     pub style: &'a Style,
     /// Whether the chart is flat, and not in space.
     pub flat: bool,
+    /// The scale of the axis that is asked about.
+    pub scale: &'a Scale,
 }
 
 /// What every type that can be copied gets by itself.

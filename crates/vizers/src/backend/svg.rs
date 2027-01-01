@@ -5,7 +5,7 @@ use super::write_png;
 use crate::color::Color;
 use crate::error::{Error, Result};
 use crate::geom::{Path, Rect, Step};
-use crate::scene::{Picture, Scene, Shape};
+use crate::scene::{Clip, Picture, Scene, Shape};
 
 /// A number with at most two decimals: a hundredth of a point can't be seen.
 struct N(f64);
@@ -125,7 +125,7 @@ pub fn draw(scene: &Scene, info: &[(String, String)]) -> Result<String> {
             paint("fill", c)
         );
     }
-    let mut clips: Vec<Rect> = Vec::new();
+    let mut clips: Vec<&Clip> = Vec::new();
     for (i, shape) in scene.shapes.iter().enumerate() {
         if shape.picture.is_none() && (shape.path.is_empty() || shape.at.is_empty()) {
             continue;
@@ -135,19 +135,24 @@ pub fn draw(scene: &Scene, info: &[(String, String)]) -> Result<String> {
         } else {
             look(shape)
         };
-        if let Some(clip) = shape.clip {
+        if let Some(clip) = &shape.clip {
             let known = clips.iter().position(|c| *c == clip);
             let id = known.unwrap_or_else(|| {
-                let Rect { x, y, w, h } = clip;
                 let id = clips.len();
-                let _ = writeln!(
-                    out,
-                    "<clipPath id=\"clip{id}\"><rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"/></clipPath>",
-                    N(x),
-                    N(y),
-                    N(w),
-                    N(h)
-                );
+                let inside = match clip {
+                    Clip::Rect(Rect { x, y, w, h }) => format!(
+                        "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"/>",
+                        N(*x),
+                        N(*y),
+                        N(*w),
+                        N(*h)
+                    ),
+                    Clip::Path(path) => format!(
+                        "<path clip-rule=\"evenodd\" d=\"{}\"/>",
+                        data(path, 0.0, 0.0)
+                    ),
+                };
+                let _ = writeln!(out, "<clipPath id=\"clip{id}\">{inside}</clipPath>");
                 clips.push(clip);
                 id
             });

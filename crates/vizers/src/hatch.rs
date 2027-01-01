@@ -3,7 +3,7 @@
 use crate::color::Color;
 use crate::error::{Error, Result};
 use crate::geom::{Path, Point, Rect, Step};
-use crate::scene::{Shape, Stroke};
+use crate::scene::{Clip, Shape, Stroke};
 use crate::style::Marker;
 
 /// A pattern by matplotlib's signs: `/`, `\`, `|`, `-`, `+`, `x`, `o`, `O`, `.` and `*`. A sign that is there twice is twice as
@@ -31,7 +31,7 @@ impl Hatch {
     }
 
     /// The pattern on an area. Lines end at its edge, and dots that would be cut are left out.
-    pub(crate) fn shapes(&self, area: &Path, color: Color, clip: Option<Rect>) -> Vec<Shape> {
+    pub(crate) fn shapes(&self, area: &Path, color: Color, clip: Option<Clip>) -> Vec<Shape> {
         let outline = Outline::of(area);
         let mut lines = Path::new();
         let half = std::f64::consts::FRAC_1_SQRT_2;
@@ -70,7 +70,7 @@ impl Hatch {
         }
         lines.extend(rings);
         let lines = Shape {
-            clip,
+            clip: clip.clone(),
             ..Shape::stroked(lines, Stroke::solid(color, WIDTH))
         };
         let dots = Shape {

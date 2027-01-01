@@ -5,8 +5,8 @@ use tiny_skia::{
 
 use crate::color::Color;
 use crate::error::{Error, Result};
-use crate::geom::{Path, Point, Rect, Step};
-use crate::scene::{Picture, Scene};
+use crate::geom::{Path, Point, Step};
+use crate::scene::{Clip, Picture, Scene};
 
 /// Pixels, row by row: red, green, blue and alpha, not multiplied with each other.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,12 +43,12 @@ fn paint(c: Color) -> Paint<'static> {
     paint
 }
 
-fn mask(clip: Rect, scale: f32, width: u32, height: u32) -> Option<Mask> {
+fn mask(clip: &Clip, scale: f32, width: u32, height: u32) -> Option<Mask> {
     let mut mask = Mask::new(width, height)?;
-    let path = convert(&Path::rect(clip))?;
+    let path = convert(&clip.path())?;
     mask.fill_path(
         &path,
-        FillRule::Winding,
+        FillRule::EvenOdd,
         true,
         Transform::from_scale(scale, scale),
     );
@@ -161,15 +161,16 @@ pub fn draw(scene: &Scene, dpi: f64) -> Result<Image> {
     if let Some(c) = scene.background {
         pixels.fill(tiny_skia::Color::from_rgba8(c.r, c.g, c.b, c.a));
     }
-    let mut last: Option<(Rect, Option<Mask>)> = None;
+    let mut last: Option<(&Clip, Option<Mask>)> = None;
     for shape in &scene.shapes {
-        if let Some(clip) = shape.clip
+        if let Some(clip) = &shape.clip
             && last.as_ref().is_none_or(|(rect, _)| *rect != clip)
         {
             last = Some((clip, mask(clip, scale, width, height)));
         }
         let mask = shape
             .clip
+            .as_ref()
             .and(last.as_ref())
             .and_then(|(_, mask)| mask.as_ref());
         if let Some(picture) = &shape.picture {

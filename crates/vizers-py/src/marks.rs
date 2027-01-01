@@ -345,7 +345,7 @@ impl Figure {
         let ax = self.axes(ax)?;
         let mut at = |v: Values| -> PyResult<f64> {
             let value = match &v.0 {
-                vizers::Data::Numbers(v) => v.first().copied(),
+                vizers::Data::Numbers(v) | vizers::Data::Dates(v, _) => v.first().copied(),
                 vizers::Data::Names(v) => {
                     let axis = ax.axis_mut(usize::from(!upright));
                     v.first().map(|n| axis.place_of(n))
