@@ -54,3 +54,4 @@ pub use stat::{
     Bandwidth, Baseline, BoxStats, Steps, ViolinStats, Whiskers, box_stats, violin_stats,
 };
 pub use style::{Dash, Look, Marker, Style};
+pub use text::{Glyph, Letters, Weight};

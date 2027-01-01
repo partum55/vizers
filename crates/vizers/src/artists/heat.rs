@@ -275,10 +275,10 @@ impl Heat {
             };
             let under = colors[i].over(chart.style.paper);
             let color = Color::hex(if under.is_light() { 0x191919 } else { 0xffffff });
+            let middle = Point::new(at.x, at.y + CAP * text / 2.0);
             let shape = Shape {
-                path: label.path.translated(at.x, at.y + CAP * text / 2.0),
                 fill: Some(color),
-                ..label
+                ..label.moved(1.0, 0.0, middle)
             };
             marks.push(key, shape);
         }

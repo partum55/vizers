@@ -95,18 +95,14 @@ fn write_turned(
     if line.path.is_empty() {
         return;
     }
-    let (sin, cos) = degrees.to_radians().sin_cos();
-    let path = line.path.map(|p| {
-        let x = p.x - align * line.width;
-        if degrees == 0.0 {
-            return Point::new(at.x + x, at.y + p.y);
-        }
-        Point::new(at.x + x * cos + p.y * sin, at.y - x * sin + p.y * cos)
-    });
-    shapes.push(Shape {
+    let mut letters = line.letters();
+    letters.at.x = -align * line.width;
+    let shape = Shape {
         text: Some(line.text.clone()),
-        ..Shape::filled(path, color)
-    });
+        letters: vec![letters],
+        ..Shape::filled(line.path.translated(-align * line.width, 0.0), color)
+    };
+    shapes.push(shape.moved(1.0, degrees, at));
 }
 
 /// Moves values that stand too close to each other apart, and keeps them near their places.
