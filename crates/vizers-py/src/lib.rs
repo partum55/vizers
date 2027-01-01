@@ -5,13 +5,14 @@ mod animation;
 mod artists;
 mod convert;
 mod fields;
+mod layout;
 mod space;
 mod stats;
 
 use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
-use vizers::{Axes, Axis, Bins, Cell, Color, FileFormat, Legend, Output, Scene, Style, Ticks};
+use vizers::{Axes, Axis, Bins, Color, FileFormat, Legend, Output, Scene, Style, Ticks};
 
 use crate::convert::{Floats, align, fixed, size, style, wrong};
 
@@ -26,7 +27,7 @@ impl Figure {
             .ok_or_else(|| PyIndexError::new_err("the figure has no such axes"))
     }
 
-    fn axis(&mut self, ax: usize, i: usize) -> PyResult<&mut Axis> {
+    pub fn axis(&mut self, ax: usize, i: usize) -> PyResult<&mut Axis> {
         let ax = self.axes(ax)?;
         Ok(match i {
             0 => &mut ax.x,
@@ -47,9 +48,11 @@ impl Figure {
         };
         let mut scene = self.0.scene_in(&style);
         scene.background = match background {
-            Some(b) if b.extract::<String>().is_ok_and(|b| b == "paper") => Some(style.paper),
+            Some(b) if b.extract::<String>().is_ok_and(|b| b == "paper") => {
+                scene.background.or(Some(style.paper))
+            }
             Some(b) => Some(fixed(b)?).filter(|c| c.a > 0),
-            None => None,
+            None => scene.background,
         };
         Ok((scene, style.paper))
     }
@@ -82,7 +85,6 @@ impl Figure {
             }
             "dpi" => self.0.dpi = size(value)?,
             "style" => self.0.style = style(value)?,
-            "title" => self.0.title = value.extract()?,
             _ => return Err(PyValueError::new_err(format!("a figure has no {key:?}"))),
         }
         Ok(())
@@ -103,15 +105,12 @@ impl Figure {
         self.0.style.name.clone()
     }
 
-    fn add_axes(&mut self, grid: [usize; 2], at: [usize; 2], span: [usize; 2]) -> PyResult<usize> {
-        self.0.add_axes(Cell { grid, at, span }).map_err(wrong)?;
-        Ok(self.0.axes.len() - 1)
-    }
-
     /// Empties the figure.
     fn clear(&mut self) {
         self.0.axes.clear();
-        self.0.title.clear();
+        self.0.panels.clear();
+        self.0.heading = Default::default();
+        self.0.spacing = Default::default();
     }
 
     /// Empties one axes, which keeps its place.
@@ -132,6 +131,13 @@ impl Figure {
             "title_align" => ax.title_align = align(&value.extract::<String>()?)?,
             "hide_axes" => ax.hide_axes = value.extract()?,
             "aspect" => ax.aspect = value.extract()?,
+            "hidden" => ax.hidden = value.extract()?,
+            "face" => {
+                ax.face = match value.is_none() {
+                    true => None,
+                    false => Some(fixed(value)?).filter(|c| c.a > 0),
+                }
+            }
             "legend" => {
                 let place: Option<(String, String)> = value.extract()?;
                 let inside = place
@@ -273,6 +279,7 @@ fn _vizers(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(histogram, m)?)?;
     m.add_function(wrap_pyfunction!(check_style, m)?)?;
     m.add_function(wrap_pyfunction!(pdf, m)?)?;
+    m.add_function(wrap_pyfunction!(layout::mosaic, m)?)?;
     m.add_function(wrap_pyfunction!(animation::check_easing, m)?)?;
     m.add_function(wrap_pyfunction!(space::mapped, m)?)?;
     Ok(())

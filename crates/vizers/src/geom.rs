@@ -37,6 +37,14 @@ impl Rect {
         )
     }
 
+    /// Whether it has a part in common with another.
+    pub fn overlaps(&self, other: &Self) -> bool {
+        self.x < other.right()
+            && other.x < self.right()
+            && self.y < other.bottom()
+            && other.y < self.bottom()
+    }
+
     pub fn right(&self) -> f64 {
         self.x + self.w
     }

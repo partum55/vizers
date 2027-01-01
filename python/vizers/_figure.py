@@ -3,7 +3,7 @@
 import os
 import pathlib
 
-from . import _charts, _vizers
+from . import _charts, _layout, _vizers
 from ._artist import BarContainer, Line2D, PathCollection, only, take
 from ._data import colors, many, numbers, parse_format, values
 
@@ -314,63 +314,6 @@ def _flat(data):
     return data if isinstance(data, list) else data.reshape(-1)
 
 
-class AxesGrid:
-    """The charts of `subplots`, indexed like the array that matplotlib gives."""
-
-    def __init__(self, rows):
-        self._rows = rows
-        self.shape = (len(rows), len(rows[0]))
-        self.ndim, self.size = 2, len(rows) * len(rows[0])
-
-    @property
-    def flat(self):
-        return iter(self.ravel())
-
-    def ravel(self):
-        return AxesRow([ax for row in self._rows for ax in row])
-
-    flatten = ravel
-
-    def tolist(self):
-        return [list(row) for row in self._rows]
-
-    def __len__(self):
-        return len(self._rows)
-
-    def __iter__(self):
-        return (AxesRow(row) for row in self._rows)
-
-    def __getitem__(self, key):
-        if not isinstance(key, tuple):
-            return AxesGrid(self._rows[key]) if isinstance(key, slice) else AxesRow(self._rows[key])
-        row, column = key
-        if isinstance(row, slice):
-            rows = [r[column] for r in self._rows[row]]
-            return AxesGrid(rows) if isinstance(column, slice) else AxesRow(rows)
-        return AxesRow(self._rows[row][column]) if isinstance(column, slice) else self._rows[row][column]
-
-
-class AxesRow(tuple):
-    """One row or column of them."""
-
-    shape = property(lambda self: (len(self),))
-    size = property(len)
-    ndim = 1
-    flat = property(iter)
-
-    def ravel(self):
-        return self
-
-    flatten = ravel
-
-    def tolist(self):
-        return list(self)
-
-    def __getitem__(self, key):
-        found = tuple.__getitem__(self, key)
-        return AxesRow(found) if isinstance(key, slice) else found
-
-
 # Arguments of `savefig` that have nothing to change.
 _IDLE = ("bbox_inches", "pad_inches", "bbox_extra_artists", "edgecolor", "orientation", "papertype", "backend")
 
@@ -378,7 +321,7 @@ _IDLE = ("bbox_inches", "pad_inches", "bbox_extra_artists", "edgecolor", "orient
 def _background(transparent, facecolor):
     """What is behind the charts of a file: a colour, `"paper"` for that of the style, or nothing."""
     if transparent:
-        return None
+        return "none"
     if facecolor is not None and facecolor != "auto":
         return facecolor
     return "paper" if transparent is False else None
@@ -399,85 +342,33 @@ def _info(metadata):
 class Figure(*_charts.FIGURE_MIXINS):
     """A page with one or more charts."""
 
-    def __init__(self, figsize=None, dpi=None, style=None):
-        self._core = _vizers.Figure()
-        self.axes = []
+    def __init__(self, figsize=None, dpi=None, style=None, facecolor=None, **rest):
+        only("figure", [k for k in rest if k not in _layout._AUTOMATIC])
+        self._core, self._root = _vizers.Figure(), self
+        self._charts, self._parts = [], []
         self._core.set("style", _style if style is None else style)
         if figsize is not None:
             self._core.set("size", tuple(float(v) for v in figsize))
         if dpi is not None:
             self._core.set("dpi", float(dpi))
+        if facecolor is not None:
+            self.set_facecolor(facecolor)
 
-    # ------------------------------------------------------------------------------------------------------ parts
-
-    def _add(self, grid, at, span, projection=None):
+    @staticmethod
+    def _kind(projection):
         if projection not in _KINDS:
             raise ValueError(f"no projection {projection!r}: there are {', '.join(map(repr, _KINDS))}")
-        axes = _KINDS[projection](self, self._core.add_axes(grid, at, span))
-        self.axes.append(axes)
-        return axes
+        return _KINDS[projection]
 
-    def add_subplot(self, *args, projection=None, **rest):
-        """`add_subplot(2, 3, 1)`, `add_subplot(231)` or `add_subplot(2, 3, (1, 2))` for a chart over two cells. With
-        `projection="3d"` it is a chart in space."""
-        only("add_subplot", rest)
-        if not args:
-            args = (1, 1, 1)
-        if len(args) == 1:
-            args = tuple(int(d) for d in str(args[0]))
-        if len(args) != 3:
-            raise ValueError("a place is rows, columns and a number, such as (2, 3, 1) or 231")
-        rows, columns, place = args
-        first, last = place if isinstance(place, tuple) else (place, place)
-        if not 1 <= first <= last <= rows * columns:
-            raise ValueError(f"a grid of {rows} by {columns} has places 1 to {rows * columns}")
-        (top, left), (bottom, right) = divmod(first - 1, columns), divmod(last - 1, columns)
-        left, right = min(left, right), max(left, right)
-        return self._add([rows, columns], [top, left], [bottom - top + 1, right - left + 1], projection)
-
-    def subplots(self, nrows=1, ncols=1, *, sharex=False, sharey=False, squeeze=True, subplot_kw=None):
-        if nrows < 1 or ncols < 1:
-            raise ValueError("a grid has at least one row and one column")
-        kind = dict(subplot_kw or {})
-        projection = kind.pop("projection", None)
-        only("subplot_kw", kind)
-        rows = [[self._add([nrows, ncols], [r, c], [1, 1], projection) for c in range(ncols)] for r in range(nrows)]
-        for r in range(nrows):
-            for c in range(ncols):
-                for axis, share in enumerate((sharex, sharey)):
-                    share = {True: "all", False: "none"}.get(share, share)
-                    if share not in ("all", "none", "row", "col"):
-                        raise ValueError("sharex and sharey are True, False, 'all', 'none', 'row' or 'col'")
-                    if share == "none":
-                        continue
-                    of = rows[0][0] if share == "all" else rows[r][0] if share == "row" else rows[0][c]
-                    self._core.share(rows[r][c]._index, of._index, axis)
-                    # Numbers once for each column or row that they hold for.
-                    inner = r < nrows - 1 if axis == 0 else c > 0
-                    if inner and share in ("all", ("col", "row")[axis]):
-                        rows[r][c]._axis(axis, "hide_labels", True)
-        if not squeeze:
-            return AxesGrid(rows)
-        if nrows == ncols == 1:
-            return rows[0][0]
-        if nrows == 1 or ncols == 1:
-            return AxesRow([ax for row in rows for ax in row])
-        return AxesGrid(rows)
-
-    def suptitle(self, t, **rest):
-        only("suptitle", rest)
-        self._core.set("title", str(t))
-
-    def clear(self):
+    def clear(self, keep_observers=False):
         self._core.clear()
-        self.axes = []
+        self._charts, self._parts = [], []
+        for name in ("_said", "_adjusted"):
+            self.__dict__.pop(name, None)
 
     clf = clear
 
     def tight_layout(self, **_):
-        """Does nothing: charts always make room for what is written."""
-
-    def subplots_adjust(self, **_):
         """Does nothing: charts always make room for what is written."""
 
     # -------------------------------------------------------------------------------------------------------- look
@@ -491,6 +382,36 @@ class Figure(*_charts.FIGURE_MIXINS):
 
     def get_size_inches(self):
         return self._core.size
+
+    def get_dpi(self):
+        return self._core.dpi
+
+    dpi = property(get_dpi, lambda self, dpi: self.set_dpi(dpi))
+
+    def get_figwidth(self):
+        return self._core.size[0]
+
+    def get_figheight(self):
+        return self._core.size[1]
+
+    def set_figwidth(self, val):
+        self.set_size_inches(val, self.get_figheight())
+
+    def set_figheight(self, val):
+        self.set_size_inches(self.get_figwidth(), val)
+
+    def get_facecolor(self):
+        """The colour behind all charts, as four numbers from 0 to 1. Without one it is transparent."""
+        return self._core.face or (0.0, 0.0, 0.0, 0.0)
+
+    def get_label(self):
+        return getattr(self, "_label", "")
+
+    def set_label(self, label):
+        self._label = str(label)
+
+    def get_figure(self, root=None):
+        return self
 
     def set_dpi(self, dpi):
         self._core.set("dpi", float(dpi))

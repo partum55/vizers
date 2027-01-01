@@ -6,76 +6,158 @@ use super::around;
 use super::bodies::Bodies;
 use super::limits::Limits;
 use super::measure::{
-    Direct, Entry, Measure, Page, SIDE_GAP, TICK_GAP, arrange, bar_label, end_label, entries,
-    line_ends, wrap, written,
+    Direct, Entry, Head, Measure, PAD, Page, SIDE_GAP, TICK_GAP, arrange, bar_label, end_label,
+    entries, line_ends, page_rect, written,
 };
 use crate::artists::{Bars, Common, Line};
-use crate::axes::{Align, Axes, Legend};
+use crate::axes::{Align, Axes, Legend, Spot};
 use crate::color::{Color, Paint};
+use crate::figure::Figure;
 use crate::geom::{Path, Point, Rect};
 use crate::scene::{Scene, Shape, Stroke};
 use crate::space::Space;
 use crate::style::{Marker, Style};
 use crate::text::{self, CAP, LINE, Weight};
 
-/// Around the figure, in points.
-const PAD: f64 = 8.0;
+/// Everything within the edge of the page.
+fn area(figure: &Figure) -> Rect {
+    let page = page_rect(figure);
+    Rect::new(
+        PAD,
+        PAD,
+        (page.w - 2.0 * PAD).max(1.0),
+        (page.h - 2.0 * PAD).max(1.0),
+    )
+}
+
+/// Where the data of each chart is.
+pub fn places(figure: &Figure, limits: &[Limits], style: &Style) -> Vec<Rect> {
+    let laid = arrange(&[(figure, limits)], style, area(figure)).pop();
+    laid.map_or(Vec::new(), |laid| laid.charts.iter().map(|c| c.0).collect())
+}
+
+/// The numbers along the axes of each chart, and what is written at them.
+pub fn ticks(figure: &Figure, limits: &[Limits], style: &Style) -> Vec<[Vec<(f64, String)>; 3]> {
+    let Some(laid) = arrange(&[(figure, limits)], style, area(figure)).pop() else {
+        return Vec::new();
+    };
+    let charts = laid.charts.iter().zip(limits);
+    charts
+        .map(|((_, m), limits)| {
+            [0, 1, 2].map(|i| {
+                let ticks = m.ticks[i].iter();
+                ticks
+                    .map(|t| (limits.value(i, t.unit), t.line.text.clone()))
+                    .collect()
+            })
+        })
+        .collect()
+}
 
 /// Figures as shapes, within these limits. Where there are several they follow each other, and what does not change stands
 /// still.
 pub fn scenes(pages: &[Page], style: &Style) -> Vec<Scene> {
-    let Some((width, height)) = pages.first().map(|(figure, _)| figure.size) else {
+    let Some((first, _)) = pages.first() else {
         return Vec::new();
     };
-    let (width, height) = (width * 72.0, height * 72.0);
-    let mut area = Rect::new(
-        PAD,
-        PAD,
-        (width - 2.0 * PAD).max(1.0),
-        (height - 2.0 * PAD).max(1.0),
-    );
-    let size = style.title_size * 1.15;
-    let titles: Vec<Vec<text::Line>> = pages
-        .iter()
-        .map(|(figure, _)| match figure.title.as_str() {
-            "" => Vec::new(),
-            title => wrap(title, size, Weight::SemiBold, area.w),
-        })
-        .collect();
-    let at = Point::new(area.x, area.y);
-    let lines = titles.iter().map(Vec::len).max().unwrap_or(0);
-    if lines > 0 {
-        let used = (lines as f64 * LINE + 0.4) * size;
-        area = Rect::new(area.x, area.y + used, area.w, (area.h - used).max(1.0));
-    }
-    let places = arrange(pages, style, area);
-    (pages, titles, places)
+    let page = page_rect(first);
+    let laid = arrange(pages, style, area(first));
+    (pages, laid)
         .into_par_iter()
-        .map(|((figure, limits), title, places)| {
+        .map(|((figure, limits), laid)| {
             let mut shapes = Vec::new();
-            for (i, line) in title.iter().enumerate() {
-                let at = Point::new(at.x, at.y + (i as f64 * LINE + CAP) * size);
-                write(&mut shapes, line, at, 0.0, style.ink);
-            }
-            for ((ax, limits), (rect, m)) in figure.axes.iter().zip(*limits).zip(places) {
-                Chart {
+            let charts = figure.axes.iter().zip(*limits).zip(&laid.charts);
+            let charts: Vec<Chart> = charts
+                .map(|((ax, limits), (rect, m))| Chart {
                     ax,
                     limits,
                     style,
-                    rect,
-                    space: Space::new(ax.view, rect),
-                    m: &m,
+                    rect: *rect,
+                    space: Space::new(ax.view, *rect),
+                    m,
+                })
+                .collect();
+            for head in &laid.heads {
+                draw_head(head, &charts, style, &mut shapes);
+            }
+            for (i, chart) in charts.iter().enumerate() {
+                if chart.ax.hidden {
+                    continue;
                 }
-                .draw(&mut shapes);
+                match chart.ax.place {
+                    Spot::Inset(inset) => {
+                        let of = charts.get(inset.of).filter(|_| inset.marked);
+                        chart.over(of, &mut shapes);
+                    }
+                    Spot::At(_) => {
+                        let mut others = charts[..i].iter().filter(|c| !c.ax.hidden);
+                        if others.any(|c| c.rect.overlaps(&chart.rect)) {
+                            chart.over(None, &mut shapes);
+                        }
+                    }
+                    Spot::Cell(_) => {}
+                }
+                chart.draw(&mut shapes);
             }
             Scene {
-                width,
-                height,
-                background: None,
+                width: page.w,
+                height: page.h,
+                background: figure.face,
                 shapes,
             }
         })
         .collect()
+}
+
+/// What stands around the charts of a figure or a panel.
+fn draw_head(head: &Head, charts: &[Chart], style: &Style, out: &mut Vec<Shape>) {
+    let (size, outer, inner) = (style.text_size, head.outer, head.inner);
+    if let Some(face) = head.face {
+        let all = Rect::new(
+            outer.x - PAD,
+            outer.y - PAD,
+            outer.w + 2.0 * PAD,
+            outer.h + 2.0 * PAD,
+        );
+        out.push(Shape::filled(Path::rect(all), face));
+    }
+    let high = Head::title_size(style);
+    for (i, line) in head.title.iter().enumerate() {
+        let at = Point::new(outer.x, outer.y + (i as f64 * LINE + CAP) * high);
+        write(out, line, at, 0.0, style.ink);
+    }
+    let rows = head.legend.len() as f64;
+    let mut y = if head.below {
+        outer.bottom() - (rows - 1.0) * Head::ROW * size - 0.3 * size
+    } else {
+        inner.y - 0.5 * size - rows * Head::ROW * size + CAP * size
+    };
+    if let Some(label) = &head.labels[0] {
+        let under = if head.below {
+            (rows * Head::ROW + 0.5) * size
+        } else {
+            0.0
+        };
+        let at = Point::new(
+            inner.x + inner.w / 2.0,
+            outer.bottom() - under - 0.25 * size,
+        );
+        write(out, label, at, 0.5, style.muted);
+    }
+    if let Some(label) = &head.labels[1] {
+        let at = Point::new(outer.x + CAP * size, inner.y + inner.h / 2.0);
+        write_turned(out, label, at, 0.5, style.muted, 90.0);
+    }
+    for row in &head.legend {
+        let mut x = outer.x;
+        for (chart, entry) in row {
+            if let Some(chart) = charts.get(*chart) {
+                chart.entry(entry, Point::new(x, y), out);
+            }
+            x += entry.width() + 1.3 * size;
+        }
+        y += Head::ROW * size;
+    }
 }
 
 /// Puts a line of text with the fraction `align` of its width left of `at`.
@@ -194,8 +276,55 @@ impl MarkerLook {
 }
 
 impl Chart<'_> {
+    /// Makes room for this chart on what is under it, and shows which part of the chart `of` it is, if that is asked for.
+    fn over(&self, of: Option<&Chart>, out: &mut Vec<Shape>) {
+        let (r, m) = (self.rect, self.m.margin);
+        let pad = 0.4 * self.style.text_size;
+        let all = Rect::new(
+            r.x - m[0] - pad,
+            r.y - m[1] - pad,
+            r.w + m[0] + m[2] + 2.0 * pad,
+            r.h + m[1] + m[3] + 2.0 * pad,
+        );
+        let line = Stroke::solid(self.style.muted, 1.0);
+        let part = of.filter(|of| of.space.is_flat() && self.space.is_flat());
+        let part = part.and_then(|of| {
+            let [x, y, _] = self.limits.ends;
+            let corner = |x, y| of.place([x, y, 0.0], 0.0).map(|p| p.0);
+            Some(Rect::from_corners(corner(x.0, y.0)?, corner(x.1, y.1)?))
+        });
+        if let Some(part) = part {
+            let mut lines = Path::rect(part);
+            let corners = |r: Rect| {
+                [
+                    Point::new(r.x, r.y),
+                    Point::new(r.right(), r.y),
+                    Point::new(r.x, r.bottom()),
+                    Point::new(r.right(), r.bottom()),
+                ]
+            };
+            // Along the two sides that cross neither.
+            let right = all.x + all.w / 2.0 > part.x + part.w / 2.0;
+            let down = all.y + all.h / 2.0 > part.y + part.h / 2.0;
+            let sides = if right == down { [1, 2] } else { [0, 3] };
+            for i in sides {
+                lines.extend(Path::segment(corners(part)[i], corners(all)[i]));
+            }
+            out.push(Shape::stroked(lines, line.clone()));
+        }
+        // What is under it fades, so that both can be read.
+        let fade = if part.is_some() { 0.95 } else { 0.85 };
+        out.push(Shape {
+            stroke: part.is_some().then_some(line),
+            ..Shape::filled(Path::rect(all), self.style.paper.fade(fade))
+        });
+    }
+
     fn draw(&self, out: &mut Vec<Shape>) {
         let mut marks = Marks::default();
+        if let Some(face) = self.ax.face {
+            out.push(Shape::filled(Path::rect(self.rect), face));
+        }
         if !self.ax.hide_axes {
             if self.space.is_flat() {
                 self.grid(out)

@@ -16,6 +16,7 @@ mod easing;
 mod error;
 mod figure;
 mod geom;
+mod grid;
 mod layout;
 mod matrix;
 mod norm;
@@ -34,7 +35,7 @@ pub use artists::{
     Length, Levels, Line, LineLabels, Object, Pie, PieLabels, Pivot, Scatter, Scope, Shaded,
     Shades, Sheet, Side, Stems, Surface, Violins, Wedge, Wires,
 };
-pub use axes::{Align, Axes, Cell, Corner, Legend};
+pub use axes::{Align, Axes, Cell, Corner, Inset, Legend, Spot};
 pub use axis::{Axis, Ticks};
 pub use backend::{FileFormat, Format, Image, Output, pdf};
 pub use color::{Color, Paint};
@@ -45,6 +46,7 @@ pub use easing::Easing;
 pub use error::{Error, Result};
 pub use figure::Figure;
 pub use geom::{Path, Point, Rect, Step};
+pub use grid::{GridSpec, Heading, Panel, Shared, Spacing, Tile, tiles};
 pub use layout::{Chart, Extent, FaceLook, Limits, MarkerLook, Marks, Place};
 pub use matrix::Matrix;
 pub use norm::{FittedNorm, Norm, Spread};

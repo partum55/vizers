@@ -5,15 +5,19 @@ use rayon::prelude::*;
 use super::around;
 use super::limits::Limits;
 use crate::artists::{Artist, Bars, Line};
-use crate::axes::{Axes, Cell, Legend};
+use crate::axes::{Axes, Cell, Legend, Spot};
 use crate::axis::{Axis, Ticks};
+use crate::color::Color;
 use crate::figure::Figure;
 use crate::geom::Rect;
+use crate::grid::Shared;
 use crate::space::View;
 use crate::style::Style;
 use crate::text::{self, CAP, LINE, Weight};
 use crate::ticks;
 
+/// Around the figure, in points.
+pub const PAD: f64 = 8.0;
 /// Between two charts.
 const GAP: f64 = 20.0;
 /// Between the chart and the words at its ticks.
@@ -512,6 +516,20 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64, agreed: Ag
     }
 }
 
+/// Something that has a cell: a chart, or a panel.
+struct Item {
+    cell: Cell,
+    /// Room that is needed left, above, right and below.
+    margin: [f64; 4],
+}
+
+impl Item {
+    fn ends(&self, direction: usize) -> [f64; 2] {
+        let (from, to) = [self.cell.rows, self.cell.columns][direction];
+        [from, to]
+    }
+}
+
 /// The lines of the grid in one direction, with the room that is needed beside each. Charts that start or end at the same
 /// line get the same room, so that they line up.
 struct Tracks {
@@ -526,15 +544,6 @@ struct Tracks {
 }
 
 impl Tracks {
-    fn ends(cell: Cell, direction: usize) -> [f64; 2] {
-        let (at, span, n) = (
-            cell.at[direction],
-            cell.span[direction],
-            cell.grid[direction] as f64,
-        );
-        [at as f64 / n, (at + span) as f64 / n]
-    }
-
     fn find(lines: &[f64], line: f64) -> usize {
         lines
             .iter()
@@ -542,50 +551,55 @@ impl Tracks {
             .unwrap_or(0)
     }
 
-    /// `sides` are the margins before and after a chart in this direction.
+    /// From `start` on. `least` is the room that there has to be from there to the first chart, and from the last one to the
+    /// end, and `between` the distance of two charts as a part of their size, if it is not the usual one.
     fn new(
-        figure: &Figure,
-        measures: &[Measure],
+        items: &[Item],
         direction: usize,
-        sides: [usize; 2],
-        start: f64,
-        length: f64,
+        (start, length): (f64, f64),
+        least: [f64; 2],
+        between: Option<f64>,
     ) -> Self {
+        let sides = [[1, 3], [0, 2]][direction];
         let mut lines = vec![0.0, 1.0];
-        lines.extend(
-            figure
-                .axes
-                .iter()
-                .flat_map(|ax| Self::ends(ax.cell, direction)),
-        );
+        lines.extend(items.iter().flat_map(|item| item.ends(direction)));
         lines.sort_by(f64::total_cmp);
         lines.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
-        let mut before = vec![0.0_f64; lines.len()];
+        let n = lines.len();
+        let mut before = vec![0.0_f64; n];
         let mut after = before.clone();
-        for (ax, m) in figure.axes.iter().zip(measures) {
-            let [first, last] = Self::ends(ax.cell, direction).map(|l| Self::find(&lines, l));
-            before[first] = before[first].max(m.margin[sides[0]]);
-            let free = if direction == 1 { m.free } else { 0.0 };
-            after[last] = after[last].max(m.margin[sides[1]] - free);
+        before[0] = least[0];
+        after[n - 1] = least[1];
+        for item in items {
+            let [first, last] = item.ends(direction).map(|l| Self::find(&lines, l));
+            before[first] = before[first].max(item.margin[sides[0]]);
+            after[last] = after[last].max(item.margin[sides[1]]);
         }
-        let gaps = GAP * (lines.len() - 2) as f64;
-        let words: f64 = before.iter().chain(&after).sum();
-        let free = (length - gaps - words).max(4.0);
+        // What lies between two charts at each line: what is written there, and some distance.
+        let gaps: Vec<f64> = (0..n)
+            .map(|i| match between {
+                _ if i == 0 || i + 1 == n => before[i] + after[i],
+                None => before[i] + after[i] + GAP,
+                Some(part) => {
+                    let parts = (n - 1) as f64;
+                    let size = (length - before[0] - after[n - 1]) / (parts + part * (parts - 1.0));
+                    let words = before[i] + after[i];
+                    let apart = if words > 0.0 { 0.35 * GAP } else { 0.0 };
+                    (part * size).max(words + apart)
+                }
+            })
+            .collect();
+        let free = (length - gaps.iter().sum::<f64>()).max(4.0);
         let mut used = start;
         let mut places = Vec::new();
-        for i in 0..lines.len() {
+        for i in 0..n {
             let end = used
                 + if i > 0 {
                     (lines[i] - lines[i - 1]) * free
                 } else {
                     0.0
                 };
-            let gap = if i > 0 && i + 1 < lines.len() {
-                GAP
-            } else {
-                0.0
-            };
-            used = end + after[i] + gap + before[i];
+            used = end + gaps[i];
             places.push((used, end));
         }
         Self {
@@ -596,11 +610,17 @@ impl Tracks {
         }
     }
 
-    /// Where a chart begins, and how long it is.
-    fn span(&self, cell: Cell) -> (f64, f64) {
-        let [first, last] =
-            Self::ends(cell, self.direction).map(|l| self.places[Self::find(&self.lines, l)]);
+    /// Where something begins, and how long it is.
+    fn span(&self, item: &Item) -> (f64, f64) {
+        let [first, last] = item
+            .ends(self.direction)
+            .map(|l| self.places[Self::find(&self.lines, l)]);
         (first.0, last.1 - first.0)
+    }
+
+    /// The room before the line at which it begins.
+    fn room(&self, item: &Item) -> f64 {
+        self.before[Self::find(&self.lines, item.ends(self.direction)[0])]
     }
 }
 
@@ -688,42 +708,340 @@ fn measure_alike(pages: &[Page], i: usize, style: &Style, rects: &[Vec<Rect>]) -
     all
 }
 
-/// Where the charts go, and how much they can write there. Pages that follow each other have their charts in the same place.
-pub fn arrange(pages: &[Page], style: &Style, area: Rect) -> Vec<Vec<(Rect, Measure)>> {
-    let full = |ax: &Axes, i: usize| {
-        (if i == 0 { area.h } else { area.w }) * ax.cell.span[i] as f64 / ax.cell.grid[i] as f64
-    };
-    let first = |(figure, _): &Page| -> Vec<Rect> {
-        let charts = figure.axes.iter();
-        charts
-            .map(|ax| Rect::new(0.0, 0.0, 0.8 * full(ax, 1), 0.75 * full(ax, 0)))
-            .collect()
-    };
-    let mut rects: Vec<Vec<Rect>> = pages.iter().map(first).collect();
-    let most = rects.iter().map(Vec::len).max().unwrap_or(0);
-    let mut measures: Vec<Vec<Measure>> = Vec::new();
-    // What fits depends on the size, and the size on what is written. Three rounds settle it.
-    for _ in 0..3 {
-        measures = pages.iter().map(|_| Vec::new()).collect();
-        for i in 0..most {
-            let with_chart = measures.iter_mut().zip(pages);
-            let with_chart = with_chart.filter(|(_, page)| page.0.axes.len() > i);
-            with_chart
-                .zip(measure_alike(pages, i, style, &rects))
-                .for_each(|((page, _), m)| page.push(m));
+/// The words around the charts of a figure or of a panel.
+pub struct Head {
+    pub title: Vec<text::Line>,
+    pub labels: [Option<text::Line>; 2],
+    /// Series with the numbers of their charts, in rows.
+    pub legend: Vec<Vec<(usize, Entry)>>,
+    pub below: bool,
+    pub face: Option<Color>,
+    /// All of it.
+    pub outer: Rect,
+    /// What is left for the charts.
+    pub inner: Rect,
+}
+
+impl Head {
+    /// From one row of a legend to the next, per size of its text.
+    pub const ROW: f64 = 1.45;
+
+    pub fn title_size(style: &Style) -> f64 {
+        1.15 * style.title_size
+    }
+
+    fn new(figure: &Figure, panel: Option<usize>, style: &Style, outer: Rect) -> Option<Self> {
+        let (heading, face) = match panel {
+            None => (&figure.heading, None),
+            Some(i) => figure.panels.get(i).map(|p| (&p.heading, p.face))?,
+        };
+        let size = style.text_size;
+        // What has a colour of its own behind it needs an edge.
+        let pad = if face.is_some() { PAD } else { 0.0 };
+        let inner = Rect::new(
+            outer.x + pad,
+            outer.y + pad,
+            (outer.w - 2.0 * pad).max(1.0),
+            (outer.h - 2.0 * pad).max(1.0),
+        );
+        let title = match heading.title.as_str() {
+            "" => Vec::new(),
+            title => wrap(title, Self::title_size(style), Weight::SemiBold, inner.w),
+        };
+        let labels = [0, 1].map(|i| {
+            let words = &heading.labels[i];
+            (!words.is_empty()).then(|| text::line(words, size, Weight::Regular))
+        });
+        let mut legend: Vec<Vec<(usize, Entry)>> = Vec::new();
+        let mut used = 0.0;
+        let entries = match &heading.legend {
+            Some(shared) => shared_entries(figure, panel, shared, style),
+            None => Vec::new(),
+        };
+        for entry in entries {
+            let wide = entry.1.width();
+            match legend.last_mut() {
+                Some(row) if used + wide <= inner.w => row.push(entry),
+                _ => {
+                    used = 0.0;
+                    legend.push(vec![entry]);
+                }
+            }
+            used += wide + 1.3 * size;
         }
-        for ((rects, (figure, _)), measures) in rects.iter_mut().zip(pages).zip(&mut measures) {
-            let rows = Tracks::new(figure, measures, 0, [1, 3], area.y, area.h);
-            let columns = Tracks::new(figure, measures, 1, [0, 2], area.x, area.w);
-            for ((rect, ax), m) in rects.iter_mut().zip(&figure.axes).zip(measures) {
-                let ((y, h), (x, w)) = (rows.span(ax.cell), columns.span(ax.cell));
-                m.title_top =
-                    y - rows.before[Tracks::find(&rows.lines, Tracks::ends(ax.cell, 0)[0])];
-                *rect = Rect::new(x, y, w, h);
+        Some(Self {
+            title,
+            labels,
+            legend,
+            below: heading.legend.as_ref().is_some_and(|l| l.below),
+            face,
+            outer: inner,
+            inner,
+        })
+    }
+
+    /// The room that it needs left, above and below.
+    fn room(&self, style: &Style) -> [f64; 3] {
+        let size = style.text_size;
+        let mut room = [0.0; 3];
+        if !self.title.is_empty() {
+            room[1] += (self.title.len() as f64 * LINE + 0.4) * Self::title_size(style);
+        }
+        if !self.legend.is_empty() {
+            room[if self.below { 2 } else { 1 }] +=
+                self.legend.len() as f64 * Self::ROW * size + 0.5 * size;
+        }
+        for (i, label) in self.labels.iter().enumerate() {
+            if label.is_some() {
+                room[if i == 0 { 2 } else { 0 }] += (LINE + 0.35) * size;
+            }
+        }
+        room
+    }
+}
+
+/// The series of all charts of a panel, each name once.
+fn shared_entries(
+    figure: &Figure,
+    panel: Option<usize>,
+    shared: &Shared,
+    style: &Style,
+) -> Vec<(usize, Entry)> {
+    if !shared.entries.is_empty() {
+        let known = shared.entries.iter().filter_map(|(chart, artist, name)| {
+            let a = figure.axes.get(*chart)?.artists.get(*artist)?;
+            let entry = Entry {
+                line: text::line(name, style.text_size, Weight::Regular),
+                artist: *artist,
+                handle: a.sample_width(style.text_size),
+            };
+            Some((*chart, entry))
+        });
+        return known.collect();
+    }
+    let mut all: Vec<(usize, Entry)> = Vec::new();
+    for (i, ax) in figure.axes.iter().enumerate() {
+        if ax.hidden || !figure.is_within(ax.panel, panel) {
+            continue;
+        }
+        for entry in entries(ax, style) {
+            if all
+                .iter()
+                .all(|(_, known)| known.line.text != entry.line.text)
+            {
+                all.push((i, entry));
             }
         }
     }
-    for ((rects, (figure, limits)), measures) in rects.iter_mut().zip(pages).zip(&mut measures) {
+    all
+}
+
+/// Where everything on a page is.
+pub struct Laid {
+    pub charts: Vec<(Rect, Measure)>,
+    pub heads: Vec<Head>,
+}
+
+/// Figures that follow each other while they are laid out.
+struct Desk<'a> {
+    pages: &'a [Page<'a>],
+    style: &'a Style,
+    rects: Vec<Vec<Rect>>,
+    measures: Vec<Vec<Measure>>,
+    heads: Vec<Vec<Head>>,
+}
+
+impl Desk<'_> {
+    /// Gives the charts of a panel their places within `outers`, one for each page, and then those of the panels in it.
+    fn divide(&mut self, panel: Option<usize>, outers: &[Rect]) {
+        let heads: Vec<Option<Head>> = self
+            .pages
+            .iter()
+            .zip(outers)
+            .map(|((figure, _), outer)| Head::new(figure, panel, self.style, *outer))
+            .collect();
+        // What stands still has the same room on all pages.
+        let mut room = [0.0_f64; 3];
+        for head in heads.iter().flatten() {
+            let own = head.room(self.style);
+            (0..3).for_each(|i| room[i] = room[i].max(own[i]));
+        }
+        let most = self.pages.iter().map(|p| p.0.panels.len()).max();
+        let most = most.unwrap_or(0);
+        let mut inside = vec![vec![Rect::default(); self.pages.len()]; most];
+        for (k, head) in heads.into_iter().enumerate() {
+            let Some(mut head) = head else { continue };
+            let figure = self.pages[k].0;
+            let outer = head.outer;
+            let area = Rect::new(
+                outer.x + room[0],
+                outer.y + room[1],
+                (outer.w - room[0]).max(1.0),
+                (outer.h - room[1] - room[2]).max(1.0),
+            );
+            head.inner = area;
+            self.heads[k].push(head);
+
+            let charts: Vec<usize> = (0..figure.axes.len())
+                .filter(|&i| figure.axes[i].panel == panel)
+                .filter(|&i| matches!(figure.axes[i].place, Spot::Cell(_)))
+                .collect();
+            let panels: Vec<usize> = (0..figure.panels.len())
+                .filter(|&i| figure.panels[i].parent == panel && panel.is_none_or(|p| p < i))
+                .collect();
+            let mut items: Vec<Item> = Vec::new();
+            for &i in &charts {
+                let (ax, m) = (&figure.axes[i], &self.measures[k][i]);
+                let mut margin = if ax.hidden { [0.0; 4] } else { m.margin };
+                margin[2] -= m.free;
+                let cell = match ax.place {
+                    Spot::Cell(cell) => cell,
+                    _ => Cell::default(),
+                };
+                items.push(Item { cell, margin });
+            }
+            items.extend(panels.iter().map(|&i| Item {
+                cell: figure.panels[i].cell,
+                margin: [0.0; 4],
+            }));
+            let spacing = match panel {
+                None => figure.spacing,
+                Some(i) => figure.panels[i].spacing,
+            };
+            // The least room is counted from the edge of the page or the panel.
+            let whole = match panel {
+                None => page_rect(figure),
+                Some(_) => outers[k],
+            };
+            let least = |side: usize| {
+                let part = spacing.around[side].unwrap_or(0.0);
+                let wanted = part * [whole.w, whole.h][side % 2];
+                let there = [
+                    area.x - whole.x,
+                    area.y - whole.y,
+                    whole.right() - area.right(),
+                    whole.bottom() - area.bottom(),
+                ][side];
+                (wanted - there).max(0.0)
+            };
+            let rows = Tracks::new(
+                &items,
+                0,
+                (area.y, area.h),
+                [least(1), least(3)],
+                spacing.between[0],
+            );
+            let columns = Tracks::new(
+                &items,
+                1,
+                (area.x, area.w),
+                [least(0), least(2)],
+                spacing.between[1],
+            );
+            for (i, item) in charts.iter().chain(&panels).zip(&items).enumerate() {
+                let (number, item) = item;
+                let ((y, h), (x, w)) = (rows.span(item), columns.span(item));
+                let rect = Rect::new(x, y, w, h);
+                if i < charts.len() {
+                    self.rects[k][*number] = rect;
+                    self.measures[k][*number].title_top = y - rows.room(item);
+                } else {
+                    inside[*number][k] = rect;
+                }
+            }
+        }
+        for (i, outers) in inside.iter().enumerate() {
+            let here = |p: &Page| {
+                p.0.panels
+                    .get(i)
+                    .is_some_and(|p| p.parent == panel && panel.is_none_or(|p| p < i))
+            };
+            if self.pages.iter().any(here) {
+                self.divide(Some(i), outers);
+            }
+        }
+    }
+
+    /// Puts the charts that have no cell where they belong. Those that they lie over come before them.
+    fn put_free(&mut self) {
+        for (k, (figure, limits)) in self.pages.iter().enumerate() {
+            for (i, ax) in figure.axes.iter().enumerate() {
+                let (within, part) = match ax.place {
+                    Spot::Cell(_) => continue,
+                    Spot::At(part) => {
+                        let whole = match ax.panel {
+                            None => page_rect(figure),
+                            Some(_) => self.outer(k, ax.panel).unwrap_or_default(),
+                        };
+                        (whole, part)
+                    }
+                    Spot::Inset(inset) if inset.of < i => {
+                        let rect = self.rects[k][inset.of];
+                        let (w, h) = shape(&rect, &figure.axes[inset.of], &limits[inset.of]);
+                        let down = (rect.h - h) / 2.0;
+                        (Rect::new(rect.x, rect.y + down, w, h), inset.rect)
+                    }
+                    Spot::Inset(inset) => (page_rect(figure), inset.rect),
+                };
+                let rect = Rect::new(
+                    within.x + part.x * within.w,
+                    within.y + part.y * within.h,
+                    (part.w * within.w).max(1.0),
+                    (part.h * within.h).max(1.0),
+                );
+                self.rects[k][i] = rect;
+                let m = &mut self.measures[k][i];
+                m.title_top = rect.y - m.margin[1];
+            }
+        }
+    }
+
+    fn outer(&self, page: usize, panel: Option<usize>) -> Option<Rect> {
+        let order = self.pages[page].0.panels_in_order();
+        let at = order.iter().position(|p| *p == panel)?;
+        self.heads[page].get(at).map(|h| h.outer)
+    }
+}
+
+pub fn page_rect(figure: &Figure) -> Rect {
+    Rect::new(0.0, 0.0, figure.size.0 * 72.0, figure.size.1 * 72.0)
+}
+
+/// Where the charts go, and how much they can write there. Pages that follow each other have their charts in the same place.
+pub fn arrange(pages: &[Page], style: &Style, area: Rect) -> Vec<Laid> {
+    let first = |(figure, _): &Page| -> Vec<Rect> {
+        let charts = figure.axes.iter();
+        charts
+            .map(|ax| {
+                let (w, h) = figure.part_of(ax);
+                Rect::new(0.0, 0.0, 0.8 * w * area.w, 0.75 * h * area.h)
+            })
+            .collect()
+    };
+    let mut desk = Desk {
+        pages,
+        style,
+        rects: pages.iter().map(first).collect(),
+        measures: Vec::new(),
+        heads: Vec::new(),
+    };
+    let most = desk.rects.iter().map(Vec::len).max().unwrap_or(0);
+    // What fits depends on the size, and the size on what is written. Three rounds settle it.
+    for _ in 0..3 {
+        desk.measures = pages.iter().map(|_| Vec::new()).collect();
+        desk.heads = pages.iter().map(|_| Vec::new()).collect();
+        for i in 0..most {
+            let with_chart = desk.measures.iter_mut().zip(pages);
+            let with_chart = with_chart.filter(|(_, page)| page.0.axes.len() > i);
+            with_chart
+                .zip(measure_alike(pages, i, style, &desk.rects))
+                .for_each(|((page, _), m)| page.push(m));
+        }
+        desk.divide(None, &vec![area; pages.len()]);
+        desk.put_free();
+    }
+    let charts = desk.rects.iter_mut().zip(pages).zip(&mut desk.measures);
+    for ((rects, (figure, limits)), measures) in charts {
         let charts = rects.iter_mut().zip(&figure.axes).zip(*limits);
         for (((rect, ax), limits), m) in charts.zip(measures) {
             // At the left, where the title is.
@@ -733,6 +1051,11 @@ pub fn arrange(pages: &[Page], style: &Style, area: Rect) -> Vec<Vec<(Rect, Meas
             m.title_top += down;
         }
     }
-    let pages = rects.into_iter().zip(measures);
-    pages.map(|(r, m)| r.into_iter().zip(m).collect()).collect()
+    let pages = desk.rects.into_iter().zip(desk.measures).zip(desk.heads);
+    pages
+        .map(|((rects, measures), heads)| Laid {
+            charts: rects.into_iter().zip(measures).collect(),
+            heads,
+        })
+        .collect()
 }
