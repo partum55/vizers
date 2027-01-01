@@ -7,6 +7,8 @@ from . import _charts, _show, style  # noqa: F401
 from ._fields import ScalarMappable
 from ._figure import Axes, Figure
 from ._settings import cycler, rc, rc_context, rcdefaults, rcParams, rcParamsDefault  # noqa: F401 (pyplot has them)
+from ._state import findobj as _findobj
+from ._state import getp, setp  # noqa: F401
 from .colors import colormaps as cm  # noqa: F401
 from .colors import get_cmap
 from .image import imread, imsave  # noqa: F401
@@ -220,6 +222,14 @@ def figaspect(arg):
         arg = arg.shape[0] / arg.shape[1]
     height = 4.0
     return min(max(height / float(arg), 4.0), 56.0), height
+
+
+get = getp
+
+
+def findobj(o=None, match=None, include_self=True):
+    """What is in a figure, the one in use if none is given: all, those of a class, or those that a function says yes to."""
+    return _findobj(gcf() if o is None else o, match, include_self)
 
 
 _interactive = False

@@ -1,0 +1,505 @@
+"""What charts and the things in them say of themselves when they are asked, with matplotlib's names."""
+
+import numers as nm
+
+from ._data import many, numbers
+
+_core = lambda thing: thing.figure._core
+
+
+def _alias(**names):
+    """Gives a class other names for what it has: `_alias(get_lw="get_linewidth")`."""
+
+    def add(cls):
+        for name, of in names.items():
+            setattr(cls, name, getattr(cls, of))
+        return cls
+
+    return add
+
+
+def _rows(tuples, width):
+    """Rows of equally many numbers as an array."""
+    rows = [v for row in tuples for v in row]
+    return numbers(rows).reshape(len(rows) // width, width) if rows else nm.zeros((0, width))
+
+
+class ArtistState:
+    """What everything in a chart can be asked."""
+
+    def _get(self, key):
+        if self.axes is None:
+            raise RuntimeError("this is in no chart yet: add it to one before you ask")
+        return _core(self).get_artist(self.axes._index, self._index, key)
+
+    def get_alpha(self):
+        return self._get("alpha")
+
+    def get_visible(self):
+        return self._get("visible")
+
+    def get_zorder(self):
+        return self._get("zorder")
+
+    zorder = property(get_zorder, lambda self, zorder: self.set_zorder(zorder))
+
+    def remove(self):
+        """Takes it out of its chart, for good."""
+        self._get("visible")  # says so if it is in none
+        _core(self).remove(self.axes._index, self._index)
+        self.axes._artists = [a for a in self.axes._artists if a is not self]
+        self.axes = None
+
+    def update(self, props):
+        """`set`, with a dict."""
+        self.set(**props)
+
+    def properties(self):
+        """All that it says of itself, by name."""
+        return properties(self)
+
+    def findobj(self, match=None, include_self=True):
+        return findobj(self, match, include_self)
+
+
+@_alias(
+    get_c="get_color", get_ds="get_drawstyle", get_ls="get_linestyle", get_lw="get_linewidth", get_ms="get_markersize",
+    get_mec="get_markeredgecolor", get_mew="get_markeredgewidth", get_mfc="get_markerfacecolor",
+    set_ds="set_drawstyle", set_mec="set_markeredgecolor", set_mew="set_markeredgewidth", set_mfc="set_markerfacecolor",
+    set_ms="set_markersize",
+)  # fmt: skip
+class LineState:
+    """What a line can be asked, and the setters of its markers."""
+
+    lineStyles = {"-": "solid", "--": "dashed", "-.": "dashdot", ":": "dotted", "None": "nothing"}
+    drawStyles = {
+        "default": "straight",
+        "steps": "like steps-pre",
+        "steps-pre": "jumps at the earlier point",
+        "steps-mid": "jumps half way",
+        "steps-post": "jumps at the later point",
+    }
+    drawStyleKeys = [*drawStyles]
+    markers = {
+        "o": "circle", ".": "point", ",": "point", "s": "square", "D": "diamond", "d": "diamond", "^": "triangle up",
+        "v": "triangle down", "+": "plus", "x": "x", "X": "x", "*": "star", "None": "nothing",
+    }  # fmt: skip
+    filled_markers = (".", "o", "v", "^", "s", "*", "D", "d")
+
+    def get_color(self):
+        """The colour as `plot` takes it. `"C1"` is the second of whatever style the figure is drawn in."""
+        return self._get("color")
+
+    def get_linewidth(self):
+        return self._get("width")
+
+    def get_linestyle(self):
+        return self._get("dash")
+
+    def is_dashed(self):
+        return self.get_linestyle() in ("--", "-.", ":")
+
+    def get_drawstyle(self):
+        return self._get("steps")
+
+    def set_drawstyle(self, drawstyle):
+        self.set(drawstyle=drawstyle or "default")
+
+    def set_dashes(self, seq):
+        """Lengths of dashes and gaps in turn, per width of the line. None is a whole line."""
+        seq = [float(v) for v in seq]
+        self._put("dash", seq or "-")
+
+    def get_marker(self):
+        return self._get("marker")
+
+    def get_markersize(self):
+        return self._get("size")
+
+    def set_markersize(self, sz):
+        self.set(markersize=sz)
+
+    def get_markerfacecolor(self):
+        return self._get("face")
+
+    def set_markerfacecolor(self, fc):
+        self.set(markerfacecolor=fc)
+
+    def get_markeredgecolor(self):
+        return self._get("edge")
+
+    def set_markeredgecolor(self, ec):
+        self.set(markeredgecolor=ec)
+
+    def get_markeredgewidth(self):
+        return self._get("edge_width")
+
+    def set_markeredgewidth(self, ew):
+        self.set(markeredgewidth=ew)
+
+    def get_markevery(self):
+        return self._get("every")
+
+    def set_markevery(self, every):
+        """Markers at every so many points, at `(first, every)`, or at the points with these numbers."""
+        if isinstance(every, slice):
+            if every.stop is not None:
+                raise NotImplementedError("vizers takes markevery=slice(first, None, every)")
+            every = (every.start or 0, every.step or 1)
+        elif isinstance(every, float) or many(every) and any(isinstance(v, float) for v in every):
+            raise NotImplementedError("vizers counts points for markevery: whole numbers, not parts of the chart")
+        elif many(every):
+            pair = isinstance(every, tuple) and len(every) == 2
+            every = [int(v) for v in every]
+            every = tuple(every) if pair else every
+        self._put("every", every)
+
+    def get_xydata(self):
+        x, y = self.get_data()
+        return _rows(zip(x.tolist(), y.tolist()), 2)
+
+
+class FillingState:
+    """What is inside something, and around it."""
+
+    def _colors(self, key):
+        return _rows(self._get(key), 4)
+
+    def _edge_width(self):
+        found = self._get("edge_widths")
+        return found[0] if found else 0.0
+
+
+@_alias(
+    get_ec="get_edgecolor", get_edgecolors="get_edgecolor", get_facecolors="get_facecolor", get_fc="get_facecolor",
+    get_linewidths="get_linewidth", get_lw="get_linewidth", set_ec="set_edgecolor", set_edgecolors="set_edgecolor",
+    set_facecolors="set_facecolor", set_fc="set_facecolor", set_linewidths="set_linewidth", set_lw="set_linewidth",
+)  # fmt: skip
+class CollectionState(FillingState):
+    """What points and areas can be asked. Colours are rows of red, green, blue and alpha."""
+
+    def get_facecolor(self):
+        return self._colors("faces")
+
+    def set_facecolor(self, c):
+        self.set(color=c)
+
+    def get_edgecolor(self):
+        return self._colors("edges")
+
+    def set_edgecolor(self, c):
+        self.set(edgecolor=c)
+
+    def get_linewidth(self):
+        return numbers(self._get("edge_widths"))
+
+    def set_linewidth(self, lw):
+        self.set(linewidth=lw)
+
+
+class PointsState(CollectionState):
+    """What the points of a scatter can be asked."""
+
+    def get_offsets(self):
+        """A row of `x` and `y` for each point."""
+        x, y = _core(self).data(self.axes._index, self._index)
+        return _rows(zip(x, y), 2)
+
+    def get_sizes(self):
+        """Areas in points squared, one for all or one for each."""
+        return numbers(self._get("sizes")) ** 2
+
+
+@_alias(get_ec="get_edgecolor", get_fc="get_facecolor", get_lw="get_linewidth", set_ec="set_edgecolor",
+        set_fc="set_facecolor", set_lw="set_linewidth")  # fmt: skip
+class PatchState(FillingState):
+    """What one shape can be asked. A colour is red, green, blue and alpha."""
+
+    def _one(self, key):
+        return tuple(next(iter(self._get(key)), (0.0, 0.0, 0.0, 0.0)))
+
+    def get_facecolor(self):
+        return self._one("faces")
+
+    def set_facecolor(self, color):
+        self.set(facecolor=color)
+
+    def get_edgecolor(self):
+        return self._one("edges")
+
+    def set_edgecolor(self, color):
+        self.set(edgecolor=color)
+
+    def get_linewidth(self):
+        return self._edge_width()
+
+    def set_linewidth(self, w):
+        self.set(linewidth=w)
+
+
+_CYCLE = {"color": 0, "c": 0, "linestyle": 1, "ls": 1, "marker": 2}
+
+
+def _cycle(args, given):
+    """Steps of a cycle from a cycler, from a name and its values, or from names with values."""
+    if len(args) == 1 and not given:
+        if args[0] is None:
+            return []
+        steps = [dict(step) for step in args[0]]
+    elif len(args) == 2 and not given:
+        steps = [{args[0]: v} for v in args[1]]
+    elif given and not args:
+        columns = [list(v) for v in given.values()]
+        if len({len(c) for c in columns}) != 1:
+            raise ValueError("what goes together in a cycle is equally long")
+        steps = [dict(zip(given, row)) for row in zip(*columns)]
+    else:
+        raise TypeError("a cycle is a cycler, a name with its values, or names with their values")
+    for name in {name for step in steps for name in step}:
+        if name not in _CYCLE:
+            raise NotImplementedError(f"vizers has cycles of color, linestyle and marker, not of {name}")
+    if not steps:
+        raise ValueError("a cycle has at least one step")
+    rows = []
+    for step in steps:
+        row = [None] * 3
+        for name, value in step.items():
+            row[_CYCLE[name]] = tuple(value) if isinstance(value, list) else value
+        rows.append(tuple(row))
+    return rows
+
+
+class AxesState:
+    """What a chart can be asked, and the setters that go with it."""
+
+    def _kinds(self, *kinds):
+        return [a for a in self._artists if isinstance(a, kinds)]
+
+    lines = property(lambda self: self.get_lines())
+    images = property(lambda self: self.get_images())
+
+    @property
+    def patches(self):
+        """Bars, wedges and shapes, one by one."""
+        from ._artist import BarContainer
+        from ._stats import Wedge
+        from .patches import Patch
+
+        found = self._kinds(BarContainer, Patch, Wedge)
+        return [p for a in found for p in (a.patches if isinstance(a, BarContainer) else [a])]
+
+    @property
+    def collections(self):
+        from ._artist import BarContainer, Line2D
+        from ._fields import AxesImage
+        from ._stats import Wedge
+        from .patches import Patch
+
+        others = BarContainer, Line2D, AxesImage, Wedge, Patch
+        return [a for a in self._artists if not isinstance(a, others)]
+
+    def get_lines(self):
+        from ._artist import Line2D
+
+        return self._kinds(Line2D)
+
+    def get_images(self):
+        from ._fields import AxesImage
+
+        return self._kinds(AxesImage)
+
+    def has_data(self):
+        return _core(self).get_axes(self._index, "has_data")
+
+    # ------------------------------------------------------------------------------------------------------ adding
+
+    def add_line(self, line):
+        """Puts a `Line2D` of your own into the chart."""
+        return self._adopt(line, lambda: _core(self).line(self._index, *line._made))
+
+    def add_patch(self, p):
+        """Puts a shape of `vizers.patches` into the chart."""
+        return self._adopt(p, lambda: _core(self).patch(self._index, p._made))
+
+    def add_artist(self, a):
+        """Puts a line or a shape of your own into the chart."""
+        from ._artist import Line2D
+        from .patches import Patch
+
+        for kind, add in ((Line2D, self.add_line), (Patch, self.add_patch)):
+            if isinstance(a, kind):
+                return add(a)
+        raise TypeError(
+            "vizers adds a Line2D or a shape of vizers.patches; its functions, such as scatter, add the rest"
+        )
+
+    def _name_only(self, artist):
+        """Takes a line or a shape of one's own for its name in the legend, and draws it nowhere else."""
+        from ._artist import Line2D
+
+        nothing = numbers([])
+        if isinstance(artist, Line2D):
+            return self._adopt(artist, lambda: _core(self).line(self._index, nothing, nothing))
+        return self._adopt(artist, lambda: _core(self).patch(self._index, ("nothing", nothing)))
+
+    def _adopt(self, artist, make):
+        if artist.axes is not None:
+            raise ValueError("this is in a chart already")
+        if getattr(artist, "_made", None) is None:
+            raise ValueError("this was taken out of its chart for good: make another one")
+        index, given = make(), artist._waiting
+        artist.axes, artist.figure, artist._index, artist._made = self, self.figure, index, None
+        return self._dress(artist, given)
+
+    # ------------------------------------------------------------------------------------------------------- words
+
+    def get_title(self, loc="center"):
+        """The title. vizers has one, so that `loc` changes nothing."""
+        return _core(self).get_axes(self._index, "title")
+
+    def get_xlabel(self):
+        return _core(self).axis_label(self._index, 0)
+
+    def get_ylabel(self):
+        return _core(self).axis_label(self._index, 1)
+
+    # -------------------------------------------------------------------------------------------------------- axes
+
+    def _bound(self, axis):
+        return tuple(sorted(_core(self).limits(self._index, axis)))
+
+    def _set_bound(self, axis, least, most):
+        if most is None and least is not None and many(least):
+            least, most = least
+        least, most = (None if v is None else float(v) for v in (least, most))
+        _core(self).set_bounds(self._index, axis, least, most)
+
+    def get_xbound(self):
+        """The least and the greatest `x`, whichever way the axis goes."""
+        return self._bound(0)
+
+    def get_ybound(self):
+        """The least and the greatest `y`, whichever way the axis goes."""
+        return self._bound(1)
+
+    def set_xbound(self, lower=None, upper=None):
+        self._set_bound(0, lower, upper)
+
+    def set_ybound(self, lower=None, upper=None):
+        self._set_bound(1, lower, upper)
+
+    def get_xinverted(self):
+        first, last = self.get_xlim()
+        return first > last
+
+    def get_yinverted(self):
+        first, last = self.get_ylim()
+        return first > last
+
+    xaxis_inverted, yaxis_inverted = get_xinverted, get_yinverted
+
+    def set_xinverted(self, inverted):
+        _core(self).set_inverted(self._index, 0, bool(inverted))
+
+    def set_yinverted(self, inverted):
+        _core(self).set_inverted(self._index, 1, bool(inverted))
+
+    def _share(self, other, axis):
+        if other.figure is not self.figure:
+            raise ValueError("charts of one figure can have an axis together, not those of two")
+        _core(self).share_axis(self._index, other._index, axis)
+
+    def sharex(self, other):
+        """Takes the limits of the `x` axis of another chart of this figure, now and later."""
+        self._share(other, 0)
+
+    def sharey(self, other):
+        """Takes the limits of the `y` axis of another chart of this figure, now and later."""
+        self._share(other, 1)
+
+    def get_aspect(self):
+        aspect = _core(self).get_axes(self._index, "aspect")
+        return "auto" if aspect is None else aspect
+
+    def get_data_ratio(self):
+        """How high the chart is in its own numbers, beside how wide."""
+        (left, right), (low, high) = self.get_xbound(), self.get_ybound()
+        return (high - low) / (right - left)
+
+    def set_axis_on(self):
+        self.axis("on")
+
+    def get_axisbelow(self):
+        """Whether the grid is behind the data."""
+        return not _core(self).get_axes(self._index, "grid_over")
+
+    def set_axisbelow(self, b):
+        """Puts the grid behind the data, where it is at first, or over them."""
+        if b not in (True, False):
+            raise NotImplementedError("vizers has the grid behind everything (True) or over everything (False)")
+        self._set("grid_over", not b)
+
+    def set_prop_cycle(self, *args, **kwargs):
+        """The colours, line styles and markers that the next artists take in turn: `set_prop_cycle(color=["r", "g"])`. `None`
+        goes back to those of the style. What is in the chart keeps its look."""
+        _core(self).set_cycle(self._index, _cycle(args, kwargs))
+
+
+# --------------------------------------------------------------------------------------------------- functions of pyplot
+
+
+def properties(thing):
+    """All that something says of itself, by name."""
+    found = {}
+    for name in dir(type(thing)):
+        if name.startswith("get_") and callable(getattr(type(thing), name)):
+            try:
+                found[name[4:]] = getattr(thing, name)()
+            except (TypeError, ValueError, AttributeError, NotImplementedError):
+                pass  # this kind has no such thing
+    return found
+
+
+def getp(obj, property=None):
+    """One property of something, or all of them printed."""
+    if property is not None:
+        return getattr(obj, f"get_{property}")()
+    for name, value in sorted(properties(obj).items()):
+        print(f"    {name} = {value!r}")
+
+
+def setp(obj, *args, **kwargs):
+    """Sets properties of one thing or of several: `setp(lines, color="r", linewidth=2)`, `setp(line, "color", "r")`. With none
+    given, prints what can be set."""
+    things = list(obj) if isinstance(obj, (list, tuple)) else [obj]
+    if len(args) % 2 and (len(args) > 1 or kwargs):
+        raise ValueError("after the thing come pairs of a name and a value")
+    given = dict(zip(args[::2], args[1::2])) | kwargs
+    if not given:
+        names = sorted({n[4:] for t in things for n in dir(type(t)) if n.startswith("set_")})
+        print("\n".join(f"    {n}" for n in names if not args or n == args[0]))
+        return
+    for thing in things:
+        setters = {name: getattr(thing, f"set_{name}", None) for name in given}
+        if hasattr(thing, "_keys"):
+            thing.set(**given)
+            continue
+        for name, value in given.items():
+            if setters[name] is None:
+                raise AttributeError(f"{type(thing).__name__} has nothing called {name!r} to set")
+            setters[name](value)
+
+
+def findobj(o, match=None, include_self=True):
+    """What is in a figure or a chart: all, those of a class, or those that a function says yes to."""
+    inside = [*getattr(o, "axes", ())] if hasattr(o, "add_subplot") else getattr(o, "_artists", [])
+    found = [f for thing in inside for f in findobj(thing, match)]
+    fits = (
+        match is None
+        or (isinstance(o, match) if isinstance(match, type) else bool(match(o)))
+    )  # fmt: skip
+    return found + [o] if include_self and fits else found
+
+
+MIXINS = [AxesState]
+PYPLOT = []

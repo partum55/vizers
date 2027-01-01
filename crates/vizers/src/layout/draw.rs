@@ -18,7 +18,7 @@ use crate::geom::{Path, Point, Rect};
 use crate::legend::Legend;
 use crate::scene::{Scene, Shape, Stroke};
 use crate::space::Space;
-use crate::style::{Dash, Marker, Style};
+use crate::style::{Dash, Look, Marker, Style};
 use crate::text::{self, CAP, LINE, Weight};
 
 /// Everything within the edge of the page.
@@ -333,10 +333,10 @@ impl Chart<'_> {
             out.push(Shape::filled(Path::rect(self.rect), face));
         }
         if !self.ax.hide_axes {
-            if self.space.is_flat() {
-                self.grid(out)
-            } else {
+            if !self.space.is_flat() {
                 self.walls(out)
+            } else if !self.ax.grid_over {
+                self.grid(out)
             }
             self.axis_line(&mut marks);
             self.frame(&mut marks);
@@ -363,6 +363,9 @@ impl Chart<'_> {
         marks.flat.sort_by(|a, b| a.0.total_cmp(&b.0));
         out.extend(marks.flat.into_iter().map(|m| m.1));
         marks.bodies.into_shapes(out);
+        if self.ax.grid_over && !self.ax.hide_axes && self.space.is_flat() {
+            self.grid(out);
+        }
         let mut x = self.rect.right() + (self.m.margin[2] - self.sides_width());
         for &(i, width) in &self.m.sides {
             self.ax.artists[i].draw_side(self, Rect::new(x, self.rect.y, width, self.rect.h), out);
@@ -562,12 +565,17 @@ impl Chart<'_> {
         }
     }
 
+    /// The look that it has from the cycle.
+    pub fn look(&self, common: &Common) -> Look {
+        self.ax.look(self.style, common.series)
+    }
+
     /// The colour of lines and points: the one that was asked for, or that of the series.
     pub fn color(&self, paint: Option<Paint>, common: &Common) -> Color {
         match paint {
             Some(Paint::Fixed(color)) => color,
             Some(Paint::Cycle(i)) => self.style.look(i).color,
-            None => self.style.look(common.series).color,
+            None => self.look(common).color,
         }
         .fade(common.alpha)
     }
@@ -577,7 +585,7 @@ impl Chart<'_> {
         match paint {
             Some(Paint::Fixed(color)) => color,
             Some(Paint::Cycle(i)) => self.style.look(i).area,
-            None => self.style.look(common.series).area,
+            None => self.look(common).area,
         }
         .fade(common.alpha)
     }

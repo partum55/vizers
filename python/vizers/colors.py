@@ -1,13 +1,74 @@
 """Colour maps and norms, with the names of `matplotlib.colors`."""
 
+import numers as nm
+
 from . import _vizers
-from ._data import many, numbers, values
+from ._data import colors, many, numbers, values
 from ._vizers import Colormap
 
 
-def to_rgba(color):
-    """A colour as red, green, blue and alpha from 0 to 1."""
-    return _vizers.color_parts(color if isinstance(color, str) else tuple(map(float, color)))
+def to_rgba(c, alpha=None):
+    """A colour as red, green, blue and alpha from 0 to 1. `"C1"` is the second of the style that new figures have."""
+    from . import _settings
+
+    if isinstance(c, tuple) and len(c) == 2 and isinstance(c[0], (str, tuple, list)):  # a colour with its alpha
+        c, alpha = c[0], c[1] if alpha is None else alpha
+    if isinstance(c, (int, float)):
+        raise TypeError(f"{c!r} is not a colour; a grey is a string, such as '0.5'")
+    found = _vizers.color_in(c if isinstance(c, str) else tuple(map(float, c)), _settings.rcParams._core)
+    return found if alpha is None or isinstance(c, str) and c.lower() == "none" else (*found[:3], float(alpha))
+
+
+def to_rgb(c):
+    """A colour as red, green and blue from 0 to 1."""
+    return to_rgba(c)[:3]
+
+
+def to_hex(c, keep_alpha=False):
+    """A colour as `"#2a78d6"`, or as `"#2a78d680"` with its alpha."""
+    return "#" + "".join(f"{round(v * 255):02x}" for v in to_rgba(c)[: 4 if keep_alpha else 3])
+
+
+def to_rgba_array(c, alpha=None):
+    """Colours as rows of red, green, blue and alpha."""
+    one, each = colors([c] if isinstance(c, str) and c.lower() != "none" else [] if isinstance(c, str) else c)
+    rows = [to_rgba(v, alpha) for v in (each if each is not None else [one] if one else [])]
+    return numbers([v for row in rows for v in row]).reshape(len(rows), 4) if rows else nm.zeros((0, 4))
+
+
+def is_color_like(c):
+    try:
+        to_rgba(c)
+    except (TypeError, ValueError):
+        return False
+    return True
+
+
+def same_color(c1, c2):
+    one, other = to_rgba_array(c1).tolist(), to_rgba_array(c2).tolist()
+    if len(one) != len(other):
+        raise ValueError("there are more colours on one side than on the other")
+    return one == other
+
+
+def rgb_to_hsv(arr):
+    """Hue, saturation and value, all from 0 to 1, of red, green and blue in the last direction of an array."""
+    return _hsv(arr, False)
+
+
+def hsv_to_rgb(hsv):
+    """Red, green and blue of hue, saturation and value in the last direction of an array."""
+    return _hsv(hsv, True)
+
+
+def _hsv(data, back):
+    data = values(data)
+    if data.shape[-1] != 3:
+        raise ValueError(f"the last direction has three numbers, not {data.shape[-1]}")
+    flat = data.reshape(-1)
+    if flat.size and not (float(flat.min()) >= 0 and float(flat.max()) <= 1):
+        raise ValueError("these numbers are from 0 to 1")
+    return numbers(_vizers.hsv(flat, back)).reshape(data.shape)
 
 
 class ListedColormap(Colormap):
@@ -120,6 +181,33 @@ class SymLogNorm(Normalize):
         self._numbers = (linthresh, linscale)
 
 
+class AsinhNorm(Normalize):
+    """Linear about zero and logarithmic far from it, without a corner between the two."""
+
+    _kind = "asinh"
+
+    def __init__(self, linear_width=1, vmin=None, vmax=None, clip=False):
+        super().__init__(vmin, vmax, clip)
+        self._numbers = (linear_width,)
+
+
+class FuncNorm(Normalize):
+    """Evenly for what a function gives. `functions` are the function and its inverse, which vizers finds by itself.
+
+    Between the limits the function goes only up, or only down. It gets one number at a time.
+    """
+
+    _kind = "function"
+
+    def __init__(self, functions, vmin=None, vmax=None, clip=False):
+        super().__init__(vmin, vmax, clip)
+        self._function, _ = functions
+
+    def _parts(self):
+        kind, _, *limits = super()._parts()
+        return kind, self._function, *limits
+
+
 class PowerNorm(Normalize):
     """`((value - vmin) / (vmax - vmin)) ** gamma`."""
 
@@ -164,6 +252,19 @@ class BoundaryNorm(Normalize):
             raise NotImplementedError("vizers has BoundaryNorm with extend='neither' only")
         super().__init__(None, None, clip)
         self._numbers = tuple(numbers(boundaries).tolist())
+
+
+def from_levels_and_colors(levels, colors, extend="neither"):
+    """A map of these colours, and a norm that gives one to each step between two levels."""
+    if extend not in ("neither", "min", "max", "both"):
+        raise ValueError(f"extend is 'neither', 'min', 'max' or 'both', not {extend!r}")
+    levels, colors = [float(v) for v in levels], list(colors)
+    below, above = extend in ("min", "both"), extend in ("max", "both")
+    if len(colors) != len(levels) - 1 + below + above:
+        raise ValueError(f"{len(levels)} levels with extend={extend!r} take {len(levels) - 1 + below + above} colours")
+    inner = colors[below : len(colors) - above]
+    cmap = ListedColormap(inner).with_extremes(under=colors[0] if below else None, over=colors[-1] if above else None)
+    return cmap, BoundaryNorm(levels, len(inner))
 
 
 _NAMES = {"linear": Normalize, "log": LogNorm}

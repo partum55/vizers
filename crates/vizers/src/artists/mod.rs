@@ -11,9 +11,11 @@ mod bars3;
 mod boxes;
 mod contours;
 mod error_bars;
+mod gone;
 mod group;
 mod heat;
 mod line;
+mod patch;
 mod pie;
 mod scale;
 mod scatter;
@@ -31,8 +33,10 @@ pub use bars3::Bars3;
 pub use boxes::Boxes;
 pub use contours::{Contours, Levels, LineLabels};
 pub use error_bars::ErrorBars;
+use gone::Gone;
 pub use heat::{Blend, Heat};
-pub use line::Line;
+pub use line::{Every, Line};
+pub use patch::Patch;
 pub use pie::{Pie, PieLabels, Wedge};
 pub use scale::{ColorBar, Shaded, Shades};
 pub use scatter::Scatter;
@@ -232,6 +236,20 @@ impl Axes {
             .last_mut()
             .and_then(|a| a.get_mut())
             .expect("it was just added")
+    }
+
+    /// Takes an artist out. The numbers of the others stay, so nothing is left in its place.
+    pub fn remove(&mut self, i: usize) -> Option<Box<dyn Artist>> {
+        let artist = self
+            .artists
+            .get_mut(i)
+            .filter(|a| a.get::<Gone>().is_none())?;
+        Some(std::mem::replace(artist, Box::new(Gone::new())))
+    }
+
+    /// Whether something was drawn here.
+    pub fn has_data(&self) -> bool {
+        self.artists.iter().any(|a| a.get::<Gone>().is_none())
     }
 
     /// The artist with this number, if it is of this kind.

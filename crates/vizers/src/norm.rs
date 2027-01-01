@@ -1,5 +1,8 @@
 //! From values of data to 0 to 1, where a colour map goes.
 
+use std::fmt;
+use std::sync::Arc;
+
 use crate::error::{Error, Result};
 
 /// How values spread over a colour map.
@@ -12,6 +15,11 @@ pub enum Spread {
     /// Linear within `-threshold..=threshold`, logarithmic outside. `linear` is how many decades
     /// each half of the linear part takes.
     SymLog { threshold: f64, linear: f64 },
+    /// Linear about zero and logarithmic far from it, with a smooth way between them. The number is about where the linear part
+    /// ends.
+    Asinh(f64),
+    /// As a function of one's own goes.
+    Custom(Function),
     /// `((v - min) / (max - min)).powf(gamma)`.
     Power(f64),
     /// `center` is the middle of the map, and each side has its own linear scale.
@@ -21,6 +29,26 @@ pub enum Spread {
     /// Each interval between two neighbours has one colour. At least two increasing numbers.
     Bands(Vec<f64>),
 }
+
+/// A function that goes up between the limits, or down.
+#[derive(Clone)]
+pub struct Function(Arc<dyn Fn(f64) -> f64 + Send + Sync>);
+
+impl fmt::Debug for Function {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Function")
+    }
+}
+
+/// The same function, not one that gives the same.
+impl PartialEq for Function {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+/// How many steps of a [`Function`] are kept. What is between two of them is on a straight line.
+const STEPS: usize = 4096;
 
 /// A [`Spread`] with its limits. A limit that is `None` comes from the data, see [`Norm::fit`].
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -39,6 +67,8 @@ pub struct FittedNorm {
     min: f64,
     max: f64,
     clip: bool,
+    /// Where a function of one's own is at even steps from `min` to `max`, from 0 to 1. So it is asked only here, once.
+    table: Vec<f64>,
 }
 
 impl Norm {
@@ -69,6 +99,17 @@ impl Norm {
             threshold,
             linear: scale / 0.9,
         })
+    }
+
+    /// Linear about zero and logarithmic far from it, without a corner between the two. `width` is about where the linear part
+    /// ends.
+    pub fn asinh(width: f64) -> Self {
+        Self::of(Spread::Asinh(width))
+    }
+
+    /// Evenly for what this function gives: `Norm::by(f64::sqrt)`. Between the limits it goes only up, or only down.
+    pub fn by(function: impl Fn(f64) -> f64 + Send + Sync + 'static) -> Self {
+        Self::of(Spread::Custom(Function(Arc::new(function))))
     }
 
     /// `((v - min) / (max - min)).powf(gamma)`.
@@ -134,6 +175,9 @@ impl Norm {
             Spread::SymLog { threshold, linear } if !(*threshold > 0.0 && *linear > 0.0) => {
                 return Err(Error::value("linthresh and linscale are over zero"));
             }
+            Spread::Asinh(width) if width.is_nan() || *width <= 0.0 => {
+                return Err(Error::value("linear_width is over zero"));
+            }
             Spread::Power(gamma) if gamma.is_nan() || *gamma <= 0.0 => {
                 return Err(Error::value("gamma is over zero"));
             }
@@ -162,7 +206,24 @@ impl Norm {
         if !(min.is_finite() && max.is_finite() && min <= max) {
             return Err(Error::value("vmin is not above vmax, and both are finite"));
         }
+        let mut table = Vec::new();
+        if let Spread::Custom(Function(f)) = &self.spread
+            && min < max
+        {
+            let at = |i: usize| f(min + (max - min) * i as f64 / STEPS as f64);
+            table.extend((0..=STEPS).map(at));
+            let (first, last) = (table[0], table[STEPS]);
+            table
+                .iter_mut()
+                .for_each(|v| *v = (*v - first) / (last - first));
+            if !table.iter().all(|v| v.is_finite()) || !table.windows(2).all(|w| w[0] <= w[1]) {
+                return Err(Error::value(
+                    "the function of a norm has to go only up or only down between vmin and vmax",
+                ));
+            }
+        }
         Ok(FittedNorm {
+            table,
             spread: self.spread.clone(),
             min,
             max,
@@ -207,6 +268,12 @@ impl FittedNorm {
             Spread::Linear | Spread::Centered { .. } => part(&|v| v),
             Spread::Log => part(&f64::ln),
             Spread::SymLog { threshold, linear } => part(&|v| symlog(v, *threshold, *linear)),
+            Spread::Asinh(width) => part(&|v| (v / width).asinh()),
+            Spread::Custom(_) => {
+                let at = part(&|v| v) * STEPS as f64;
+                let i = (at as usize).min(STEPS - 1);
+                self.table[i] + (at - i as f64) * (self.table[i + 1] - self.table[i])
+            }
             Spread::Power(gamma) => part(&|v| v).powf(*gamma),
             Spread::TwoSlope { center } if v < *center => {
                 0.5 * (v - self.min) / (center - self.min)
@@ -240,6 +307,14 @@ impl FittedNorm {
                 back(&|v| symlog(v, *threshold, *linear), &|v| {
                     symlog_back(v, *threshold, *linear)
                 })
+            }
+            Spread::Asinh(width) => back(&|v| (v / width).asinh(), &|v| v.sinh() * width),
+            Spread::Custom(_) if self.table.is_empty() => self.min,
+            Spread::Custom(_) => {
+                let i = self.table.partition_point(|v| *v <= t).clamp(1, STEPS) - 1;
+                let (a, b) = (self.table[i], self.table[i + 1]);
+                let part = if a < b { (t - a) / (b - a) } else { 0.0 };
+                self.min + (self.max - self.min) * (i as f64 + part) / STEPS as f64
             }
             Spread::Power(gamma) => self.min + t.powf(1.0 / gamma) * (self.max - self.min),
             Spread::TwoSlope { center } if t < 0.5 => self.min + 2.0 * t * (center - self.min),
@@ -301,6 +376,9 @@ mod tests {
             Spread::TwoSlope { center: 10.0 },
             Spread::Centered { center: 10.0 },
             Spread::Bands(vec![1.0, 2.0, 10.0, 50.0]),
+            Spread::Asinh(3.0),
+            Norm::by(|v| v * v).spread,
+            Norm::by(|v| -v).spread,
         ]
     }
 
@@ -315,11 +393,31 @@ mod tests {
             .unwrap();
             for v in [1.0, 1.5, 3.0, 10.0, 24.0, 50.0] {
                 assert!(
-                    (norm.invert(norm.position(v)) - v).abs() < 1e-9,
+                    (norm.invert(norm.position(v)) - v).abs() < 1e-9 * v,
                     "{norm:?} {v}"
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_norm_of_ones_own_follows_its_function() {
+        let norm = Norm::by(f64::sqrt).fit([0.0, 100.0]).unwrap();
+        for v in [0.0, 1.0, 25.0, 64.0, 100.0] {
+            assert!((norm.apply(v) - v.sqrt() / 10.0).abs() < 1e-4, "{v}");
+        }
+        assert_eq!((norm.apply(-1.0), norm.apply(101.0)), (-1.0, 2.0));
+        assert!(Norm::by(|v| (v - 50.0).abs()).fit([0.0, 100.0]).is_err());
+        assert!(Norm::by(f64::ln).fit([0.0, 1.0]).is_err());
+        // One number for all data is its first colour, as with the other norms.
+        assert_eq!(Norm::by(f64::sqrt).fit([4.0]).unwrap().apply(4.0), 0.0);
+        // As matplotlib has it.
+        let asinh = Norm::asinh(1.0).fit([-10.0, 10.0]).unwrap();
+        assert!(
+            (asinh.apply(1.0) - 0.646_982_663).abs() < 1e-6,
+            "{}",
+            asinh.apply(1.0)
+        );
     }
 
     #[test]

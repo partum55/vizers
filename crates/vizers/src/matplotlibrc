@@ -33,7 +33,6 @@ axes3d.trackballsize: 0.667
 axes3d.xaxis.panecolor: 0.95, 0.95, 0.95, 0.5
 axes3d.yaxis.panecolor: 0.9, 0.9, 0.9, 0.5
 axes3d.zaxis.panecolor: 0.925, 0.925, 0.925, 0.5
-backend: auto
 backend_fallback: True
 boxplot.bootstrap: None
 boxplot.boxprops.color: black

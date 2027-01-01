@@ -3,6 +3,7 @@
 from ._artist import _ALIASES, Artist, BarContainer, Line2D, only, take
 from ._data import colors, flat, many, numbers, parse_format, values
 from ._settings import rcParams
+from ._state import CollectionState, PatchState
 
 
 def _table(data):
@@ -113,7 +114,7 @@ class ErrorbarContainer(Line2D):
         raise NotImplementedError("error bars do not move with new points: draw them again")
 
 
-class PolyCollection(Artist):
+class PolyCollection(CollectionState, Artist):
     """The area between two curves."""
 
     _keys = Artist._keys | {"color": "color", "facecolor": "color", "edgecolor": "edge", "linewidth": "edge_width"}
@@ -131,7 +132,7 @@ class StemContainer(Artist):
     }
 
 
-class Wedge(Artist):
+class Wedge(PatchState, Artist):
     """One wedge of a pie."""
 
     _keys = Artist._keys | {"color": "color", "facecolor": "color", "edgecolor": "edge", "linewidth": "edge_width"}

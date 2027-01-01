@@ -83,13 +83,19 @@ class Axes(*_charts.MIXINS):
     def _add_one(self, kind, index, given):
         """The same for one of several that one call makes. After the last, `settle` says that the call is over."""
         label = given.get("label")
-        artist = kind(self, index, "" if label is None else str(label))
+        artist = kind.__new__(kind)
+        artist.axes, artist.figure, artist._index = self, self.figure, index
+        artist._label = "" if label is None else str(label)
+        return self._dress(artist, given)
+
+    def _dress(self, artist, given):
+        """Gives an artist that the core has its look."""
         try:
-            if label is not None:
-                given["label"] = str(label)
+            if given.get("label") is not None:
+                given["label"] = str(given["label"])
             artist._put_all(given)
         except BaseException:
-            artist._put("visible", False)  # half an artist is worse than none
+            artist.remove()  # half an artist is worse than none
             raise
         self._artists.append(artist)
         return artist
@@ -182,6 +188,9 @@ class Axes(*_charts.MIXINS):
         labels = rest.get("labels") or (args[-1] if args else None)
         if handles is not None:
             handles = list(handles)
+            for handle in handles:
+                if handle.axes is None:
+                    self._name_only(handle)
             for artist in self._artists:
                 if all(artist is not h for h in handles):
                     artist._put("label", "")
@@ -308,9 +317,6 @@ class Axes(*_charts.MIXINS):
     def get_figure(self, root=False):
         """The figure or the part of one that it is in; with `root`, the whole figure."""
         return self.figure._root if root else self.figure
-
-    def set_axis_on(self):
-        self.axis("on")
 
     def set_frame_on(self, b):
         """Draws the lines around the chart, or none of them."""

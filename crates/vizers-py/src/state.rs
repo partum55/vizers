@@ -1,0 +1,417 @@
+//! What a figure says about itself when it is asked: the other way of `set_artist`, `set_axes` and `set_axis`. Colours are those
+//! of the figure's style.
+
+use pyo3::IntoPyObjectExt;
+use pyo3::exceptions::{PyIndexError, PyValueError};
+use pyo3::prelude::*;
+use vizers::{
+    Area, Artist, Axes, Bars, Color, Dash, Every, Line, Marker, Paint, Patch, Path, Point, Scatter,
+    Steps, Style, Turn, Wedge,
+};
+
+use crate::artists::{drop_ref, marker};
+use crate::convert::{Floats, Painted, dash, fixed, size};
+use crate::fields::parts;
+use crate::settings::Settings;
+use crate::{Figure, added};
+
+fn no_axes() -> PyErr {
+    PyIndexError::new_err("the figure has no such axes")
+}
+
+/// The colour of an artist that was given none follows the style, unless the chart has a cycle of its own.
+fn follows(ax: &Axes, style: &Style, series: usize) -> Paint {
+    let color = ax.look(style, series).color;
+    if style.look(series).color == color {
+        Paint::Cycle(series)
+    } else {
+        Paint::Fixed(color)
+    }
+}
+
+/// What is inside something, and around it.
+#[derive(Default)]
+struct Filling {
+    faces: Vec<Color>,
+    edges: Vec<Color>,
+    widths: Vec<f64>,
+}
+
+fn filling(ax: &Axes, style: &Style, artist: &(dyn Artist + 'static)) -> Option<Filling> {
+    let common = artist.common();
+    let look = ax.look(style, common.series);
+    let real = |paint: Paint, area: bool| {
+        match (paint, area) {
+            (Paint::Fixed(color), _) => color,
+            (Paint::Cycle(i), true) => style.look(i).area,
+            (Paint::Cycle(i), false) => style.look(i).color,
+        }
+        .fade(common.alpha)
+    };
+    let all = |colors: &[Paint], area: bool| -> Vec<Color> {
+        if colors.is_empty() {
+            return vec![if area { look.area } else { look.color }.fade(common.alpha)];
+        }
+        colors.iter().map(|c| real(*c, area)).collect()
+    };
+    let around = |edge: Option<(Color, f64)>| match edge {
+        Some((color, width)) => (vec![color.fade(common.alpha)], vec![width]),
+        None => Default::default(),
+    };
+    let (faces, (edges, widths)) = if let Some(a) = artist.get::<Scatter>() {
+        let width = a.edge_width.unwrap_or(1.2);
+        (
+            all(&a.colors, false),
+            around(a.edge.map(|color| (color, width))),
+        )
+    } else if let Some(a) = artist.get::<Bars>() {
+        (all(&a.colors, true), around(a.edge))
+    } else if let Some(a) = artist.get::<Area>() {
+        (all(a.color.as_slice(), true), around(a.edge))
+    } else if let Some(a) = artist.get::<Wedge>() {
+        (all(a.color.as_slice(), true), around(a.edge))
+    } else {
+        let a = artist.get::<Patch>()?;
+        let lined = a.edge.is_some() || a.edge_width.is_some() || !a.filled;
+        let edge = lined.then(|| all(a.edge.or(a.color).as_slice(), false));
+        let faces = all(a.color.as_slice(), true);
+        (
+            if a.filled { faces } else { Vec::new() },
+            (edge.unwrap_or_default(), vec![a.edge_width.unwrap_or(1.0)]),
+        )
+    };
+    Some(Filling {
+        faces,
+        edges,
+        widths,
+    })
+}
+
+fn line<'py>(
+    py: Python<'py>,
+    ax: &Axes,
+    style: &Style,
+    a: &Line,
+    key: &str,
+) -> PyResult<Option<Bound<'py, PyAny>>> {
+    let color = a
+        .color
+        .unwrap_or_else(|| follows(ax, style, a.common.series));
+    Ok(Some(match key {
+        "color" => color.to_string().into_bound_py_any(py)?,
+        "width" => a.width_in(style).into_bound_py_any(py)?,
+        "dash" => a
+            .dash
+            .clone()
+            .unwrap_or_else(|| ax.look(style, a.common.series).dash)
+            .name()
+            .into_bound_py_any(py)?,
+        "marker" => a
+            .marker
+            .map_or("None", Marker::name)
+            .into_bound_py_any(py)?,
+        "size" => a.marker_size_in(style).into_bound_py_any(py)?,
+        "face" => a
+            .marker_face
+            .unwrap_or(color)
+            .to_string()
+            .into_bound_py_any(py)?,
+        "edge" => a
+            .marker_edge
+            .unwrap_or(Paint::Fixed(style.paper))
+            .to_string()
+            .into_bound_py_any(py)?,
+        "edge_width" => a
+            .marker_edge_width
+            .unwrap_or(style.halo)
+            .into_bound_py_any(py)?,
+        "steps" => match a.steps {
+            None => "default",
+            Some(Steps::Before) => "steps-pre",
+            Some(Steps::Middle) => "steps-mid",
+            Some(Steps::After) => "steps-post",
+        }
+        .into_bound_py_any(py)?,
+        "every" => match &a.every {
+            Every::Nth { first: 0, step: 1 } => py.None().into_bound(py),
+            Every::Nth { first: 0, step } => step.into_bound_py_any(py)?,
+            Every::Nth { first, step } => (*first, *step).into_bound_py_any(py)?,
+            Every::At(places) => places.into_bound_py_any(py)?,
+        },
+        _ => return Ok(None),
+    }))
+}
+
+/// Sets what belongs to shapes alone.
+pub fn patch(
+    artist: &mut (dyn Artist + 'static),
+    key: &str,
+    value: &Bound<'_, PyAny>,
+) -> PyResult<bool> {
+    let Some(a) = artist.get_mut::<Patch>() else {
+        return Ok(false);
+    };
+    match key {
+        "color" => a.color = Some(value.extract::<Painted>()?.0),
+        "edge" => a.edge = Some(value.extract::<Painted>()?.0),
+        "edge_width" => a.edge_width = Some(size(value)?),
+        "dash" => a.dash = dash(value)?,
+        "filled" => a.filled = value.extract()?,
+        "outline" => a.outline = outline(value)?.outline,
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// Sets what is at the points of a line.
+pub fn markers(a: &mut Line, key: &str, value: &Bound<'_, PyAny>) -> PyResult<bool> {
+    let paint = || {
+        let auto = value.extract::<String>().is_ok_and(|v| v == "auto");
+        (!auto)
+            .then(|| value.extract::<Painted>().map(|p| p.0))
+            .transpose()
+    };
+    match key {
+        "face" => a.marker_face = paint()?,
+        "edge" => a.marker_edge = paint()?,
+        "edge_width" => a.marker_edge_width = Some(size(value)?),
+        "every" => {
+            a.every = if value.is_none() {
+                Every::default()
+            } else if let Ok(step) = value.extract::<usize>() {
+                every(0, step)?
+            } else if let Ok((first, step)) = value.extract::<(usize, usize)>() {
+                every(first, step)?
+            } else {
+                Every::At(value.extract()?)
+            }
+        }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+fn every(first: usize, step: usize) -> PyResult<Every> {
+    if step == 0 {
+        return Err(PyValueError::new_err("markevery counts from 1"));
+    }
+    Ok(Every::Nth { first, step })
+}
+
+/// A shape by its name and its numbers.
+fn outline(value: &Bound<'_, PyAny>) -> PyResult<Patch> {
+    let (kind, numbers): (String, Floats) = value.extract()?;
+    let pairs = || numbers.0.as_chunks::<2>().0.iter().copied();
+    Ok(match (kind.as_str(), numbers.0.as_slice()) {
+        ("nothing", _) => Patch::new(Path::new()),
+        ("rectangle", &[x, y, w, h, turn, ax, ay]) => {
+            Patch::rectangle([x, y], w, h).turned(turn, [ax, ay])
+        }
+        ("ellipse", &[x, y, w, h, turn]) => Patch::ellipse([x, y], w, h).turned(turn, [x, y]),
+        ("arc", &[x, y, w, h, turn, from, to]) => {
+            Patch::arc([x, y], w, h, from, to).turned(turn, [x, y])
+        }
+        ("wedge", &[x, y, r, from, to, width]) => Patch::wedge([x, y], r, from, to, width),
+        ("regular", &[x, y, corners, r, turn]) => {
+            Patch::regular([x, y], corners as usize, r).turned(turn, [x, y])
+        }
+        ("polygon", _) => Patch::polygon(pairs()),
+        ("line", _) => {
+            let mut path = Path::new();
+            let points: Vec<Point> = pairs().map(|[x, y]| Point::new(x, y)).collect();
+            path.line_through(&points);
+            Patch::new(path)
+        }
+        _ => {
+            return Err(PyValueError::new_err(format!(
+                "there is no shape {kind:?} with {} numbers",
+                numbers.0.len()
+            )));
+        }
+    })
+}
+
+/// A colour, a dash and a marker of a cycle, each of which may be missing.
+type Step<'py> = (
+    Option<Bound<'py, PyAny>>,
+    Option<Bound<'py, PyAny>>,
+    Option<Bound<'py, PyAny>>,
+);
+
+#[pymethods]
+impl Figure {
+    /// One thing of an artist, as `set_artist` takes it. What was not given is as the style has it.
+    fn get_artist<'py>(
+        &self,
+        py: Python<'py>,
+        ax: usize,
+        artist: usize,
+        key: &str,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let style = &self.0.style;
+        let ax = self.0.axes.get(ax).ok_or_else(no_axes)?;
+        let artist = ax
+            .artists
+            .get(artist)
+            .ok_or_else(|| PyIndexError::new_err("this was removed from the chart"))?;
+        let common = artist.common();
+        match key {
+            "label" => return common.label.as_str().into_bound_py_any(py),
+            "alpha" => return common.alpha.into_bound_py_any(py),
+            "zorder" => return common.zorder.into_bound_py_any(py),
+            "visible" => return common.visible.into_bound_py_any(py),
+            _ => {}
+        }
+        if let Some(a) = artist.get::<Line>()
+            && let Some(found) = line(py, ax, style, a, key)?
+        {
+            return Ok(found);
+        }
+        if let Some(a) = artist.get::<Scatter>()
+            && key == "sizes"
+        {
+            let usual = [style.marker_size];
+            let sizes = if a.sizes.is_empty() {
+                &usual[..]
+            } else {
+                &a.sizes
+            };
+            return sizes.to_vec().into_bound_py_any(py);
+        }
+        if let Some(a) = artist.get::<Bars>()
+            && key == "sides"
+        {
+            let sides = (0..a.x.len()).map(|i| a.sides(i, style));
+            return sides.collect::<Vec<_>>().into_bound_py_any(py);
+        }
+        if let Some(found) = filling(ax, style, &**artist) {
+            let colors = |all: Vec<Color>| all.into_iter().map(parts).collect::<Vec<_>>();
+            match key {
+                "faces" => return colors(found.faces).into_bound_py_any(py),
+                "edges" => return colors(found.edges).into_bound_py_any(py),
+                "edge_widths" => return found.widths.into_bound_py_any(py),
+                _ => {}
+            }
+        }
+        Err(PyValueError::new_err(format!(
+            "vizers does not say the {} of this",
+            key.replace('_', " ")
+        )))
+    }
+
+    /// Takes an artist out of its chart.
+    fn remove(&mut self, ax: usize, artist: usize) -> PyResult<()> {
+        match self.axes(ax)?.remove(artist) {
+            Some(_) => Ok(()),
+            None => Err(PyValueError::new_err("this was removed before")),
+        }
+    }
+
+    /// Adds a shape.
+    fn patch(&mut self, ax: usize, shape: &Bound<'_, PyAny>) -> PyResult<usize> {
+        let patch = outline(shape)?;
+        let ax = self.axes(ax)?;
+        ax.add_patch(patch);
+        Ok(added(ax))
+    }
+
+    /// One thing of an axes.
+    fn get_axes<'py>(&self, py: Python<'py>, ax: usize, key: &str) -> PyResult<Bound<'py, PyAny>> {
+        let ax = self.0.axes.get(ax).ok_or_else(no_axes)?;
+        match key {
+            "title" => ax.title.as_str().into_bound_py_any(py),
+            "aspect" => ax.aspect.into_bound_py_any(py),
+            "grid_over" => ax.grid_over.into_bound_py_any(py),
+            "has_data" => ax.has_data().into_bound_py_any(py),
+            _ => Err(PyValueError::new_err(format!("an axes has no {key:?}"))),
+        }
+    }
+
+    /// What an axis is called: 0 for `x`, 1 for `y`, 2 for `z`.
+    fn axis_label(&mut self, ax: usize, axis: usize) -> PyResult<String> {
+        Ok(self.axis(ax, axis)?.label.clone())
+    }
+
+    /// Ends an axis here, whichever way it goes.
+    fn set_bounds(
+        &mut self,
+        ax: usize,
+        axis: usize,
+        least: Option<f64>,
+        most: Option<f64>,
+    ) -> PyResult<()> {
+        self.axis(ax, axis)?.set_bounds(least, most);
+        Ok(())
+    }
+
+    fn set_inverted(&mut self, ax: usize, axis: usize, inverted: bool) -> PyResult<()> {
+        self.axis(ax, axis)?.set_inverted(inverted);
+        Ok(())
+    }
+
+    /// Gives one chart the limits of another.
+    fn share_axis(&mut self, ax: usize, of: usize, axis: usize) -> PyResult<()> {
+        self.axes(ax)?;
+        self.axes(of)?;
+        self.0.share(ax, of, axis);
+        Ok(())
+    }
+
+    /// The looks that the next artists take in turn. With none, those of the style.
+    fn set_cycle(&mut self, ax: usize, steps: Vec<Step<'_>>) -> PyResult<()> {
+        let turns = steps
+            .iter()
+            .map(|(color, line, point)| {
+                Ok(Turn {
+                    color: color.as_ref().map(fixed).transpose()?,
+                    dash: line.as_ref().map(dash).transpose()?,
+                    marker: point.as_ref().map(marker).transpose()?,
+                })
+            })
+            .collect::<PyResult<Vec<Turn>>>()?;
+        drop_ref(self.axes(ax)?.set_cycle(turns));
+        Ok(())
+    }
+}
+
+/// Hue, saturation and value of rows of red, green and blue, or the other way.
+#[pyfunction]
+fn hsv(colors: Floats, back: bool) -> Vec<f64> {
+    let turn = if back {
+        Color::hsv_to_rgb
+    } else {
+        Color::rgb_to_hsv
+    };
+    let rows = colors.0.as_chunks::<3>().0;
+    rows.iter().flat_map(|c| turn(*c)).collect()
+}
+
+/// A colour as the settings have it: red, green, blue and alpha from 0 to 1.
+#[pyfunction]
+fn color_in(color: Painted, settings: PyRef<'_, Settings>) -> (f64, f64, f64, f64) {
+    parts(match color.0 {
+        Paint::Fixed(color) => color,
+        Paint::Cycle(i) => settings.0.style.look(i).color,
+    })
+}
+
+pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    let names = [
+        Marker::Circle,
+        Marker::Dot,
+        Marker::Square,
+        Marker::Diamond,
+        Marker::TriangleUp,
+        Marker::TriangleDown,
+        Marker::Plus,
+        Marker::Cross,
+        Marker::Star,
+    ]
+    .map(Marker::name);
+    m.add("MARKERS", names)?;
+    let dashes = [Dash::Solid, Dash::Dashed, Dash::DashDot, Dash::Dotted];
+    m.add("DASHES", dashes.map(|d| d.name()))?;
+    m.add_function(wrap_pyfunction!(hsv, m)?)?;
+    m.add_function(wrap_pyfunction!(color_in, m)?)?;
+    Ok(())
+}

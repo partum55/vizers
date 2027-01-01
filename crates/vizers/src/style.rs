@@ -133,6 +133,23 @@ impl Look {
     }
 }
 
+/// One step of a cycle of a chart's own: what it does not say is that of the style's first series.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Turn {
+    pub color: Option<Color>,
+    pub dash: Option<Dash>,
+    pub marker: Option<Marker>,
+}
+
+impl From<Color> for Turn {
+    fn from(color: Color) -> Self {
+        Self {
+            color: Some(color),
+            ..Self::default()
+        }
+    }
+}
+
 /// How a line is broken.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Dash {
@@ -173,6 +190,17 @@ impl Dash {
             Self::DashDot => "-.".into(),
             Self::Custom(lengths) => lengths.clone().into(),
             Self::None => "None".into(),
+        }
+    }
+
+    /// The short name that [`parse`](Self::parse) reads. Lengths of one's own are `"--"`, as in matplotlib.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Solid => "-",
+            Self::Dashed | Self::Custom(_) => "--",
+            Self::Dotted => ":",
+            Self::DashDot => "-.",
+            Self::None => "None",
         }
     }
 
@@ -280,7 +308,8 @@ impl Marker {
         })
     }
 
-    pub(crate) fn name(self) -> &'static str {
+    /// The letter that [`parse`](Self::parse) reads.
+    pub fn name(self) -> &'static str {
         match self {
             Self::Circle => "o",
             Self::Dot => ".",
@@ -456,7 +485,8 @@ impl Style {
         }
     }
 
-    pub(crate) fn look(&self, i: usize) -> Look {
+    /// The look of series `i` of the cycle.
+    pub fn look(&self, i: usize) -> Look {
         self.cycle
             .get(i % self.cycle.len().max(1))
             .cloned()

@@ -87,14 +87,20 @@ fig.savefig("dark.png", style="dark")  # the same chart for a dark slide
 In Rust, `cargo add --git https://github.com/partum55/vizers vizers`:
 
 ```rust
-use vizers::Figure;
+use vizers::{Figure, Output, Style};
 
 let mut figure = Figure::subplots(1, 1);
 let ax = figure.ax(0);
 ax.plot([1, 2, 3, 4], [12, 18, 27, 64])?.label("Дохід");
+ax.plot([1, 2, 3, 4], [20, 24, 29, 41])?.label("Витрати").format("o--")?;
+ax.set_title("Дохід обігнав витрати").set_xlabel("Квартал");
 ax.legend();
 figure.save("chart.png")?;
+figure.save_as("dark.png", &Output::new().style(Style::dark()))?;
 ```
+
+It is one core for both languages: what Python can say, Rust can say too, and the files are the same to the byte.
+[One chart of each kind in Rust](crates/vizers/examples/both.rs), and [the same in Python](tests/test_both_languages.py).
 
 - **Layout is automatic.** Titles wrap, long names turn, legends stand above the chart, and nothing is cut off.
 - **Cyrillic works everywhere.** [Inter](https://github.com/rsms/inter) is built in, so a chart looks the same on every computer.

@@ -296,6 +296,7 @@ class FuncAnimation(_Frames):
 
 def _artists(frame):
     """All artists of a frame, which may be one, or lists of them in each other."""
+    frame = getattr(frame, "_bars", frame)  # a bar comes and goes with those of its call
     if hasattr(frame, "set_visible"):
         yield frame
     else:

@@ -8,6 +8,7 @@ mod fields;
 mod layout;
 mod settings;
 mod space;
+mod state;
 mod stats;
 mod window;
 
@@ -180,6 +181,7 @@ impl Figure {
             }
             "frame" => ax.frame = value.extract()?,
             "hide_axes" => ax.hide_axes = value.extract()?,
+            "grid_over" => ax.grid_over = value.extract()?,
             "aspect" => ax.aspect = value.extract()?,
             "box_aspect" => ax.box_aspect = value.extract()?,
             "hidden" => ax.hidden = value.extract()?,
@@ -353,6 +355,7 @@ fn _vizers(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<settings::Settings>()?;
     m.add_class::<animation::Film>()?;
     fields::register(m)?;
+    state::register(m)?;
     m.add_function(wrap_pyfunction!(split_format, m)?)?;
     m.add_function(wrap_pyfunction!(pdf, m)?)?;
     m.add_function(wrap_pyfunction!(write_image, m)?)?;
