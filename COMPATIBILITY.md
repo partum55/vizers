@@ -24,10 +24,10 @@ Data are lists, and arrays of numers, NumPy and pandas. Names make an axis of na
 
 ## What is not there yet
 
-- **Kinds of charts:** `fill_between`, `barh`, `errorbar`, `pie`, `boxplot`, `imshow`, `contour`, 3D and animations.
+- **Kinds of charts:** `fill_between`, `barh`, `errorbar`, `pie`, `boxplot`, `imshow`, `contour` and animations.
 - **Things on a chart:** `text`, `annotate`, `axhline`, `axvline`, a second axis with `twinx`.
 - **Axes:** logarithmic ones, and dates: pass dates as strings.
-- **Colours for numbers** in `scatter(c=numbers, cmap=...)`.
+- **Colours for numbers** in a flat `scatter(c=numbers, cmap=...)`.
 - **Text:** `$x^2$` is drawn as it stands. There is one font, and its sizes belong to the style.
 - **`rcParams`**, and matplotlib's style sheets.
 - **PDF** and other formats.
@@ -42,3 +42,22 @@ Data are lists, and arrays of numers, NumPy and pandas. Names make an axis of na
 - **A bar is half as wide as its place** unless `width` is given, in place of 0.8.
 - **An axis starts at zero if that is near**, and has whole numbers only where all data is whole.
 - **`subplots` gives a grid of its own**, not an array: it has `shape`, `flat`, `ravel()` and indices such as `[0, 1]` and `[:, 0]`.
+
+## Charts in space
+
+`add_subplot(projection="3d")`, `subplots(subplot_kw={"projection": "3d"})` and `plt.axes(projection="3d")`.
+
+| matplotlib | vizers |
+| --- | --- |
+| `plot`, `plot3D` | yes; `zdir` other than `"z"` is refused |
+| `scatter`, `scatter3D` | yes, with `c` as numbers and `cmap`; far points are not paler, and `depthshade=True` is refused |
+| `plot_surface` | yes, with `cmap`, `vmin`, `vmax`, `edgecolor`, `shade`, `alpha`; no `facecolors`, `norm` and `lightsource`. All rows and columns are drawn up to 200 each way, where matplotlib takes 50 |
+| `plot_wireframe` | yes; at most 30 lines each way unless asked, where matplotlib takes 50 |
+| `bar3d` | yes; `x` and `y` may be names |
+| `view_init`, `set_box_aspect`, `set_proj_type`, `set_aspect` | yes; no `roll`, `vertical_axis` and `zoom`; the aspect is `"equal"` or `"auto"` |
+| `set_zlim`, `set_zlabel`, `set_zticks`, `set_zticklabels`, `invert_zaxis` | yes |
+| `plot_trisurf`, `contour`, `quiver`, `voxels`, `stem`, `text`, `bar` with `zs` | no |
+| a colour bar of a surface | no |
+
+What differs on purpose: data beyond the limits is cut, and surfaces that cross are drawn right, where matplotlib paints one over
+the other. `zorder` only decides between things at the same depth.

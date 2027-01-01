@@ -199,7 +199,7 @@ class Axes(*_charts.MIXINS):
             low, high = low
         old = self._limits[axis] if hasattr(self, "_limits") else (None, None)
         new = tuple(o if v is None else float(v) for o, v in zip(old, (low, high)))
-        self._limits = {**getattr(self, "_limits", {0: (None, None), 1: (None, None)}), axis: new}
+        self._limits = {**getattr(self, "_limits", {i: (None, None) for i in range(3)}), axis: new}
         self._axis(axis, "limits", new)
         return self.figure._core.limits(self._index, axis)
 
@@ -303,6 +303,12 @@ class Axes(*_charts.MIXINS):
     cla = clear
 
 
+# Axes by the name of their projection.
+_KINDS = {None: Axes, "rectilinear": Axes} | {
+    name: type(cls.__name__, (cls, Axes), {"__doc__": cls.__doc__}) for name, cls in _charts.PROJECTIONS.items()
+}
+
+
 def _flat(data):
     data = values(data)
     return data if isinstance(data, list) else data.reshape(-1)
@@ -379,16 +385,17 @@ class Figure:
 
     # ------------------------------------------------------------------------------------------------------ parts
 
-    def _add(self, grid, at, span):
-        axes = Axes(self, self._core.add_axes(grid, at, span))
+    def _add(self, grid, at, span, projection=None):
+        if projection not in _KINDS:
+            raise ValueError(f"no projection {projection!r}: there are {', '.join(map(repr, _KINDS))}")
+        axes = _KINDS[projection](self, self._core.add_axes(grid, at, span))
         self.axes.append(axes)
         return axes
 
     def add_subplot(self, *args, projection=None, **rest):
-        """`add_subplot(2, 3, 1)`, `add_subplot(231)` or `add_subplot(2, 3, (1, 2))` for a chart over two cells."""
+        """`add_subplot(2, 3, 1)`, `add_subplot(231)` or `add_subplot(2, 3, (1, 2))` for a chart over two cells. With
+        `projection="3d"` it is a chart in space."""
         only("add_subplot", rest)
-        if projection is not None:
-            raise NotImplementedError("3D charts work in Rust (see docs/ARCHITECTURE.md) and not yet in Python")
         if not args:
             args = (1, 1, 1)
         if len(args) == 1:
@@ -401,12 +408,15 @@ class Figure:
             raise ValueError(f"a grid of {rows} by {columns} has places 1 to {rows * columns}")
         (top, left), (bottom, right) = divmod(first - 1, columns), divmod(last - 1, columns)
         left, right = min(left, right), max(left, right)
-        return self._add([rows, columns], [top, left], [bottom - top + 1, right - left + 1])
+        return self._add([rows, columns], [top, left], [bottom - top + 1, right - left + 1], projection)
 
-    def subplots(self, nrows=1, ncols=1, *, sharex=False, sharey=False, squeeze=True):
+    def subplots(self, nrows=1, ncols=1, *, sharex=False, sharey=False, squeeze=True, subplot_kw=None):
         if nrows < 1 or ncols < 1:
             raise ValueError("a grid has at least one row and one column")
-        rows = [[self._add([nrows, ncols], [r, c], [1, 1]) for c in range(ncols)] for r in range(nrows)]
+        kind = dict(subplot_kw or {})
+        projection = kind.pop("projection", None)
+        only("subplot_kw", kind)
+        rows = [[self._add([nrows, ncols], [r, c], [1, 1], projection) for c in range(ncols)] for r in range(nrows)]
         for r in range(nrows):
             for c in range(ncols):
                 for axis, share in enumerate((sharex, sharey)):

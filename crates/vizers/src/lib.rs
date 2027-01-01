@@ -23,7 +23,9 @@ mod text;
 mod ticks;
 
 pub use animation::{Animation, Frame, frames};
-pub use artists::{Artist, Bars, Common, Line, Object, Scatter, Scope};
+pub use artists::{
+    Artist, Bars, Bars3, Common, Line, Object, Scatter, Scope, Sheet, Surface, Wires,
+};
 pub use axes::{Align, Axes, Cell, Corner, Legend};
 pub use axis::{Axis, Ticks};
 pub use backend::Image;

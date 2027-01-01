@@ -11,7 +11,7 @@ use crate::{Figure, added};
 /// Sets one thing of an artist. Gives `false` if it has no such thing, or is of another kind.
 pub type Setter = fn(&mut (dyn Artist + 'static), &str, &Bound<'_, PyAny>) -> PyResult<bool>;
 
-pub const SETTERS: &[Setter] = &[common, line, scatter, bars];
+pub const SETTERS: &[Setter] = &[common, line, scatter, bars, crate::space::bodies];
 
 fn marker(value: &Bound<'_, PyAny>) -> PyResult<Marker> {
     Marker::parse(&value.extract::<String>()?).map_err(wrong)
@@ -102,7 +102,7 @@ fn bars(
     Ok(true)
 }
 
-fn drop_ref<T>(_: &mut T) {}
+pub fn drop_ref<T>(_: &mut T) {}
 
 #[pymethods]
 impl Figure {

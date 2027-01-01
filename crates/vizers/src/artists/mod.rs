@@ -5,15 +5,19 @@
 //! that adds it. Nothing else in the core knows what kinds there are.
 
 mod bars;
+mod bars3;
 mod line;
 mod scatter;
+mod surface;
 
 use std::any::Any;
 use std::fmt::Debug;
 
 pub use bars::Bars;
+pub use bars3::Bars3;
 pub use line::Line;
 pub use scatter::Scatter;
+pub use surface::{Sheet, Surface, Wires};
 
 use crate::axes::Axes;
 use crate::error::{Error, Result};

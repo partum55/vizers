@@ -42,6 +42,14 @@ for one file.
 
 ![Three charts in the style minimal](docs/assets/minimal.png)
 
+## In space
+
+`add_subplot(projection="3d")`. What is in front hides what is behind, also where surfaces cross, in PNG and in SVG:
+
+![Every kind of chart in space](docs/assets/3d-simple.png)
+
+![Planes, strips, a line and a ball that pass through each other](docs/assets/3d-crossing.png)
+
 ## Quick start
 
 vizers is not on PyPI or crates.io yet, so it is built from source. That needs Rust 1.89+ and [uv](https://docs.astral.sh/uv/).
@@ -79,7 +87,8 @@ figure.save("chart.png")?;
 - **Layout is automatic.** Titles wrap, long names turn, legends stand above the chart, and nothing is cut off.
 - **Cyrillic works everywhere.** [Inter](https://github.com/rsms/inter) is built in, so a chart looks the same on every computer.
 - **Styles are data.** `{"base": "simple", "colors": ["#0057b7", "#ffd700"], "bar_width": 0.7}` is a style too.
-- **Ready for 3D and animation.** The core has a camera, depth and time. They work in Rust today and not yet in Python.
+- **3D that is right.** Surfaces that cross are cut where they meet, in PNG and SVG alike: `add_subplot(projection="3d")`.
+- **Ready for animation.** The core has time. It works in Rust today and not yet in Python.
 
 ![A histogram of two groups](docs/assets/hist.png)
 

@@ -6,7 +6,7 @@ from . import _charts, style
 from ._figure import Axes, Figure
 
 __all__ = [
-    "axis", "bar", "cla", "clf", "close", "figure", "gca", "gcf", "get_fignums", "grid", "hist", "legend", "plot",
+    "axes", "axis", "bar", "cla", "clf", "close", "figure", "gca", "gcf", "get_fignums", "grid", "hist", "legend", "plot",
     "savefig", "scatter", "show", "style", "subplot", "subplots", "subplots_adjust", "suptitle", "tick_params",
     "tight_layout", "title", "xlabel", "xlim", "xticks", "ylabel", "ylim", "yticks",
 ]  # fmt: skip
@@ -51,10 +51,10 @@ def sca(ax):
     _axes[id(fig)] = ax
 
 
-def subplots(nrows=1, ncols=1, *, sharex=False, sharey=False, squeeze=True, **fig_kw):
+def subplots(nrows=1, ncols=1, *, sharex=False, sharey=False, squeeze=True, subplot_kw=None, **fig_kw):
     """A figure with a grid of charts. `style` is the one argument that matplotlib lacks."""
     fig = figure(**fig_kw)
-    return fig, fig.subplots(nrows, ncols, sharex=sharex, sharey=sharey, squeeze=squeeze)
+    return fig, fig.subplots(nrows, ncols, sharex=sharex, sharey=sharey, squeeze=squeeze, subplot_kw=subplot_kw)
 
 
 def subplot(*args, **kwargs):
@@ -66,6 +66,13 @@ def subplot(*args, **kwargs):
         places[key] = fig.add_subplot(*args, **kwargs)
     sca(places[key])
     return places[key]
+
+
+def axes(projection=None):
+    """New axes over the whole figure: `axes(projection="3d")`."""
+    ax = gcf().add_subplot(projection=projection)
+    sca(ax)
+    return ax
 
 
 def close(fig=None):
