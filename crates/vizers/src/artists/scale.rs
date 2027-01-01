@@ -210,7 +210,15 @@ impl Shades {
     fn ticks(&self, bar: &ColorBar, filling: &Filling, count: f64) -> Vec<(f64, String)> {
         let (min, max) = (self.fitted.min(), self.fitted.max());
         let thin = |all: &[f64]| {
-            let every = (all.len() as f64 / (count + 1.0)).ceil().max(1.0) as usize;
+            let needed = (all.len() as f64 / (1.3 * count + 1.0)).ceil().max(1.0) as usize;
+            // Every third of 0, 1.5, 3, ... is 4.5, and every fourth is 6: a little fewer, but round.
+            let round = |every: &usize| {
+                let v = all.get(*every).map_or(1.0, |v| (v - all[0]).abs());
+                let first = v / 10f64.powf((v.log10() + 1e-9).floor());
+                let nice = [1.0, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0];
+                nice.iter().any(|n| (n - first).abs() < 1e-6)
+            };
+            let every = (needed..=2 * needed).find(round).unwrap_or(needed);
             // Zero is one of them, if it is there.
             let first = all.iter().position(|v| *v == 0.0).unwrap_or(0) % every;
             all.iter().copied().skip(first).step_by(every).collect()

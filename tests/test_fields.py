@@ -399,6 +399,15 @@ def test_a_bar_says_which_colour_is_which_number():
         plt.subplots()[1].colorbar()
 
 
+def test_numbers_at_steps_are_round():
+    z = np.linspace(-7, 9, 30).reshape(5, 6)
+    for step, high, wanted in ((1.5, 4, {"9", "6", "3", "0", "−3", "−6"}), (1, 2, {"−8", "−4", "0", "4", "8"})):
+        fig, ax = plt.subplots(figsize=(4, high))
+        ax.axis("off")
+        fig.colorbar(ax.contourf(z, levels=np.arange(-7.5 if step == 1.5 else -8, 9.1, step)))
+        assert set(words(fig)) == wanted
+
+
 def test_bars_of_every_kind_are_drawn():
     for norm in (
         "linear",
