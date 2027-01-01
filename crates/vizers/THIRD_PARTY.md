@@ -5,7 +5,11 @@ The fonts are under `fonts/OFL.txt`. The names of signs in `src/text/symbols.rs`
 - `viridis`, `magma`, `inferno` and `plasma` are by Nathaniel Smith and Stéfan van der Walt, who waived all rights to them
   ([CC0](https://creativecommons.org/publicdomain/zero/1.0/)).
 - `cividis` is by J. R. Nuñez, C. R. Anderton and R. S. Renslow, with the licence below.
-- `Blues` to `Spectral` are ColorBrewer's schemes, with the licence below.
+- `Blues` to `Spectral`, and `Accent`, `Dark2`, `Paired`, `Pastel1`, `Pastel2` and `Set1` to `Set3`, are ColorBrewer's schemes, with
+  the licence below.
+- `tab10` to `tab20c` are the colours of Tableau, `okabe_ito` is the set that Masataka Okabe and Kei Ito published, `coolwarm` is by
+  Kenneth Moreland, and `twilight` is by Bastian Bechtold (CC0), all as matplotlib has them.
+- `crates/vizers/src/matplotlibrc` and `named.mplstyle` list names and values of matplotlib's settings and styles.
 
 The tables and formulas in `src/colormap/more.rs` and `src/colormap/formulas.rs` are by others too, and were taken from
 matplotlib's files:

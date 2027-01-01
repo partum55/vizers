@@ -78,8 +78,7 @@ plt.pie(t.a, labels=['x', 'y', 'z'])
     "only heads": "plt.stem([1, 2, 3]); plt.stem(x, x, markerfmt=' ', basefmt=' ', orientation='horizontal')",
 }  # fmt: skip
 
-NOT_YET = {
-}
+NOT_YET = {}
 
 
 @pytest.mark.parametrize("module", ["matplotlib.pyplot", "vizers.pyplot"])

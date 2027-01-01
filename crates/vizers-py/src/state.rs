@@ -370,6 +370,11 @@ impl Figure {
             "title" => ax.title.as_str().into_bound_py_any(py),
             "aspect" => ax.aspect.into_bound_py_any(py),
             "grid_over" => ax.grid_over.into_bound_py_any(py),
+            "face" => {
+                let face = ax.face.or(self.0.style.face);
+                let face = face.map_or([0; 4], |c| [c.r, c.g, c.b, c.a]);
+                face.map(|v| f64::from(v) / 255.0).into_bound_py_any(py)
+            }
             "has_data" => ax.has_data().into_bound_py_any(py),
             _ => Err(PyValueError::new_err(format!("an axes has no {key:?}"))),
         }

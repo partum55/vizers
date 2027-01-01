@@ -113,6 +113,12 @@ impl Map {
         Self(map)
     }
 
+    /// Its colours as rows of red, green, blue and alpha.
+    #[getter]
+    fn colors(&self) -> Vec<(f64, f64, f64, f64)> {
+        self.0.stops.iter().map(|c| parts(*c)).collect()
+    }
+
     /// The same map in this many steps.
     fn resampled(&self, lutsize: usize) -> Self {
         Self(self.0.clone().resampled(lutsize))
@@ -622,6 +628,7 @@ fn round_numbers(low: f64, high: f64, count: usize) -> (Vec<f64>, Vec<String>) {
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("COLORMAPS", Colormap::names())?;
+    m.add("COLOR_NAMES", Color::names().collect::<Vec<_>>())?;
     m.add_class::<Map>()?;
     m.add_function(wrap_pyfunction!(normed, m)?)?;
     m.add_function(wrap_pyfunction!(round_numbers, m)?)?;

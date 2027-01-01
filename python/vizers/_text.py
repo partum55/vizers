@@ -429,7 +429,8 @@ class Writing:
     def legend(self, *args, **given):
         """Names the series above the chart, or inside it at `loc`. With `bbox_to_anchor` it can stand beside the chart, which
         then makes room for it."""
-        return _set_legend(self.figure, self._index, self._artists, args, given)
+        self._legend = _set_legend(self.figure, self._index, self._artists, args, given)
+        return self._legend
 
     def get_legend_handles_labels(self):
         named = [a for a in self._artists if a._label and not a._label.startswith("_")]
@@ -441,8 +442,8 @@ class FigureWriting:
 
     transFigure = FIGURE
 
-    def suptitle(self, t, *, ha="left", **given):
-        """The title over all charts."""
+    def suptitle(self, t, *, x=None, y=None, ha="left", va=None, **given):
+        """The title over all charts. It has room of its own there, so that `x`, `y` and `va` change nothing."""
         name = self._heading("suptitle", t, given)
         name._put("align", ha)
         return name

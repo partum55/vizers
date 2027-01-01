@@ -12,15 +12,15 @@ What is not there raises an error that says so. vizers never ignores an argument
 | `plot` | `y`, `x, y`, formats such as `"r--o"`, several in one call, columns; `color`, `linewidth`, `linestyle`, `marker`, `markersize`, `markerfacecolor`, `markeredgecolor`, `markeredgewidth`, `markevery` by numbers, `fillstyle` `full` or `none`, `drawstyle`, cap styles `round` and `butt`, `alpha`, `label`, `zorder` and their short names |
 | `scatter` | `s`, `c` as colours or as numbers with `cmap`, `norm`, `vmin` and `vmax`, `marker`, `edgecolors`, `linewidths`, `alpha`, `label` |
 | `bar` | names or numbers, `width`, `bottom`, `align`, `color`, `edgecolor`, `linewidth` and `hatch` for all or each, `linestyle`, `xerr`, `yerr`, `ecolor`, `capsize`, `error_kw`, `tick_label` |
-| `figure`, `subplots`, `subplot`, `add_subplot` | `figsize`, `dpi`, `sharex`, `sharey`, `squeeze`, charts over several cells |
+| `hist` | `bins` as a number or edges, `range`, `density`; one data set at a time. Counts equal NumPy's |
+| `figure`, `subplots`, `subplot`, `add_subplot` | `figsize`, `dpi`, `facecolor`, `FigureClass`, `sharex`, `sharey`, `squeeze`, charts over several cells |
 | `title`, `xlabel`, `ylabel`, `suptitle` | size, weight, style, colour, place and distance of the words, and `set_text` and its like on what they give |
 | `legend`, `figlegend` | `handles`, `labels`, every `loc`, `bbox_to_anchor`, `ncols`, `title`, fonts, frame, colours, spacing, `reverse`; `vizers.patches.Patch` and `vizers.lines.Line2D` as handles |
 | `grid`, `axis` | on and off; `axis` takes limits, `"equal"`, `"off"` |
 | `xlim`, `ylim`, `xticks`, `yticks`, `tick_params` | limits, places, names, `rotation` along `x` |
-| `savefig` | PNG and SVG, `dpi`, `transparent`, `facecolor`, `format` |
-| `show` | a picture in a notebook, or in the viewer of the computer. No window to zoom in |
-| `gca`, `gcf`, `close`, `clf`, `cla` | yes |
-
+| `savefig` | see [Files](#files) |
+| `show`, `pause`, `draw`, `ion`, `ioff` | see [Windows](#windows); in a notebook, a picture |
+| `gca`, `gcf`, `sca`, `gci`, `close`, `clf`, `cla` | yes |
 | `setp`, `getp`, `get`, `findobj`, and `get_...` of charts, lines, points, areas, bars and shapes | `line.get_color()` is `"C0"` while the line follows the style: `colors.to_rgb` makes numbers of it. Points that were given no edge say that they have none |
 | `patches` | `Rectangle`, `Circle`, `Ellipse`, `Polygon`, `Wedge`, `Arc`, `RegularPolygon`; the axes follow them, which matplotlib does not do. `hatch` is there, `transform` is not |
 
@@ -61,6 +61,55 @@ What differs in them:
 | `imread`, `imsave`, `figimage` | PNG, JPEG, WebP and GIF, and others with Pillow | |
 
 The numbers of all of them are those of matplotlib. `triplot` and `streamplot` draw thin lines, and a `specgram` fills its chart.
+## Settings and styles
+
+| matplotlib | vizers |
+| --- | --- |
+| `rcParams`, `rc`, `rc_context`, `rcdefaults`, `rc_file` | every name of matplotlib can be read. Those that vizers has change the charts; to set another one to what it is changes nothing, and to anything else is an error |
+| `style.use`, `style.context`, `style.library` | vizers' four styles, matplotlib's by their names, files, dicts, lists of them |
+| `.mplstyle` files | the same file for Rust and Python. `base: dark` starts from a style, and `paper`, `ink`, `muted`, `bar_width`, `colormap` and some more are vizers' own. What vizers lacks is left out with a warning |
+| `cycler` | `color`, `linestyle`, `marker`, `linewidth`, `markersize`, added and multiplied |
+
+matplotlib's styles give their colours, their grid and what is behind the data. Fonts and distances stay those of vizers, so the
+picture is not the same. `classic` has the colours and the frame, and not the old sizes.
+
+## Layout
+
+| matplotlib | vizers |
+| --- | --- |
+| `GridSpec`, `GridSpecFromSubplotSpec`, `subplot2grid` | ratios, spans, `wspace`, `hspace`, edges, grids in grids |
+| `subplot_mosaic` | words, lists, nested lists, `empty_sentinel`, `per_subplot_kw`, ratios |
+| `subfigures`, `add_subfigure` | with a title, a legend, labels and a colour of their own; no frame around them |
+| `add_axes`, `inset_axes`, `indicate_inset_zoom` | places in parts of the figure or the chart; `transform` is refused |
+| `subplots_adjust`, `tight_layout`, `layout=` | charts always keep the room that words need, so distances are the least ones |
+| `colorbar` | `ax=` one chart or several, `cax=`, `location` at all four sides, `orientation`, `shrink`, also for a `ScalarMappable` alone, `ticks`, `format`, `extend`, `spacing`, `drawedges`, and several bars for one artist |
+
+## Files
+
+`.pdf`, `.svg`, `.svgz`, `.eps`, `.ps`, `.png`, `.jpg`, `.tif`, `.webp`, and a still `.gif`. `savefig` takes `dpi`, `format`, `transparent`, `facecolor`,
+`metadata` and `pil_kwargs={"quality": ...}`; `bbox_inches` and `pad_inches` change nothing, since nothing is cut off and no room is
+left over.
+
+- **PDF** has the letters of the fonts that it needs, so words can be selected, searched and copied, in Cyrillic too. Formulas are
+  selected as they were typed. `backends.backend_pdf.PdfPages` puts several figures into one file.
+- **SVG** has text as outlines, so that it looks the same everywhere. `.svgz` is the same in less room. `pgf` is not there.
+- **EPS** has no transparency: see-through colours are mixed with the background.
+
+## Windows
+
+`plt.show()` opens the figures in windows and waits for them, `show(block=False)` and `pause` do not wait. Rust has
+`figure.show()` with the feature `window`.
+
+| In the window | |
+| --- | --- |
+| Drag | moves a chart; turns one in space |
+| Wheel | zooms at the pointer |
+| Drag with the right button, or with Shift | zooms into a box |
+| `h`, `s`, `g`, `f`, `q` | back to the start, save, grid, full screen, close. `F1` shows all keys |
+| Space | stops and plays an animation |
+
+Without a screen, or with `vizers.use("agg")`, nothing opens. Events (`mpl_connect`, `ginput`, `widgets`) are not there. It was tried on
+Linux with X11 on a screen that nobody sees, and not yet on Wayland, macOS and Windows.
 
 ## Words, lines and marks
 
@@ -142,8 +191,8 @@ Of its own, vizers has `values=True` for `imshow` and `pcolormesh`, which writes
 - Lines and arrows in the map of a style leave out its palest part, which can't be seen on a slide.
 
 `vizers.colors` has `Normalize`, `LogNorm`, `SymLogNorm` (base 10), `PowerNorm`, `TwoSlopeNorm`, `CenteredNorm`,
-`BoundaryNorm`, `AsinhNorm`, `FuncNorm`, `ListedColormap`, `LinearSegmentedColormap.from_list` and `from_levels_and_colors`. `vizers.colormaps`, `plt.cm`
-and `plt.get_cmap` have the maps.
+`BoundaryNorm`, `AsinhNorm`, `FuncNorm`, `BASE_COLORS`, `TABLEAU_COLORS`, `CSS4_COLORS`, `ListedColormap`, `LinearSegmentedColormap.from_list` and `from_levels_and_colors`. `vizers.colormaps`, `plt.cm`
+and `plt.get_cmap` have the maps, `tab10`, `Set2` and the like among them, and `vizers.color_sequences` has the colours of those.
 
 ## Charts in space
 
@@ -174,14 +223,15 @@ the other. `zorder` only decides between things at the same depth.
 | matplotlib | vizers |
 | --- | --- |
 | `animation.FuncAnimation` | Yes. `func` is called once for each frame, however many files are saved. |
-| `Animation.save` | `.gif`, `.mp4` and animated `.png`. `writer` is taken and changes nothing; `codec`, `bitrate`, `metadata`, `extra_args` and `savefig_kwargs` are refused. |
+| `Animation.save` | `.gif`, `.mp4`, animated `.png` and `.html`. `writer` is taken and changes nothing; `codec`, `bitrate`, `metadata`, `extra_args` and `savefig_kwargs` are refused. |
 | `frames=None` | Needs `save_count`. |
 | `repeat`, `repeat_delay` | Yes, in the file: `repeat=False` makes a GIF that plays once, and the last frame stays for the delay. |
 | `blit`, `cache_frame_data` | Taken; they change nothing. |
 | Limits | Hold the data of all frames and stand still. Those that `func` sets with `set_xlim` or `set_ylim` move. |
 | Colours for numbers | Hold the data of all frames too, where matplotlib keeps those of the first. `vmin`, `vmax` and `set_clim` decide otherwise. |
 | `ArtistAnimation` | Yes. What is in no frame is there all the time. |
-| `to_jshtml`, `to_html5_video`, live windows, `pause` | No. |
+| `to_jshtml`, `to_html5_video`, `animation.html`, in a notebook too | Yes. The page has a slider, buttons and keys, and needs nothing from the network. |
+| `pause`, `resume`, playing in a window | Yes. |
 | `Line2D.set_data`, `set_xdata`, `set_ydata`, `PathCollection.set_offsets`, `set_sizes` | Yes. |
 | `for bar in bars: bar.set_height(...)` | Yes, and `bars.set_heights([...])` for all at once. Of one bar there is also `set_color`. |
 | `title.set_text`, and the setters of text, guides and labels | Yes. |
@@ -207,9 +257,10 @@ not tried in the programs themselves:
 - **The look.** That is the point: see the styles in the README. `style` is an argument of `figure`, `subplots` and `savefig`.
 - **A figure is 6.4 by 4 inches** at 200 pixels per inch, in place of 6.4 by 4.8 at 100, and transparent.
 - **Titles are at the left**, and legends above the chart. `loc="center"` and `legend(loc="upper right")` move them.
-- **Layout is automatic**, so `tight_layout` and `subplots_adjust` do nothing, and `bbox_inches` changes nothing.
+- **Layout is automatic**, so `tight_layout` does nothing, and `subplots_adjust` asks for the least distances.
 - **One cycle of colours** for all kinds of charts in an axes. matplotlib starts again for bars and points. Only
   `fill_between` counts on its own, so that a band has the colour of its line.
 - **A bar is half as wide as its place** unless `width` is given, in place of 0.8.
 - **An axis starts at zero if that is near**, and has whole numbers only where all data is whole.
-- **`subplots` gives a grid of its own**, not an array: it has `shape`, `flat`, `ravel()` and indices such as `[0, 1]` and `[:, 0]`.
+- **`subplots` gives a grid of its own**, not an array: it has `shape`, `flat`, `T`, `ravel()`, `reshape()` and indices such as `[0, 1]`
+  and `[:, 0]`, and `np.array(axs)` makes an array of it.

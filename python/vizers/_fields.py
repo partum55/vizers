@@ -438,7 +438,6 @@ MIXINS = [Fields]
 FIGURE_MIXINS = [FigureFields, Images]
 PYPLOT = [
     "clabel",
-    "colorbar",
     "contour",
     "contourf",
     "imshow",

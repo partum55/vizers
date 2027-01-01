@@ -16,21 +16,27 @@ def extend_parts(extend):
 
 
 class _Side:
-    """What `colorbar.ax` is for a bar that stands beside charts: its words by the names of an axes."""
+    """What `colorbar.ax` is: the words of the bar by the names of an axes, and everything else of the chart that it fills."""
 
-    def __init__(self, bar):
-        self._bar = bar
+    def __init__(self, bar, chart):
+        self._bar, self._chart = bar, chart
 
-    def _named(self, upright, label):
+    def __getattr__(self, name):
+        if self._chart is None:
+            raise AttributeError(f"this colour bar has no axes of its own, and so no {name!r}: give it some with `cax`")
+        return getattr(self._chart, name)
+
+    def _named(self, upright, label, rest):
+        only("the label of a colour bar", [k for k in rest if k not in ("rotation", "va", "ha", "labelpad", "loc")])
         if upright != (self._bar.orientation == "vertical"):
             raise NotImplementedError("a colour bar has words along its numbers only")
         self._bar.set_label(label)
 
-    def set_ylabel(self, label):
-        self._named(True, label)
+    def set_ylabel(self, label, **rest):
+        self._named(True, label, rest)
 
-    def set_xlabel(self, label):
-        self._named(False, label)
+    def set_xlabel(self, label, **rest):
+        self._named(False, label, rest)
 
     def set_yticks(self, ticks, labels=None):
         self._bar.set_ticks(ticks, labels=labels)
@@ -49,7 +55,7 @@ class Colorbar:
     def __init__(self, mappable, put, side, cax, look):
         self.mappable, self._to, self._side, self._look = mappable, put, side, look
         self.orientation = _SIDES[side]
-        self.ax = _Side(self) if cax is None else cax
+        self.ax = _Side(self, cax)
         self._names = None
         self._format = look.pop("format")
         self._put()

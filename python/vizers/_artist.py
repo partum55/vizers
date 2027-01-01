@@ -34,6 +34,8 @@ _ALIASES = {
 def take(name, given, keys):
     """The arguments of an artist by the names of the core, with matplotlib's short names resolved."""
     given = {_ALIASES.get(k, k): v for k, v in given.items()}
+    # An animation finds out by itself what moves, and in files of lines a matrix is one picture already.
+    given = {k: v for k, v in given.items() if k not in ("animated", "rasterized")}
     only(name, [k for k in given if k not in keys])
     return {keys[k]: v for k, v in given.items() if v is not None}
 

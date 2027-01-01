@@ -129,3 +129,77 @@ def test_figures_by_name():
     assert plt.gca() is second
     plt.sca(first)
     assert b.gca() is first
+
+
+def test_modules_by_their_names():
+    """`from matplotlib.gridspec import GridSpec` and the like with only the first word changed."""
+    import vizers as mpl
+    from vizers.axes import Axes
+    from vizers.cm import ScalarMappable
+    from vizers.figure import Figure, SubFigure
+    from vizers.gridspec import GridSpec, GridSpecFromSubplotSpec
+
+    class Marked(Figure):
+        def __init__(self, *args, mark="", **given):
+            super().__init__(*args, **given)
+            self.text(0.5, 0.5, mark)
+
+    fig = plt.figure(FigureClass=Marked, mark="draft", figsize=(5, 4))
+    grid = GridSpec(2, 2, figure=fig, left=0.1, right=0.9)
+    assert (grid.left, grid.right, grid.top) == (0.1, 0.9, None)
+    ax = fig.add_subplot(grid[0, :], facecolor="0.9", frameon=False)
+    assert isinstance(ax, Axes) and isinstance(fig.add_subfigure(grid[1, 0]), SubFigure)
+    fig.add_subplot(GridSpecFromSubplotSpec(1, 2, grid[1, 1])[0])
+    assert isinstance(plt.cm.ScalarMappable(), ScalarMappable)
+    assert "draft" in fig._core.file("svg").decode()
+    alone = Figure(figsize=(3, 2))
+    alone.subplots().plot([1, 2])
+    assert alone._repr_png_().startswith(b"\x89PNG")
+    assert len(mpl.color_sequences["tab20"]) == 20
+
+
+def _bar(fig):
+    """Where the colours of the bar are, on the page in points."""
+    import re
+
+    svg = fig._core.file("svg").decode()
+    found = re.findall(r'<image [^>]*?x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"', svg)
+    x, y, w, h = map(float, found[-1])
+    return x, y, x + w, y + h
+
+
+@pytest.mark.parametrize("side", ["left", "right", "top", "bottom"])
+def test_a_colour_bar_stands_beside_all_its_charts(side):
+    fig, axs = plt.subplots(2, 2, figsize=(6, 5))
+    for ax in axs.flat:
+        im = ax.pcolormesh([[1, 2], [3, 4]])
+        ax.set_title("title"), ax.set_xlabel("x"), ax.set_ylabel("y")
+    alone = [ax.get_position() for ax in axs.flat]
+    bar = fig.colorbar(im, ax=axs, location=side, label="metres")
+    assert bar.orientation == ("vertical" if side in ("left", "right") else "horizontal")
+    x0, y0, x1, y1 = _bar(fig)
+    boxes = [ax.get_position() for ax in axs.flat]
+    left, right = min(b.x0 for b in boxes) * 432, max(b.x1 for b in boxes) * 432
+    top, bottom = (1 - max(b.y1 for b in boxes)) * 360, (1 - min(b.y0 for b in boxes)) * 360
+    outside = {"left": x1 < left - 10, "right": x0 > right + 5, "top": y1 < top - 10, "bottom": y0 > bottom + 10}
+    assert outside[side]
+    if side in ("left", "right"):
+        assert y0 == pytest.approx(top, abs=0.1) and y1 == pytest.approx(bottom, abs=0.1)
+    else:
+        assert x0 == pytest.approx(left, abs=0.1) and x1 == pytest.approx(right, abs=0.1)
+    # All charts gave something, and are still as large as each other.
+    assert boxes[0].width == pytest.approx(boxes[3].width) and boxes[0].height == pytest.approx(boxes[3].height)
+    assert boxes[0].width * boxes[0].height < alone[0].width * alone[0].height
+
+
+def test_a_colour_bar_takes_the_place_of_a_chart():
+    fig, (ax, place) = plt.subplots(1, 2, width_ratios=[20, 1], figsize=(6, 4))
+    bar = fig.colorbar(ax.imshow([[1, 2], [3, 4]]), cax=place)
+    bar.ax.set_ylabel("metres", rotation=-90, va="bottom")
+    x0, _, x1, _ = _bar(fig)
+    box = place.get_position()
+    assert (x0, x1) == (pytest.approx(box.x0 * 432, abs=0.1), pytest.approx(box.x1 * 432, abs=0.1))
+    assert "metres" in fig._core.file("svg").decode()
+    fig.colorbar(ax.images[0])  # one may have several
+    with pytest.raises(ValueError, match="ax="):
+        fig.colorbar(plt.cm.ScalarMappable())

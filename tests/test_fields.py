@@ -443,7 +443,7 @@ def test_a_bar_fills_a_chart_of_its_own():
     fig, axes = plt.subplots(1, 3, width_ratios=[4, 4, 1])
     im = axes[0].imshow([[1, 2], [3, 4]], aspect="auto")
     bar = fig.colorbar(im, cax=axes[2], ticks=[1, 2.5, 4], format="%.2f", label="here")
-    assert bar.ax is axes[2]
+    assert bar.ax.get_position() == axes[2].get_position()
     assert {"1.00", "2.50", "4.00", "here"} <= set(words(fig))
     free = cm.ScalarMappable(colors.Normalize(0, 7), "jet")
     with pytest.raises(ValueError, match="ax="):

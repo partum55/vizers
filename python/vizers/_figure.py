@@ -64,10 +64,12 @@ class _Spines:
 class Axes(*_charts.MIXINS):
     """One chart of a figure."""
 
+    _legend = None
+
     def __init__(self, figure, index):
         self.figure, self._index = figure, index
         self.spines, self._frame = _Spines(self), [None] * 4
-        self._artists = []
+        self._artists, self._legend = [], None
 
     def _set(self, key, value):
         self.figure._core.set_axes(self._index, key, value)
@@ -256,9 +258,29 @@ class Axes(*_charts.MIXINS):
     def get_adjustable(self):
         return "box"
 
-    def set_aspect(self, aspect):
+    def set_aspect(self, aspect, adjustable=None, anchor=None, share=False):
         """`"equal"` makes circles round; a number is how long a unit of `y` is, in units of `x`."""
+        if adjustable is not None:
+            self.set_adjustable(adjustable)
+        if anchor not in (None, "W"):
+            raise NotImplementedError("vizers puts a chart with an aspect at the left of its room, under its title")
         self._set("aspect", {"equal": 1.0, "auto": None}.get(aspect, aspect))
+
+    def set_facecolor(self, color):
+        """What is behind the data; `None` is as the style has it, and `"none"` is nothing."""
+        self._set("face", color)
+
+    set_fc = set_facecolor
+
+    def get_facecolor(self):
+        """The colour behind the data, as red, green, blue and how dense it is, each from 0 to 1."""
+        return tuple(self.figure._core.get_axes(self._index, "face"))
+
+    get_fc = get_facecolor
+
+    def get_legend(self):
+        """The legend, or `None` if there is none."""
+        return self._legend
 
     def set_axis_off(self):
         self.axis("off")
@@ -276,9 +298,12 @@ class Axes(*_charts.MIXINS):
 
     def set(self, **given):
         for name, value in given.items():
+            name = "frame_on" if name == "frameon" else name.removesuffix("3d")
             setter = getattr(self, f"set_{name}", None)
             only("Axes.set", [] if setter else [name])
-            setter(*value) if name in ("xlim", "ylim") else setter(value)
+            # `x` in a name is for both kinds of axes: `xlim3d` is `xlim`.
+            several = name in ("xlim", "ylim", "zlim")
+            setter(*value) if several else setter(value)
 
     def clear(self):
         self.figure._core.clear_axes(self._index)
@@ -365,7 +390,7 @@ class _Canvas:
 class Figure(*_charts.FIGURE_MIXINS):
     """A page with one or more charts."""
 
-    def __init__(self, figsize=None, dpi=None, style=None, facecolor=None, **rest):
+    def __init__(self, figsize=None, dpi=None, style=None, facecolor=None, frameon=True, **rest):
         only("figure", [k for k in rest if k not in _layout._AUTOMATIC])
         self._made = rcParams._core.copy()
         self._core, self._root = _vizers.Figure(self._made, style), self
@@ -377,6 +402,8 @@ class Figure(*_charts.FIGURE_MIXINS):
             self._core.set("dpi", float(dpi))
         if facecolor is not None:
             self.set_facecolor(facecolor)
+        if not frameon:
+            self.set_frameon(False)
 
     number = None  # which `pyplot` gives it
 
