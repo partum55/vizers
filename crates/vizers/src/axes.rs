@@ -82,6 +82,13 @@ impl Axes {
         self.legend.get_or_insert_default()
     }
 
+    /// Whether values go across in this chart, and what they are for stands on `y`.
+    pub(crate) fn is_sideways(&self) -> bool {
+        self.artists
+            .iter()
+            .any(|a| a.common().visible && a.is_sideways())
+    }
+
     /// The axis in this direction: 0, 1 or 2.
     pub(crate) fn axis(&self, i: usize) -> &Axis {
         [&self.x, &self.y, &self.z][i]

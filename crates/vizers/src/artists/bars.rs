@@ -7,7 +7,7 @@ use crate::geom::{Path, Point, Rect};
 use crate::layout::{Chart, Extent, Marks, Place};
 use crate::scene::{Shape, Stroke};
 
-/// Upright bars, each from `bottom` by `height`.
+/// Bars, each from `bottom` by `height`: upright, or `sideways`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Bars {
     /// The middles.
@@ -24,6 +24,8 @@ pub struct Bars {
     pub edge: Option<(Color, f64)>,
     /// Whether the bars touch, as in a histogram.
     pub touching: bool,
+    /// Whether the bars lie: `x` is then where they are on the `y` axis, and `height` how far they go across.
+    pub sideways: bool,
     pub common: Common,
 }
 
@@ -62,7 +64,7 @@ impl Bars {
         Ok(self)
     }
 
-    /// Left edge, right edge, bottom and top of a bar.
+    /// Left edge, right edge, bottom and top of a bar, as it is drawn.
     pub(crate) fn bar(&self, i: usize, default_width: f64) -> [f64; 4] {
         let width = pick(&self.width, i).unwrap_or(default_width);
         let left = if self.from_edge {
@@ -71,7 +73,12 @@ impl Bars {
             self.x[i] - width / 2.0
         };
         let bottom = pick(&self.bottom, i).unwrap_or(0.0);
-        [left, left + width, bottom, bottom + self.height[i]]
+        let (right, top) = (left + width, bottom + self.height[i]);
+        if self.sideways {
+            [bottom, top, left, right]
+        } else {
+            [left, right, bottom, top]
+        }
     }
 }
 
@@ -80,6 +87,14 @@ impl Axes {
     pub fn bar(&mut self, x: impl Into<Data>, height: impl Into<Data>) -> Result<&mut Bars> {
         let (x, height) = self.numbers(x.into(), height.into())?;
         Ok(self.add_bars(x, height))
+    }
+
+    /// Bars that lie, at `y` on the axis of names, from zero to `width`.
+    pub fn barh(&mut self, y: impl Into<Data>, width: impl Into<Data>) -> Result<&mut Bars> {
+        let (width, y) = self.numbers(width.into(), y.into())?;
+        let bars = self.add_bars(y, width);
+        bars.sideways = true;
+        Ok(bars)
     }
 
     /// How often values fall into each bin, as bars. Gives the counts too.
@@ -115,6 +130,7 @@ impl Axes {
             colors,
             edge,
             touching: false,
+            sideways: false,
             common,
         })
     }
@@ -131,7 +147,8 @@ impl Artist for Bars {
 
     fn extent(&self, axis: usize, scope: Scope, extent: &mut Extent) {
         // Whole numbers are judged by what was given, not by the edges.
-        let given = [&self.x, &self.height][axis.min(1)];
+        let along = usize::from(self.sideways);
+        let given = if axis == along { &self.x } else { &self.height };
         given.iter().for_each(|&v| extent.add_whole(v));
         for i in 0..self.x.len() {
             let [left, right, bottom, top] = self.bar(i, scope.style.bar_width);
@@ -141,7 +158,7 @@ impl Artist for Bars {
                 _ => extent.reach(0.0),
             }
         }
-        if axis == 0 && !self.touching && !self.from_edge {
+        if axis == along && !self.touching && !self.from_edge {
             // Half a step beside the first and the last bar.
             let steps = self.x.windows(2).map(|w| (w[1] - w[0]).abs());
             let step = steps.filter(|d| *d > 0.0).fold(1.0, f64::min);
@@ -151,7 +168,7 @@ impl Artist for Bars {
                     .for_each(|v| extent.reach(v))
             });
         }
-        if axis > 0 {
+        if axis != along {
             extent.to_zero();
             extent.margin(0.05);
         }
@@ -171,12 +188,12 @@ impl Artist for Bars {
                 .iter()
                 .filter_map(|&c| chart.place(c, self.common.zorder))
                 .collect();
-            if places.len() < 4 || b[2] == b[3] {
+            if places.len() < 4 || self.height[i] == 0.0 {
                 continue;
             }
             let mut points: Vec<Point> = places.iter().map(|p| p.0).collect();
             let width = (points[1].x - points[0].x).abs();
-            if self.touching && chart.space.is_flat() && width > 3.0 {
+            if self.touching && !self.sideways && chart.space.is_flat() && width > 3.0 {
                 // A sliver of the slide between neighbours.
                 let inset = if points[0].x < points[1].x { 0.5 } else { -0.5 };
                 for (k, p) in points.iter_mut().enumerate() {
@@ -208,5 +225,9 @@ impl Artist for Bars {
 
     fn stands_on_zero(&self) -> bool {
         true
+    }
+
+    fn is_sideways(&self) -> bool {
+        self.sideways
     }
 }

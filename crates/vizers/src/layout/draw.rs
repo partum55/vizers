@@ -243,9 +243,10 @@ impl Chart<'_> {
         let r = self.rect;
         // Lines across help to read heights. Lines up are for points, where both coordinates matter.
         let points = self.ax.artists.iter().any(|a| a.wants_full_grid());
+        let sideways = self.ax.is_sideways();
         let wanted = [
-            self.ax.x.grid.unwrap_or(points),
-            self.ax.y.grid.unwrap_or(true),
+            self.ax.x.grid.unwrap_or(points || sideways),
+            self.ax.y.grid.unwrap_or(points || !sideways),
         ];
         let forced = [self.ax.x.grid, self.ax.y.grid].map(|g| g == Some(true));
         for i in 0..2 {
@@ -280,14 +281,20 @@ impl Chart<'_> {
         let r = self.rect;
         // Bars stand on zero, and so does the line.
         let bars = self.ax.artists.iter().any(|a| a.stands_on_zero());
-        let zero = self.limits.unit(1, 0.0);
-        let y = r.bottom()
-            - if bars && zero > 0.0 && zero < 1.0 {
-                zero * r.h
-            } else {
-                0.0
-            };
-        let path = Path::segment(Point::new(r.x, y), Point::new(r.right(), y));
+        let sideways = self.ax.is_sideways();
+        let zero = self.limits.unit(usize::from(!sideways), 0.0);
+        let zero = if bars && zero > 0.0 && zero < 1.0 {
+            zero
+        } else {
+            0.0
+        };
+        let path = if sideways {
+            let x = r.x + zero * r.w;
+            Path::segment(Point::new(x, r.y), Point::new(x, r.bottom()))
+        } else {
+            let y = r.bottom() - zero * r.h;
+            Path::segment(Point::new(r.x, y), Point::new(r.right(), y))
+        };
         marks.push(
             1.5,
             Shape::stroked(path, Stroke::solid(self.style.muted, 1.0)),
@@ -703,7 +710,15 @@ impl Chart<'_> {
                 continue;
             };
             for i in 0..bars.x.len() {
-                let [left, right, _, top] = bars.bar(i, self.style.bar_width);
+                let [left, right, bottom, top] = bars.bar(i, self.style.bar_width);
+                let label = bar_label(bars, i, self.limits, size);
+                if bars.sideways {
+                    if let Some((p, _)) = self.place([right, (bottom + top) / 2.0, 0.0], 0.0) {
+                        let at = Point::new(p.x + 0.45 * size, p.y + CAP * size / 2.0);
+                        write(out, &label, at, 0.0, self.style.ink);
+                    }
+                    continue;
+                }
                 let Some((p, _)) = self.place([(left + right) / 2.0, top, 0.0], 0.0) else {
                     continue;
                 };
@@ -712,13 +727,7 @@ impl Chart<'_> {
                 } else {
                     p.y - 0.35 * size
                 };
-                write(
-                    out,
-                    &bar_label(bars, i, self.limits, size),
-                    Point::new(p.x, y),
-                    0.5,
-                    self.style.ink,
-                );
+                write(out, &label, Point::new(p.x, y), 0.5, self.style.ink);
             }
         }
     }

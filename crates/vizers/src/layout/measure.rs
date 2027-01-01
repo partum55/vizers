@@ -192,19 +192,22 @@ pub fn end_label(line: &Line, y: f64, ax: &Axes, limits: &Limits, size: f64) -> 
 }
 
 pub fn bar_label(bars: &Bars, i: usize, limits: &Limits, size: f64) -> text::Line {
+    let (from, to) = limits.ends[usize::from(!bars.sideways)];
     text::line(
-        &ticks::value(bars.height[i], limits.ends[1].1 - limits.ends[1].0),
+        &ticks::value(bars.height[i], to - from),
         size,
         Weight::SemiBold,
     )
 }
 
 /// Whether the values can stand on the chart in place of an axis.
-fn direct(ax: &Axes, limits: &Limits, width: f64, style: &Style) -> Direct {
+fn direct(ax: &Axes, limits: &Limits, (w, h): (f64, f64), style: &Style) -> Direct {
+    let sideways = ax.is_sideways();
+    let values = if sideways { &ax.x } else { &ax.y };
     if !style.values
         || ax.view != View::Flat
-        || ax.y.ticks != Ticks::Auto
-        || !ax.y.names.is_empty()
+        || values.ticks != Ticks::Auto
+        || !values.names.is_empty()
         || ax.hide_axes
     {
         return Direct::No;
@@ -231,15 +234,22 @@ fn direct(ax: &Axes, limits: &Limits, width: f64, style: &Style) -> Direct {
         let Some(bars) = artist.get::<Bars>() else {
             return Direct::No;
         };
-        if !bars.bottom.is_empty() || labels.len() + bars.x.len() > 60 {
+        if !bars.bottom.is_empty() || bars.sideways != sideways || labels.len() + bars.x.len() > 60
+        {
             return Direct::No;
         }
         for i in (0..bars.x.len()).filter(|&i| bars.height[i].is_finite()) {
-            let [left, right, ..] = bars.bar(i, style.bar_width);
-            labels.push((
-                (limits.unit(0, left) + limits.unit(0, right)) / 2.0 * width,
-                bar_label(bars, i, limits, style.text_size).width,
-            ));
+            let [left, right, bottom, top] = bars.bar(i, style.bar_width);
+            let middle = |axis, a, b| (limits.unit(axis, a) + limits.unit(axis, b)) / 2.0;
+            labels.push(if !sideways {
+                let label = bar_label(bars, i, limits, style.text_size);
+                (middle(0, left, right) * w, label.width)
+            } else if bars.height[i] < 0.0 {
+                // The names stand where its value would.
+                return Direct::No;
+            } else {
+                (middle(1, bottom, top) * h, CAP * style.text_size)
+            });
         }
     }
     labels.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -268,7 +278,8 @@ fn turned(width: f64, degrees: f64, size: f64) -> (f64, f64) {
 fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64) -> Measure {
     let size = style.text_size;
     let flat = ax.view == View::Flat;
-    let direct = direct(ax, limits, w, style);
+    let direct = direct(ax, limits, (w, h), style);
+    let sideways = ax.is_sideways();
     let mut ticks: [Vec<Tick>; 3] = if ax.hide_axes {
         Default::default()
     } else if flat {
@@ -283,7 +294,7 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64) -> Measure
         [0, 1, 2].map(|i| axis_ticks(ax.axis(i), limits, i, lengths[i], i < 2, style))
     };
     if direct != Direct::No {
-        ticks[1].clear();
+        ticks[usize::from(!sideways)].clear();
     }
     if direct == Direct::Lines && ax.x.ticks == Ticks::Auto && ax.x.names.is_empty() {
         // Only where the lines begin and end.
@@ -396,6 +407,15 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64) -> Measure
                     beside = margin[0] + (LINE + 0.2) * size;
                 }
             }
+            Direct::Bars if sideways => {
+                for bars in ax.artists.iter().filter_map(|a| a.get::<Bars>()) {
+                    for i in (0..bars.x.len()).filter(|&i| bars.height[i].is_finite()) {
+                        let beyond = (limits.unit(0, bars.height[i]) - 1.0) * w;
+                        let label = bar_label(bars, i, limits, size).width + 0.45 * size;
+                        margin[2] = margin[2].max(beyond + label);
+                    }
+                }
+            }
             Direct::Bars => margin[1] = size,
             Direct::No => {}
         }
@@ -427,6 +447,12 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64) -> Measure
         .iter()
         .enumerate()
         .filter(|(_, a)| a.common().visible);
+    for (_, artist) in shown.clone() {
+        let room = artist.room(limits, style, (w, h));
+        for (margin, room) in margin.iter_mut().zip(room) {
+            *margin = margin.max(room);
+        }
+    }
     let sides: Vec<(usize, f64)> = shown
         .map(|(i, a)| (i, a.side(style)))
         .filter(|s| s.1 > 0.0)

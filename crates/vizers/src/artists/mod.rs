@@ -18,7 +18,7 @@ pub use scatter::Scatter;
 use crate::axes::Axes;
 use crate::error::{Error, Result};
 use crate::geom::Rect;
-use crate::layout::{Chart, Extent, Marks};
+use crate::layout::{Chart, Extent, Limits, Marks};
 use crate::scene::Shape;
 use crate::style::Style;
 
@@ -50,6 +50,16 @@ pub trait Artist: Object + Debug + Send + Sync {
     /// Whether it stands on zero, so that the line under the chart belongs there.
     fn stands_on_zero(&self) -> bool {
         false
+    }
+
+    /// Whether its values go across and what they are for stands on `y`, as with bars that lie.
+    fn is_sideways(&self) -> bool {
+        false
+    }
+
+    /// How far its words reach beyond the chart: left, above, right and below. `size` is that of the chart, both in points.
+    fn room(&self, _limits: &Limits, _style: &Style, _size: (f64, f64)) -> [f64; 4] {
+        [0.0; 4]
     }
 
     /// The room that it needs beside the chart, such as for a colour bar.
