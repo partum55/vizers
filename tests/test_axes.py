@@ -474,3 +474,34 @@ def test_a_film_on_these_axes():
     out.name = "a.gif"
     Transition(state(10), state(1000), seconds=0.2, hold=0.1, fps=10).save(out)
     assert out.getvalue().startswith(b"GIF8")
+
+
+def test_marks_stand_at_dates():
+    day = dt.date(2026, 3, 1)
+    draws = {
+        "a line": lambda ax: ax.axvline(day),
+        "a band": lambda ax: ax.axvspan(day, dt.date(2026, 3, 9)),
+        "words": lambda ax: ax.text(day, 1, "a"),
+        "a note": lambda ax: ax.annotate("a", (day, 1), xytext=(dt.date(2026, 3, 9), 2)),
+        "lines up": lambda ax: ax.vlines([day], 0, 1),
+        "a line across": lambda ax: ax.hlines(1, day, dt.date(2026, 3, 9)),
+        "pieces": lambda ax: ax.broken_barh([(day, dt.timedelta(3))], (0, 1)),
+    }
+    for name, draw in draws.items():
+        _, ax = plt.subplots()
+        draw(ax)
+        ax.set_xlim(dt.date(2026, 2, 20), dt.date(2026, 3, 20))
+        words = [t.get_text() for t in ax.get_xticklabels()]
+        assert any("Mar" in w for w in words), name
+        ax.figure.savefig(io.BytesIO(), format="svg")
+
+
+def test_guides_go_around_a_circle():
+    _, ax = plt.subplots(subplot_kw={"projection": "polar"})
+    ax.plot([0, 3], [1, 2])
+    ax.axhline(1.5, color="#123456")
+    ax.axvspan(0.5, 1, color="#654321")
+    out = io.BytesIO()
+    ax.figure.savefig(out, format="svg")
+    shapes = [p for p in out.getvalue().decode().split("<") if "#123456" in p or "#654321" in p]
+    assert len(shapes) == 2 and all(" C" in s or "C" in s.split('d="')[1] for s in shapes)

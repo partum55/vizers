@@ -14,6 +14,76 @@ import pytest
 matplotlib.use("Agg")
 
 BOTH = {
+    "text": "plt.text(1, 1, 'here', ha='center', va='bottom', fontsize=12, color='r', rotation=30, bbox=dict(boxstyle='round', fc='w'))",
+    "text in the chart": "ax = plt.gca(); ax.text(.05, .95, 'a', transform=ax.transAxes, weight='bold'); plt.figtext(.5, .01, 'source')",
+    "annotate": """
+plt.plot(x, x)
+plt.annotate('here', xy=(2, 2), xytext=(1, 3), arrowprops=dict(arrowstyle='->', connectionstyle='arc3,rad=.2'))
+plt.annotate('there', (3, 3), xytext=(10, -20), textcoords='offset points', arrowprops={'facecolor': 'k', 'shrink': .05})
+""",
+    "formulas": r"plt.title(r'$\alpha_i > \beta^2$ і $\frac{1}{\sqrt{x}}$'); plt.plot(x, x, label=r'$\sum_{i=0}^n x_i$'); plt.legend()",
+    "fonts": """
+plt.title('T', fontsize=20, fontweight='bold', color='navy', pad=10)
+plt.xlabel('x', fontsize='large', fontstyle='italic', labelpad=8)
+plt.ylabel('y', rotation=0)
+plt.plot(x, x, label='a')
+plt.legend(title='of', fontsize=8, ncols=2, loc='center left', bbox_to_anchor=(1, .5), frameon=False)
+""",
+    "guides": """
+plt.axhline(1, color='r', ls='--', lw=1, label='limit')
+plt.axvline(x=2, ymin=.1, ymax=.9)
+plt.axhspan(1, 2, color='C1', alpha=.2)
+plt.axvspan(0, 1, facecolor='g', alpha=.5, hatch='/')
+plt.axline((0, 0), slope=1)
+plt.axline((0, 0), (1, 2), color='k')
+plt.hlines([1, 2], 0, [3, 4], colors=['r', 'g'], linestyles='dashed')
+plt.vlines(x, 0, x ** 2, linewidth=3)
+plt.legend()
+""",
+    "areas": "plt.fill([0, 1, 1], [0, 0, 1], 'b', [2, 3, 3], [0, 0, 1], 'r', alpha=.3); plt.broken_barh([(1, 2), (5, 1)], (0, 2), facecolors='C2')",
+    "an arrow": "plt.arrow(0, 0, 1, 1, width=.05, head_width=.2, head_length=.1, length_includes_head=True, fc='k')",
+    "labels on bars": """
+bars = plt.bar(x, x + 1)
+assert [t.get_text() for t in plt.bar_label(bars, fmt='%.1f', padding=3)] == ['1.0', '2.0', '3.0', '4.0', '5.0']
+plt.bar_label(bars, labels=list('abcde'), label_type='center', color='white')
+plt.bar_label(plt.barh(x, x + 1), fmt=lambda v: f'{v:.0f} km', rotation=45)
+""",
+    "errors of bars": "plt.bar(x, x, yerr=.1, capsize=3, ecolor='r', tick_label=list('abcde')); plt.barh(x, x, xerr=[x, x], error_kw={'elinewidth': 1})",
+    "hatches": """
+plt.bar(x, x, hatch='//', edgecolor='k')
+plt.bar(x, -x, hatch=['/', '.', 'x', 'o', '*'])
+plt.fill_between(x, x, hatch='+')
+plt.contourf(np.outer(x, x), hatches=['/', None])
+""",
+    "a pie with a look": """
+wedges, texts, autotexts = plt.pie([1, 2], labels=['a', 'b'], autopct='%d%%', textprops={'color': 'r'}, hatch=['/', 'o'])
+for t in autotexts:
+    t.set_color('white')
+autotexts[0].set(size=8, weight="bold")
+""",
+    "words on a pie": "p = plt.pie([1, 2]); plt.gca().pie_label(p, '{absval:d}', distance=.5); plt.gca().pie_label(p, ['a', 'b'], distance=1.1)",
+    "a table": """
+plt.plot(x, x)
+t = plt.table(cellText=[['1', '2'], ['3', '4']], rowLabels=['a', 'b'], colLabels=['c', 'd'], colColours=['C0', 'C1'], loc='bottom')
+t.auto_set_font_size(False)
+t.set_fontsize(9)
+t.scale(1, 1.5)
+t[1, 0].set_facecolor('yellow')
+""",
+    "a key of arrows": "q = plt.quiver(x, x, x, x); plt.quiverkey(q, .9, .95, 2, r'$2 \\frac{m}{s}$', labelpos='E', coordinates='figure')",
+    "markers": """
+plt.plot(x, x, 'o-', markerfacecolor='none', markeredgecolor='r', mew=2, markevery=2, drawstyle='steps-mid')
+for i, m in enumerate('<>pPhH8Xd|_1234'):
+    plt.plot(i, 0, m)
+plt.plot(x, x, linestyle=(0, (5, 1, 2)), dash_capstyle='round')
+""",
+    "handles": """
+import importlib
+patches, lines = (importlib.import_module(plt.__name__.split('.')[0] + end) for end in ('.patches', '.lines'))
+plt.legend(handles=[patches.Patch(color='r', label='a'), lines.Line2D([0], [0], color='C1', lw=2, label='b')])
+""",
+    "one legend": "fig, ax = plt.subplots(1, 2); line, = ax[0].plot(x, x, label='a'); fig.legend([line], ['one'], loc='upper right')",
+    "a colour of another": "line, = plt.plot(x, x); plt.axhline(1, color=line.get_color())",
     "a line": "plt.plot([1, 2, 3], [4, 5, 6])",
     "only y": "plt.plot([4, 5, 6])",
     "formats": "plt.plot(x, x, 'r--', x, x**2, 'bs', x, x**3, 'g^')",
@@ -83,6 +153,18 @@ fig, ax = plt.subplots()
 im = ax.imshow(np.diag(x), cmap='Blues', vmin=0, vmax=5, origin='lower', extent=[0, 1, 0, 1], aspect='auto')
 fig.colorbar(im, ax=ax, label='n', shrink=0.8, fraction=0.046, pad=0.04, ticks=[0, 5])
 """,
+    "bars at all sides": "fig, ax = plt.subplots(2, 2); [fig.colorbar(a.imshow(np.eye(3)), location=s, label='L') for a, s in "
+    "zip(ax.flat, ('left', 'right', 'top', 'bottom'))]",
+    "a bar in its own axes": "fig, (a, c) = plt.subplots(1, 2, width_ratios=[20, 1]); bar = fig.colorbar(a.imshow(np.eye(3)), cax=c); "
+    "bar.ax.set_ylabel('L', rotation=-90, va='bottom')",
+    "a bar for several": "fig, ax = plt.subplots(2, 2); im = [a.pcolormesh(np.eye(4)) for a in ax.flat][-1]; "
+    "fig.colorbar(im, ax=ax, shrink=.6); fig.colorbar(ax[0, 0].collections[0], ax=ax[0, :], location='top')",
+    "a bar alone": "fig, ax = plt.subplots("
+    "figsize=(6, 1)); fig.colorbar(plt.cm.ScalarMappable(plt.Normalize(5, 10), 'cool'), cax=ax, orientation='horizontal', label='Units')",
+    "a mappable for lines": "fig, ax = plt.subplots(); norm = plt.Normalize(0, 4); [ax.plot(x, k * x, color=plt.cm.viridis("
+    "norm(k))) for k in range(5)]; sm = plt.cm.ScalarMappable(norm=norm, cmap='viridis'); sm.set_array([]); fig.colorbar(sm, ax=ax)",
+    "behind the data": "ax = plt.gca(); ax.set_facecolor('#ff0000'); assert ax.get_facecolor() == (1, 0, 0, 1)",
+    "colours for kinds": "[plt.plot(x, x + k, color=plt.cm.tab10(k)) for k in range(10)]; assert len(plt.colormaps['Set2'].colors) == 8",
     "a smooth matrix": "plt.imshow(np.outer(x, x), interpolation='bilinear', cmap=plt.cm.viridis, alpha=.9); plt.matshow(np.eye(2))",
     "cells": "m = plt.pcolormesh(x, x, np.outer(x, x), shading='auto', cmap='RdBu_r', norm='linear'); plt.colorbar(m)",
     "cells with lines": "plt.pcolormesh(np.eye(4), edgecolors='k', linewidths=1)",
@@ -225,23 +307,82 @@ ax.set_rmax(5); ax.set_rticks([1, 2, 4]); ax.set_rlabel_position(-22.5)
 ax.set_thetagrids([0, 90, 180, 270], ['N', 'E', 'S', 'W'])
 plt.figure(); plt.polar(x, x); plt.rgrids([1, 2], angle=45); plt.thetagrids(range(0, 360, 60))
 """,
+    "settings": """
+mpl = __import__(plt.__name__.partition('.')[0])
+mpl.rcParams['lines.linewidth'] = 2
+plt.rcParams.update({'font.size': 14, 'axes.grid': True})
+plt.rc('axes', prop_cycle=plt.cycler(color=['c', 'm']) + plt.cycler('linestyle', ['-', '--']), titlesize='x-large')
+with plt.rc_context({'lines.linewidth': 5}):
+    assert plt.rcParams['lines.linewidth'] == 5
+    plt.plot(x, x)
+with plt.style.context('grayscale'):
+    fig, ax = plt.subplots()
+    ax.plot(x, x)
+assert plt.rcParams['lines.linewidth'] == 2
+plt.rcdefaults()
+""",
+    "pdf": "plt.plot(x, x); plt.savefig(io.BytesIO(), format='pdf', bbox_inches='tight', dpi=300)",
+    "pages": """
+pages = importlib.import_module(plt.__name__.partition('.')[0] + '.backends.backend_pdf').PdfPages(io.BytesIO())
+with pages as pdf:
+    for i in range(2):
+        plt.figure(); plt.plot(x, x * i); pdf.savefig(); plt.close()
+    pdf.infodict()['Title'] = 'T'
+plt.figure()
+""",
+    "a mosaic": """
+fig, axd = plt.subplot_mosaic([['left', 'upper right'], ['left', 'lower right']], figsize=(5.5, 3.5), layout='constrained')
+for name, ax in axd.items():
+    ax.set_title(name)
+assert sorted(axd) == ['left', 'lower right', 'upper right']
+plt.subplot_mosaic('AB;CC', width_ratios=[1, 2], gridspec_kw={'wspace': .1}, sharex=True)
+""",
+    "a grid": """
+fig = plt.figure(constrained_layout=True)
+gs = fig.add_gridspec(3, 3, width_ratios=[2, 1, 1], hspace=.3)
+fig.add_subplot(gs[0, :]).plot(x, x)
+ax = fig.add_subplot(gs[1:, -1])
+ax.set_xlabel('x')
+inner = gs[1:, :2].subgridspec(2, 1)
+a, b = inner.subplots(sharex=True)
+assert ax.get_subplotspec().is_last_row() and len(fig.axes) == 4
+fig.supxlabel('x'); fig.supylabel('y'); fig.align_labels() if hasattr(fig, 'align_labels') else None
+""",
+    "figures in a figure": """
+fig = plt.figure(figsize=(10, 4))
+left, right = fig.subfigures(1, 2, wspace=0.07, width_ratios=[1.5, 1.])
+left.subplots(1, 2, sharey=True)[0].plot(x, x)
+left.set_facecolor('0.9'); left.suptitle('left', fontsize=None) if False else left.suptitle('left')
+right.subplots(3, 1)
+fig.add_axes([.8, .8, .1, .1]).plot(x)
+""",
+    "an inset": """
+fig, ax = plt.subplots()
+ax.plot(x, x)
+small = ax.inset_axes([0.5, 0.1, 0.4, 0.4], xlim=(1, 2), ylim=(1, 2))
+small.plot(x, x)
+ax.indicate_inset_zoom(small, edgecolor='black') if False else ax.indicate_inset_zoom(small)
+plt.subplot2grid((2, 2), (1, 0), colspan=2)
+""",
+    "colour maps": "plt.imshow(np.eye(3)); plt.hot(); plt.clim(0, 2); assert plt.gci() is not None; plt.set_cmap('bone')",
+    "a picture file": """
+f = io.BytesIO(); plt.imsave(f, np.eye(4), cmap='gray'); f.seek(0)
+assert plt.imread(f).shape == (4, 4, 4)
+plt.box(False); plt.gca().set_box_aspect(1)
+""",
 }  # fmt: skip
 
 NOT_YET = {
-    "axhline": "plt.axhline(1)",
-    "text": "plt.text(1, 1, 'here')",
-    "annotate": "plt.annotate('here', (1, 1))",
+    "a filled half": "plt.plot(x, x, 'o', fillstyle='left')",
+    "a sketch": "plt.plot(x, x, marker='$a$')",
+    "vertices of a table": "plt.table([['a']], edges='BRTL')",
     "gouraud": "plt.pcolormesh(x, x, np.eye(5), shading='gouraud')",
-    "a bar below": "plt.colorbar(plt.imshow(np.eye(3)), orientation='horizontal')",
-    "a bar of its own": "fig, ax = plt.subplots(1, 2); fig.colorbar(ax[0].imshow(np.eye(3)), cax=ax[1])",
-    "hatches": "plt.contourf(np.outer(x, x), hatches=['/', None])",
+    "two bars": "im = plt.imshow(np.eye(3)); plt.colorbar(im); plt.colorbar(im)",
     "jet": "plt.imshow(np.eye(3), cmap='jet')",
     "streamplot": "plt.streamplot(x, x, np.ones((5, 5)), np.ones((5, 5)))",
     "colour map": "plt.scatter(x, x, c=x, cmap='viridis')",
     "contours in space": "plt.figure().add_subplot(projection='3d').contour(*np.meshgrid(x, x), np.eye(5))",
-    "rcParams": "plt.rcParams['font.size'] = 12",
-    "font size": "plt.title('T', fontsize=20)",
-    "error bars of bars": "plt.bar(x, x, yerr=.1)",
+    "serifs": "plt.rcParams['font.family'] = 'serif'; plt.plot(x, x)",
     "step histogram": "plt.hist(noise, histtype='step')",
 }
 
@@ -249,7 +390,14 @@ NOT_YET = {
 def run(module, code):
     plt = importlib.import_module(module)
     plt.close("all")
-    names = {"plt": plt, "np": np, "io": io, "x": np.arange(5), "noise": np.random.default_rng(0).normal(size=300)}
+    names = {
+        "plt": plt,
+        "np": np,
+        "io": io,
+        "importlib": importlib,
+        "x": np.arange(5),
+        "noise": np.random.default_rng(0).normal(size=300),
+    }
     exec(code, names)
     out = io.BytesIO()
     plt.savefig(out)

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use super::scale::{Filling, Shaded, Shades};
+use super::scale::{ColorBar, Filling, Shaded, Shades};
 use super::{Artist, Common, Scope, common_setters};
 use crate::axes::Axes;
 use crate::backend::Image;
@@ -693,6 +693,10 @@ impl Artist for Heat {
 
     fn covers(&self) -> bool {
         true
+    }
+
+    fn bar(&self) -> Option<&ColorBar> {
+        self.shades.bar.as_ref()
     }
 
     fn side(&self, style: &Style) -> f64 {

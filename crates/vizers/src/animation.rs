@@ -6,14 +6,15 @@ use std::path::Path as FilePath;
 
 use rayon::prelude::*;
 
-use crate::backend::Format;
 use crate::backend::film::Setup;
+use crate::backend::{Format, base64};
 use crate::color::Color;
 use crate::easing::Easing;
 use crate::error::{Error, Result};
 use crate::figure::Figure;
 use crate::layout::{self, Limits};
 use crate::scene::Scene;
+use crate::space::View;
 use crate::tween::Passage;
 
 /// A moment of an animation.
@@ -76,6 +77,12 @@ impl<F: Fn(&mut Figure, Frame) -> Result<()>> Animation<F> {
         (0..self.frames).map(|i| self.figure(i)).collect()
     }
 
+    /// All frames as figures, each with the seconds that it is shown. They are for a [`Viewer`](crate::Viewer).
+    pub fn timed(&self) -> Result<Vec<(Figure, f64)>> {
+        let figures = self.figures()?.into_iter();
+        Ok(figures.map(|f| (f, 1.0 / self.fps)).collect())
+    }
+
     /// All frames as shapes, with axes that stand still: see [`frames`].
     pub fn scenes(&self) -> Result<Vec<Scene>> {
         Ok(frames(&self.figures()?))
@@ -86,7 +93,7 @@ impl<F: Fn(&mut Figure, Frame) -> Result<()>> Animation<F> {
         Film::new(&self.figures()?, self.fps)
     }
 
-    /// Writes a file of the kind that its name ends in: `.gif`, `.mp4` or `.png`.
+    /// Writes a file of the kind that its name ends in: see [`Format`].
     pub fn save(&self, path: impl AsRef<FilePath>) -> Result<()> {
         self.film()?.save(path)
     }
@@ -118,8 +125,8 @@ impl Transition {
         }
     }
 
-    /// Its frames.
-    pub fn film(&self) -> Result<Film> {
+    /// All frames with the limits of their charts and the seconds that they are shown.
+    fn shots(&self) -> Result<Vec<(Figure, Vec<Limits>, f64)>> {
         check_fps(self.fps)?;
         for (what, v) in [("seconds", self.seconds), ("hold", self.hold)] {
             if !(v.is_finite() && v >= 0.0) {
@@ -150,6 +157,31 @@ impl Transition {
             let still = self.hold.max(1.0 / self.fps);
             shots.push((state.clone(), limits[i].clone(), still));
         }
+        Ok(shots)
+    }
+
+    /// All frames as figures, each with the seconds that it is shown. They are for a [`Viewer`](crate::Viewer).
+    pub fn timed(&self) -> Result<Vec<(Figure, f64)>> {
+        let shots = self.shots()?.into_iter();
+        Ok(shots
+            .map(|(mut figure, limits, seconds)| {
+                for (ax, limits) in figure.axes.iter_mut().zip(limits) {
+                    for (i, (a, b)) in limits.ends.into_iter().enumerate() {
+                        if i < 2 || ax.view != View::Flat {
+                            ax.axis_mut(i).set_limits(Some(a), Some(b));
+                        }
+                    }
+                }
+                (figure, seconds)
+            })
+            .collect())
+    }
+
+    /// Its frames.
+    pub fn film(&self) -> Result<Film> {
+        let shots = self.shots()?;
+        let first = &self.states[0];
+        let style = &first.style;
         let pages: Vec<_> = shots.iter().map(|s| (&s.0, &s.1[..])).collect();
         let scenes = layout::scenes(&pages, style);
         Ok(Film {
@@ -161,7 +193,7 @@ impl Transition {
         })
     }
 
-    /// Writes a file of the kind that its name ends in: `.gif`, `.mp4` or `.png`.
+    /// Writes a file of the kind that its name ends in: see [`Format`].
     pub fn save(&self, path: impl AsRef<FilePath>) -> Result<()> {
         self.film()?.save(path)
     }
@@ -266,10 +298,29 @@ impl Film {
             .finish()
     }
 
-    /// Writes a file of the kind that its name ends in: `.gif`, `.mp4` or `.png`.
+    /// Writes a file of the kind that its name ends in: see [`Format`].
     pub fn save(&self, path: impl AsRef<FilePath>) -> Result<()> {
         let path = path.as_ref();
         Ok(std::fs::write(path, self.to_bytes(Format::of(path)?)?)?)
+    }
+}
+
+impl Film {
+    /// A piece of HTML with an `.mp4` in it, for a page that has the buttons of the browser.
+    pub fn to_html5_video(&self) -> Result<String> {
+        let (w, h) = self
+            .shots
+            .first()
+            .map_or((0.0, 0.0), |(s, _)| (s.width, s.height));
+        let css = |points: f64| (points * 96.0 / 72.0).round();
+        Ok(format!(
+            "<video width=\"{}\" height=\"{}\" controls autoplay muted playsinline{}>\n\
+             <source type=\"video/mp4\" src=\"data:video/mp4;base64,{}\">\n</video>\n",
+            css(w),
+            css(h),
+            if self.repeat { " loop" } else { "" },
+            base64(&self.to_bytes(Format::Mp4)?),
+        ))
     }
 }
 

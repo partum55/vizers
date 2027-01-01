@@ -88,6 +88,17 @@ impl Font {
         self
     }
 
+    /// This font, with what it leaves open as another one has it.
+    pub(crate) fn over(&self, other: &Self) -> Self {
+        Self {
+            size: self.size.or(other.size),
+            weight: self.weight.or(other.weight),
+            italic: self.italic || other.italic,
+            color: self.color.or(other.color),
+            alpha: self.alpha.or(other.alpha),
+        }
+    }
+
     /// The size in points, where words are this large by themselves.
     pub(crate) fn points(&self, usual: f64, style: &Style) -> f64 {
         match self.size {

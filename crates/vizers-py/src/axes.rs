@@ -6,9 +6,8 @@ use std::sync::Mutex;
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use vizers::{
-    Axis, AxisSide, Beyond, Calendar, Date, Edge, EdgeAt, Finder, Font, FontSize, Handle, Legend,
-    Paint, Polar, Rhythm, Round, Sample, Scale, TickMarks, TickWay, Ticks, Unit, View, Warp, Words,
-    Writer, Writing, Zone,
+    Axis, AxisSide, Beyond, Calendar, Date, EdgeAt, Finder, Font, FontSize, Paint, Polar, Rhythm,
+    Round, Scale, Spine, TickMarks, TickWay, Ticks, Unit, View, Warp, Words, Writer, Writing, Zone,
 };
 
 use crate::Figure;
@@ -320,7 +319,7 @@ pub fn set(axis: &mut Axis, key: &str, value: &Bound<'_, PyAny>) -> PyResult<boo
     Ok(true)
 }
 
-fn edge(edge: &mut Edge, key: &str, value: &Bound<'_, PyAny>) -> PyResult<()> {
+fn edge(edge: &mut Spine, key: &str, value: &Bound<'_, PyAny>) -> PyResult<()> {
     match key {
         "shown" => edge.shown = value.extract()?,
         "color" => {
@@ -368,22 +367,12 @@ impl Figure {
         Ok(())
     }
 
-    /// A legend of these series, by their chart and artist, in chart `ax`.
-    fn legend_of(
-        &mut self,
-        ax: usize,
-        place: &str,
-        names: Vec<(usize, usize, String)>,
-    ) -> PyResult<()> {
-        let handle = |(chart, artist, label)| Handle {
-            label,
-            sample: Sample::Of(chart, artist),
-        };
-        self.axes(ax)?.legend = Some(Legend {
-            handles: Some(names.into_iter().map(handle).collect()),
-            ..Legend::named(place).map_err(wrong)?
-        });
-        Ok(())
+    /// Whether a line around the chart is asked for, by the chart or by the style: left, right, below and above.
+    fn edge_shown(&mut self, ax: usize, side: usize) -> PyResult<bool> {
+        let own = self.axes(ax)?.frame[side.min(3)].shown;
+        let style = &self.0.style;
+        let [left, right, above, below] = style.frame.sides;
+        Ok(own.unwrap_or([left, right, below || style.axis_line, above][side.min(3)]))
     }
 
     /// Another chart over chart `of`, with an axis of its own: 0 for `x`, 1 for `y`.

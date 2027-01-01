@@ -1,0 +1,180 @@
+# Styles that code written for matplotlib asks for by name. Each says in a few lines what one knows it by, its colours and what
+# is behind the data, on top of what was there before. The letters and the distances stay those of vizers.
+
+[Solarize_Light2]
+figure.facecolor: FDF6E3
+paper: FDF6E3
+axes.facecolor: EEE8D5
+axes.edgecolor: EEE8D5
+axes.grid: True
+grid.color: FDF6E3
+text.color: 586E75
+axes.labelcolor: 657B83
+xtick.color: 657B83
+ytick.color: 657B83
+lines.linewidth: 2
+axes.prop_cycle: 268BD2, 2AA198, 859900, B58900, CB4B16, DC322F, D33682, 6C71C4
+
+[bmh]
+axes.facecolor: EEEEEE
+axes.edgecolor: BCBCBC
+axes.grid: True
+grid.color: B2B2B2
+grid.linestyle: --
+grid.linewidth: 0.5
+lines.linewidth: 2
+axes.prop_cycle: 348ABD, A60628, 7A68A6, 467821, D55E00, CC79A7, 56B4E9, 009E73, F0E442, 0072B2
+
+[classic]
+axes.spines.left: True
+axes.spines.right: True
+axes.spines.top: True
+axes.spines.bottom: True
+axes.edgecolor: black
+axes.labelcolor: black
+xtick.color: black
+ytick.color: black
+axes.grid: False
+axes.titlelocation: center
+axes.prop_cycle: b, g, r, c, m, y, k
+
+[fast]
+
+[fivethirtyeight]
+figure.facecolor: F0F0F0
+paper: F0F0F0
+axes.facecolor: F0F0F0
+axes.edgecolor: F0F0F0
+axes.grid: True
+grid.color: CBCBCB
+grid.linewidth: 1
+lines.linewidth: 4
+font.size: 14
+axes.prop_cycle: 008FD5, FC4F30, E5AE38, 6D904F, 8B8B8B, 810F7C
+
+[ggplot]
+axes.facecolor: E5E5E5
+axes.edgecolor: white
+axes.grid: True
+grid.color: white
+axes.labelcolor: 555555
+xtick.color: 555555
+ytick.color: 555555
+axes.prop_cycle: E24A33, 348ABD, 988ED5, 777777, FBC15E, 8EBA42, FFB5B8
+
+[petroff6]
+axes.prop_cycle: 5790FC, F89C20, E42536, 964A8B, 9C9CA1, 7A21DD
+
+[petroff8]
+axes.prop_cycle: 1845FB, FF5E02, C91F16, C849A9, ADAD7D, 86C8DD, 578DFF, 656364
+
+[petroff10]
+axes.prop_cycle: 3F90DA, FFA90E, BD1F01, 94A4A2, 832DB6, A96B59, E76300, B9AC70, 717581, 92DADD
+
+[tableau-colorblind10]
+axes.prop_cycle: 006BA4, FF800E, ABABAB, 595959, 5F9ED1, C85200, 898989, A2C8EC, FFBC79, CFCFCF
+
+[seaborn-v0_8]
+lines.linewidth: 1.75
+axes.facecolor: EAEAF2
+axes.edgecolor: white
+axes.grid: True
+grid.color: white
+axes.prop_cycle: 4C72B0, 55A868, C44E52, 8172B2, CCB974, 64B5CD
+
+[seaborn-v0_8-bright]
+axes.prop_cycle: 003FFF, 03ED3A, E8000B, 8A2BE2, FFC400, 00D7FF
+
+[seaborn-v0_8-colorblind]
+axes.prop_cycle: 0072B2, 009E73, D55E00, CC79A7, F0E442, 56B4E9
+
+[seaborn-v0_8-dark]
+axes.facecolor: EAEAF2
+axes.edgecolor: white
+axes.grid: False
+
+[seaborn-v0_8-dark-palette]
+axes.prop_cycle: 001C7F, 017517, 8C0900, 7600A1, B8860B, 006374
+
+[seaborn-v0_8-darkgrid]
+axes.facecolor: EAEAF2
+axes.edgecolor: white
+axes.grid: True
+grid.color: white
+
+[seaborn-v0_8-deep]
+axes.prop_cycle: 4C72B0, 55A868, C44E52, 8172B2, CCB974, 64B5CD
+
+[seaborn-v0_8-muted]
+axes.prop_cycle: 4878CF, 6ACC65, D65F5F, B47CC7, C4AD66, 77BEDB
+
+[seaborn-v0_8-notebook]
+figure.figsize: 8, 5.5
+axes.labelsize: 11
+axes.titlesize: 12
+legend.fontsize: 10
+xtick.labelsize: 10
+ytick.labelsize: 10
+lines.linewidth: 1.75
+lines.markersize: 7
+
+[seaborn-v0_8-paper]
+figure.figsize: 6.4, 4.4
+axes.labelsize: 8.8
+axes.titlesize: 9.6
+legend.fontsize: 8
+xtick.labelsize: 8
+ytick.labelsize: 8
+lines.linewidth: 1.4
+lines.markersize: 5.6
+
+[seaborn-v0_8-pastel]
+axes.prop_cycle: 92C6FF, 97F0AA, FF9F9A, D0BBFF, FFFEA3, B0E0E6
+
+[seaborn-v0_8-poster]
+figure.figsize: 12.8, 8.8
+axes.labelsize: 17.6
+axes.titlesize: 19.2
+legend.fontsize: 16
+xtick.labelsize: 16
+ytick.labelsize: 16
+lines.linewidth: 2.8
+lines.markersize: 11.2
+
+[seaborn-v0_8-talk]
+figure.figsize: 10.4, 7.15
+axes.labelsize: 14.3
+axes.titlesize: 15.6
+legend.fontsize: 13
+xtick.labelsize: 13
+ytick.labelsize: 13
+lines.linewidth: 2.275
+lines.markersize: 9.1
+
+[seaborn-v0_8-ticks]
+axes.facecolor: white
+axes.edgecolor: .15
+axes.grid: False
+axes.spines.left: True
+axes.spines.right: True
+axes.spines.top: True
+axes.spines.bottom: True
+
+[seaborn-v0_8-white]
+axes.facecolor: white
+axes.edgecolor: .15
+axes.grid: False
+axes.spines.left: True
+axes.spines.right: True
+axes.spines.top: True
+axes.spines.bottom: True
+
+[seaborn-v0_8-whitegrid]
+axes.facecolor: white
+axes.edgecolor: .8
+axes.grid: True
+grid.color: .8
+axes.spines.left: True
+axes.spines.right: True
+axes.spines.top: True
+axes.spines.bottom: True

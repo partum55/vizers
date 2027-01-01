@@ -1,15 +1,18 @@
 use std::f64::consts::TAU;
 
+use super::bar_labels::behind;
 use super::group::on;
 use super::{Artist, Common, Scope, common_setters, one_or_each, pick, same_length};
 use crate::axes::Axes;
 use crate::color::{Color, Paint};
 use crate::error::{Error, Result};
+use crate::font::Font;
 use crate::geom::{Path, Point, Rect, Step};
+use crate::hatch::Hatch;
 use crate::layout::{Chart, Extent, Limits, Marks, wrap};
 use crate::scene::{Shape, Stroke};
 use crate::stat::{arc, wedges};
-use crate::style::Style;
+use crate::style::{Dash, Style};
 use crate::text::{self, CAP, LINE, Weight};
 
 /// What a pie is made from, for [`Axes::pie`].
@@ -39,6 +42,12 @@ pub struct Pie {
     pub name_distance: Option<f64>,
     /// How far from the middle the shares are, in radii; `None` is where they fit best.
     pub share_distance: Option<f64>,
+    /// Patterns for the wedges, in turn.
+    pub hatches: Vec<Option<Hatch>>,
+    pub name_font: Font,
+    pub share_font: Font,
+    /// Whether words go along their wedges, out from the middle.
+    pub turned: bool,
 }
 
 impl Pie {
@@ -59,6 +68,10 @@ impl Pie {
             edge: None,
             name_distance: Some(1.1),
             share_distance: None,
+            hatches: Vec::new(),
+            name_font: Font::default(),
+            share_font: Font::default(),
+            turned: false,
         }
     }
 
@@ -97,6 +110,8 @@ pub struct Wedge {
     pub end: f64,
     pub color: Option<Paint>,
     pub edge: Option<(Color, f64)>,
+    pub dash: Dash,
+    pub hatch: Option<Hatch>,
     /// Whether a line in the colour of the slide parts it from its neighbours.
     pub parted: bool,
     pub common: Common,
@@ -107,17 +122,22 @@ common_setters!(Wedge);
 /// Everything that is written on a pie and around it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PieLabels {
-    words: Vec<WedgeWords>,
+    pub words: Vec<WedgeWords>,
+    /// Whether words go along their wedges, out from the middle.
+    pub turned: bool,
     name_distance: Option<f64>,
     share_distance: f64,
     common: Common,
 }
 
+/// What is written at one wedge: a name beside it, and a share on it.
 #[derive(Clone, Debug, PartialEq)]
-struct WedgeWords {
+pub struct WedgeWords {
     wedge: Wedge,
-    name: String,
-    share: String,
+    pub name: String,
+    pub share: String,
+    pub name_font: Font,
+    pub share_font: Font,
 }
 
 /// A line of text that has its place, from the left top corner of the chart.
@@ -128,6 +148,8 @@ struct Word {
     align: f64,
     /// The wedge that it stands on.
     on: Option<usize>,
+    color: Option<Color>,
+    turn: f64,
 }
 
 /// Beside a pie a name goes to another line where it gets wider than this, in sizes of the text.
@@ -143,6 +165,8 @@ struct Block {
     /// The radius of that circle.
     far: f64,
     right: bool,
+    size: f64,
+    color: Option<Color>,
 }
 
 impl Block {
@@ -159,6 +183,12 @@ impl Block {
             self.at = Point::new(x, y);
         }
     }
+}
+
+/// Where a line of words starts so that the middle of its letters is at a place, when it is turned.
+fn under(p: Point, turn: f64, half: f64) -> Point {
+    let (sin, cos) = turn.to_radians().sin_cos();
+    Point::new(p.x + half * sin, p.y + half * cos)
 }
 
 /// Where things with these middles and heights go so that none touch, each as near to its place as the others let it.
@@ -228,6 +258,12 @@ impl Axes {
                 end: slice.end,
                 color: (!pie.colors.is_empty()).then(|| pie.colors[i % pie.colors.len()]),
                 edge: pie.edge,
+                dash: Dash::Solid,
+                hatch: pie
+                    .hatches
+                    .get(i % pie.hatches.len().max(1))
+                    .cloned()
+                    .flatten(),
                 parted: n > 1 && apart == 0.0 && pie.edge.is_none(),
                 common: Common {
                     label: pie.names.get(i).cloned().unwrap_or_default(),
@@ -238,6 +274,8 @@ impl Axes {
                 wedge: wedge.clone(),
                 name: pie.names.get(i).cloned().unwrap_or_default(),
                 share: pie.shares.get(i).cloned().unwrap_or_default(),
+                name_font: pie.name_font.clone(),
+                share_font: pie.share_font.clone(),
             });
             self.add(wedge);
         }
@@ -254,6 +292,7 @@ impl Axes {
         };
         self.add(PieLabels {
             words,
+            turned: pie.turned,
             name_distance: pie.name_distance,
             share_distance: pie.share_distance.unwrap_or(middle),
             common,
@@ -264,7 +303,50 @@ impl Axes {
     }
 }
 
+impl Axes {
+    /// More words for wedges that are in the chart already, by their numbers: `distance` radii from the middle, and beside the
+    /// pie from 1 on.
+    pub fn pie_label(
+        &mut self,
+        wedges: &[usize],
+        words: Vec<String>,
+        distance: f64,
+    ) -> Result<&mut PieLabels> {
+        same_length(("the pie", wedges.len()), ("labels", words.len()))?;
+        let beside = distance >= 1.0;
+        let mut all = Vec::new();
+        for (i, words) in wedges.iter().zip(words) {
+            let wedge = self.artists.get(*i).and_then(|a| a.get::<Wedge>());
+            let wedge = wedge.ok_or_else(|| Error::value("these are not the wedges of a pie"))?;
+            let (name, share) = if beside {
+                (words, String::new())
+            } else {
+                (String::new(), words)
+            };
+            all.push(WedgeWords {
+                wedge: wedge.clone(),
+                name,
+                share,
+                name_font: Font::default(),
+                share_font: Font::default(),
+            });
+        }
+        Ok(self.add(PieLabels {
+            words: all,
+            turned: false,
+            name_distance: beside.then_some(distance),
+            share_distance: distance,
+            common: Common::plain(3.0),
+        }))
+    }
+}
+
 impl Wedge {
+    /// Its share of the whole circle.
+    pub fn share(&self) -> f64 {
+        (self.end - self.start) / TAU
+    }
+
     fn on(&self, angle: f64, radius: f64) -> [f64; 2] {
         let r = self.radius * radius;
         [
@@ -342,20 +424,25 @@ impl Artist for Wedge {
         let corners = [-1.0, 1.0].map(|s| [0, 1].map(|i| self.center[i] + s * self.radius));
         let clip = chart.clip(corners.into_iter());
         let color = chart.area_color(self.color, &self.common);
-        let edge = self.edge.map(|(color, width)| Stroke {
-            round: true,
+        let edge = self
+            .edge
+            .filter(|e| e.1 > 0.0 && e.0.a > 0 && self.dash != Dash::None);
+        let edge = edge.map(|(color, width)| Stroke {
+            round: self.dash == Dash::Solid,
+            dash: self.dash.lengths(width),
             ..Stroke::solid(color.fade(self.common.alpha), width)
         });
-        let shape = Shape::filled(self.outline(place), color);
-        marks.push(
+        let hatch = self.hatch.as_ref();
+        marks.area(
             key,
-            Shape {
-                clip: clip.clone(),
-                stroke: edge,
-                ..shape
-            },
+            &self.outline(place),
+            color,
+            edge,
+            hatch,
+            clip.clone(),
+            chart,
         );
-        if self.parted && self.edge.is_none() {
+        if self.parted && self.edge.is_none_or(|e| e.0.a == 0) {
             let mut sides = Path::new();
             for angle in [self.start, self.end] {
                 let [a, b] = [self.hole, 1.0].map(|r| place(self.on(angle, r)));
@@ -374,16 +461,14 @@ impl Artist for Wedge {
     }
 
     fn sample(&self, chart: &Chart, area: Rect, out: &mut Vec<Shape>) {
-        let square = Rect::new(area.x + (area.w - area.h) / 2.0, area.y, area.h, area.h);
         let color = chart.area_color(self.color, &self.common);
-        out.push(Shape::filled(Path::rect(square), color));
+        chart.sample_area(area, color, None, self.hatch.as_ref(), out);
     }
 }
 
 impl PieLabels {
     /// Where everything is written in a chart of this size.
     fn lay_out(&self, limits: &Limits, style: &Style, (w, h): (f64, f64)) -> Vec<Word> {
-        let size = style.text_size;
         let at =
             |p: [f64; 2]| Point::new(limits.unit(0, p[0]) * w, (1.0 - limits.unit(1, p[1])) * h);
         let mut words = Vec::new();
@@ -395,7 +480,22 @@ impl PieLabels {
             let edge = at(wedge.on(middle, 1.0));
             let radius = (edge.x - center.x).hypot(edge.y - center.y);
             let (cos, sin) = ((edge.x - center.x) / radius, (edge.y - center.y) / radius);
-            let share = text::line(&part.share, size, Weight::SemiBold);
+            let size = part.share_font.points(style.text_size, style);
+            let share = part
+                .share_font
+                .line(&part.share, size, Weight::SemiBold, style);
+            let paint = |font: &Font| {
+                let asked = font.color.is_some() || font.alpha.is_some();
+                asked.then(|| font.paint(style.ink, style))
+            };
+            // Out from the middle, and never upside down.
+            let out = middle.to_degrees().rem_euclid(360.0);
+            let back = self.turned && (90.0..270.0).contains(&out);
+            let turn = match self.turned {
+                true if back => out - 180.0,
+                true => out,
+                false => 0.0,
+            };
             // Its box against the chord of the wedge there, and against how deep the wedge is.
             let (tw, th) = (share.width + 4.0, CAP * size + 4.0);
             let chord = if span < TAU / 2.0 {
@@ -403,16 +503,24 @@ impl PieLabels {
             } else {
                 f64::INFINITY
             };
-            let fits = tw * sin.abs() + th * cos.abs() <= chord
-                && tw * cos.abs() + th * sin.abs() <= radius * (1.0 - wedge.hole);
+            let deep = radius * (1.0 - wedge.hole);
+            let fits = if self.turned {
+                th <= chord && tw <= deep
+            } else {
+                tw * sin.abs() + th * cos.abs() <= chord && tw * cos.abs() + th * sin.abs() <= deep
+            };
+            // Words that were given for this place only, and have no name to stand with, stay on it.
+            let fits = fits || self.name_distance.is_none() && part.name.is_empty();
             let has_share = !part.share.is_empty() && span > 1e-9;
             if has_share && fits {
                 let p = at(wedge.on(middle, self.share_distance));
                 words.push(Word {
                     line: share,
-                    at: Point::new(p.x, p.y + CAP * size / 2.0),
+                    at: under(p, turn, CAP * size / 2.0),
                     align: 0.5,
                     on: Some(i),
+                    color: paint(&part.share_font),
+                    turn,
                 });
             }
             let mut text = match self.name_distance {
@@ -427,7 +535,23 @@ impl PieLabels {
                 continue;
             }
             let far = self.name_distance.unwrap_or(1.1) * radius;
-            let lines = wrap(&text, size, Weight::Regular, WIDEST * size);
+            let (font, size) = (
+                &part.name_font,
+                part.name_font.points(style.text_size, style),
+            );
+            if self.turned {
+                let p = Point::new(center.x + far * cos, center.y + far * sin);
+                words.push(Word {
+                    line: font.line(&text, size, Weight::Regular, style),
+                    at: under(p, turn, CAP * size / 2.0),
+                    align: if back { 1.0 } else { 0.0 },
+                    on: None,
+                    color: paint(font),
+                    turn,
+                });
+                continue;
+            }
+            let lines = wrap(&text, size, font.cut(Weight::Regular), WIDEST * size);
             let high = ((lines.len() - 1) as f64 * LINE + CAP) * size;
             beside.push(Block {
                 lines,
@@ -437,12 +561,16 @@ impl PieLabels {
                 center,
                 far,
                 right: cos >= 0.0,
+                size,
+                color: paint(font),
             });
         }
         for right in [true, false] {
             let side: Vec<&mut Block> = beside.iter_mut().filter(|b| b.right == right).collect();
-            let gap = (LINE - CAP) * size;
-            let wanted: Vec<(f64, f64)> = side.iter().map(|b| (b.at.y, b.high + gap)).collect();
+            let wanted = side
+                .iter()
+                .map(|b| (b.at.y, b.high + (LINE - CAP) * b.size));
+            let wanted: Vec<(f64, f64)> = wanted.collect();
             for (block, y) in side.into_iter().zip(apart(&wanted)) {
                 block.move_to(y);
             }
@@ -450,6 +578,7 @@ impl PieLabels {
         for block in beside {
             // Over and under the pie words stand in the middle, beside it they start at it.
             let cos = (block.at.x - block.center.x) / block.far;
+            let (size, color) = (block.size, block.color);
             let top = block.at.y - block.high / 2.0 + CAP * size;
             for (k, line) in block.lines.into_iter().enumerate() {
                 words.push(Word {
@@ -457,6 +586,8 @@ impl PieLabels {
                     at: Point::new(block.at.x, top + k as f64 * LINE * size),
                     align: 0.5 - 0.5 * (2.5 * cos).clamp(-1.0, 1.0),
                     on: None,
+                    color,
+                    turn: 0.0,
                 });
             }
         }
@@ -486,9 +617,15 @@ impl Artist for PieLabels {
                 }
                 None => chart.style.ink,
             };
-            let bold = word.on.is_some();
-            if let Some(mut shape) = chart.label(&word.line.text, at, word.align, bold) {
-                shape.fill = Some(color.fade(self.common.alpha));
+            let color = word.color.unwrap_or(color).fade(self.common.alpha);
+            if let Some(shape) = word.line.shape(color) {
+                let back = Point::new(-word.align * word.line.width, 0.0);
+                let shape = shape.moved(1.0, 0.0, back).moved(1.0, word.turn, at);
+                let wedge = word.on.map(|i| &self.words[i].wedge);
+                if let Some(wedge) = wedge.filter(|w| w.hatch.is_some()) {
+                    let ground = chart.area_color(wedge.color, &wedge.common);
+                    marks.push(self.common.zorder, behind(&shape, ground));
+                }
                 marks.push(self.common.zorder, shape);
             }
         }
@@ -505,12 +642,22 @@ impl Artist for PieLabels {
         // How far the words reach beyond that square, and how much room there is beside it.
         let mut beyond = [0.0_f64; 4];
         for word in self.lay_out(limits, style, (rw, rh)) {
-            let left = word.at.x - word.align * word.line.width;
+            let size = word.line.size();
+            let (sin, cos) = word.turn.to_radians().sin_cos();
+            let (from, to) = (
+                -word.align * word.line.width,
+                (1.0 - word.align) * word.line.width,
+            );
+            let corners = [(from, 0.25), (to, 0.25), (from, -CAP), (to, -CAP)].map(|(x, y)| {
+                let y = y * size;
+                Point::new(word.at.x + x * cos + y * sin, word.at.y - x * sin + y * cos)
+            });
+            let most = |of: fn(&Point) -> f64| corners.iter().map(of).fold(f64::MIN, f64::max);
             let reach = [
-                -left,
-                CAP * style.text_size - word.at.y,
-                left + word.line.width - rw,
-                word.at.y + 0.25 * style.text_size - rh,
+                most(|p| -p.x),
+                most(|p| -p.y),
+                most(|p| p.x) - rw,
+                most(|p| p.y) - rh,
             ];
             for (beyond, reach) in beyond.iter_mut().zip(reach) {
                 *beyond = beyond.max(reach);

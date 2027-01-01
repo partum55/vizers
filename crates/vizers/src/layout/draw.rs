@@ -1,8 +1,8 @@
 //! Every line and letter of a figure.
 
-use rayon::prelude::*;
+use std::cell::OnceCell;
 
-use std::sync::Arc;
+use rayon::prelude::*;
 
 use super::bodies::Bodies;
 use super::legend;
@@ -12,21 +12,23 @@ use super::measure::{
     page_rect, written,
 };
 use super::numbers::Tick;
-use super::{around, polar};
-use crate::artists::{Bars, Common, Line};
-use crate::axes::{Align, Axes, Spot};
+use super::{around, bars, polar};
+use crate::artists::{self, Bars, Common, Line, Text};
+use crate::axes::{Align, Axes, Site};
 use crate::axis::Mark;
 use crate::color::{Color, Paint};
 use crate::figure::Figure;
 use crate::geom::{Path, Point, Rect, Step};
+use crate::hatch::Hatch;
 use crate::legend::Legend;
 use crate::scene::{Clip, Scene, Shape, Stroke};
 use crate::space::{Space, View};
-use crate::style::{Look, Marker, Style};
+use crate::style::{Dash, Look, Marker, Style};
 use crate::text::{self, CAP, LINE, Weight};
+use std::sync::Arc;
 
 /// Everything within the edge of the page.
-fn area(figure: &Figure) -> Rect {
+fn within(figure: &Figure) -> Rect {
     let page = page_rect(figure);
     Rect::new(
         PAD,
@@ -38,7 +40,7 @@ fn area(figure: &Figure) -> Rect {
 
 /// Where the data of each chart is.
 pub fn places(figure: &Figure, limits: &[Limits], style: &Style) -> Vec<Rect> {
-    let laid = arrange(&[(figure, limits)], style, area(figure)).pop();
+    let laid = arrange(&[(figure, limits)], style, within(figure)).pop();
     laid.map_or(Vec::new(), |laid| laid.charts.iter().map(|c| c.0).collect())
 }
 
@@ -50,7 +52,7 @@ pub fn marks(
     chart: usize,
     axis: usize,
 ) -> Vec<Mark> {
-    let laid = arrange(&[(figure, limits)], style, area(figure)).pop();
+    let laid = arrange(&[(figure, limits)], style, within(figure)).pop();
     let Some((_, m)) = laid.as_ref().and_then(|laid| laid.charts.get(chart)) else {
         return Vec::new();
     };
@@ -77,7 +79,7 @@ pub fn scenes(pages: &[Page], style: &Style) -> Vec<Scene> {
         return Vec::new();
     };
     let page = page_rect(first);
-    let laid = arrange(pages, style, area(first));
+    let laid = arrange(pages, style, within(first));
     (pages, laid)
         .into_par_iter()
         .map(|((figure, limits), laid)| {
@@ -98,6 +100,7 @@ pub fn scenes(pages: &[Page], style: &Style) -> Vec<Scene> {
                     },
                     page,
                     m,
+                    texts: OnceCell::new(),
                 })
                 .collect();
             for head in &laid.heads {
@@ -112,20 +115,23 @@ pub fn scenes(pages: &[Page], style: &Style) -> Vec<Scene> {
                 match chart.ax.place {
                     // It lies over another one on purpose.
                     _ if chart.ax.over.is_some() => {}
-                    Spot::Inset(inset) => {
+                    Site::Inset(inset) => {
                         let of = charts.get(inset.of).filter(|_| inset.marked);
                         chart.over(of, &mut shapes);
                     }
-                    Spot::At(_) => {
+                    Site::At(_) => {
                         let mut others = order[..i].iter().filter(|c| !c.ax.hidden);
                         if others.any(|c| c.rect.overlaps(&chart.rect)) {
                             chart.over(None, &mut shapes);
                         }
                     }
-                    Spot::Cell(_) => {}
+                    Site::Cell(_) => {}
                 }
                 chart.draw(&mut shapes);
             }
+            bars::draw(figure, &charts, style, &mut shapes);
+            let whole = Rect::new(0.0, 0.0, page.w, page.h);
+            artists::on_figure(&figure.texts, style, whole, &mut shapes);
             Scene {
                 width: page.w,
                 height: page.h,
@@ -149,7 +155,7 @@ fn draw_head(head: &Head, figure: &Figure, charts: &[Chart], style: &Style, out:
         );
         out.push(Shape::filled(Path::rect(all), face));
     }
-    let words = head.words(figure);
+    let words = head.words(figure, style);
     let color = words.title_font.paint(style.ink, style);
     write_lines(out, &head.title, outer, outer.y, words.title_align, color);
     if let Some(label) = &head.labels[0] {
@@ -200,16 +206,9 @@ pub(super) fn write_turned(
     color: Color,
     degrees: f64,
 ) {
-    if line.path.is_empty() {
-        return;
-    }
-    let shape = Shape {
-        text: Some(line.text.clone()),
-        spelled: line.spelled.clone(),
-        ..Shape::filled(line.path.clone(), color)
-    };
-    let start = Point::new(-align * line.width, 0.0);
-    shapes.push(shape.moved(1.0, 0.0, start).moved(1.0, degrees, at));
+    let back = Point::new(-align * line.width, 0.0);
+    let shape = line.shape(color);
+    shapes.extend(shape.map(|s| s.moved(1.0, 0.0, back).moved(1.0, degrees, at)));
 }
 
 /// Writes lines over each other from `top`, at the left, in the middle or at the right of a rectangle. Gives where they end.
@@ -271,7 +270,7 @@ fn spread(wanted: &[f64], gap: f64, lo: f64, hi: f64) -> Vec<f64> {
 
 /// A chart that has its place on the page: what an artist draws with.
 pub struct Chart<'a> {
-    pub(super) ax: &'a Axes,
+    pub(crate) ax: &'a Axes,
     figure: &'a Figure,
     /// Of this chart in the figure.
     number: usize,
@@ -283,6 +282,8 @@ pub struct Chart<'a> {
     /// The whole figure.
     pub page: Rect,
     pub(super) m: &'a Measure,
+    /// Where the words of the artists are, by their numbers, from when they are first asked for.
+    pub(super) texts: OnceCell<Vec<Option<artists::Set>>>,
 }
 
 /// Where something is on the page, and the key to draw it by.
@@ -303,6 +304,71 @@ impl Marks {
             self.flat.push((key, shape));
         }
     }
+}
+
+impl Marks {
+    /// An area with a pattern on it and a line around it. What is not asked for is `None`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn area(
+        &mut self,
+        key: f64,
+        path: &Path,
+        fill: Color,
+        edge: Option<Stroke>,
+        hatch: Option<&Hatch>,
+        clip: Option<Clip>,
+        chart: &Chart,
+    ) {
+        for shape in area(path, fill, edge, hatch, clip, chart) {
+            self.push(key, shape);
+        }
+    }
+}
+
+/// An area, the pattern on it, and the line around both.
+fn area(
+    path: &Path,
+    fill: Color,
+    edge: Option<Stroke>,
+    hatch: Option<&Hatch>,
+    clip: Option<Clip>,
+    chart: &Chart,
+) -> Vec<Shape> {
+    let ground = Shape {
+        clip: clip.clone(),
+        fill: Some(fill).filter(|c| c.a > 0),
+        ..Shape::filled(path.clone(), fill)
+    };
+    let Some(hatch) = hatch else {
+        return vec![Shape {
+            stroke: edge,
+            ..ground
+        }];
+    };
+    // In the colour of the edge, as in matplotlib, or in one that can be seen on the area.
+    let color = match &edge {
+        Some(edge) => edge.color,
+        None => artists::on(chart, fill).fade(f64::from(fill.a.max(130)) / 255.0),
+    };
+    let mut out = vec![ground];
+    out.extend(hatch.shapes(path, color, clip.clone()));
+    out.extend(edge.map(|edge| Shape {
+        clip,
+        ..Shape::stroked(path.clone(), edge)
+    }));
+    out
+}
+
+/// What was asked of the look of markers.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MarkerStyle {
+    /// Of the inside, if not that of the line.
+    pub fill: Option<Paint>,
+    /// Whether they are only outlines.
+    pub hollow: bool,
+    pub edge: Option<Paint>,
+    /// In points.
+    pub edge_width: Option<f64>,
 }
 
 /// The look of a marker.
@@ -374,7 +440,7 @@ impl Chart<'_> {
 
     fn draw(&self, out: &mut Vec<Shape>) {
         let mut marks = Marks::default();
-        if let Some(face) = self.ax.face {
+        if let Some(face) = self.face() {
             out.push(Shape::filled(Path::rect(self.rect), face));
         }
         if !self.ax.hide_axes {
@@ -416,6 +482,43 @@ impl Chart<'_> {
             x += width + SIDE_GAP;
         }
         self.words(out);
+    }
+
+    /// The colour behind the data, if there is one.
+    fn face(&self) -> Option<Color> {
+        let usual = || {
+            self.style
+                .face
+                .filter(|_| self.space.is_flat() && !self.ax.hide_axes)
+        };
+        self.ax.face.or_else(usual).filter(|c| c.a > 0)
+    }
+
+    /// The colour that the data is seen on.
+    pub(crate) fn behind(&self) -> Color {
+        self.face()
+            .filter(|c| c.a == 255)
+            .unwrap_or(self.style.paper)
+    }
+
+    /// Where words that are one of the artists are.
+    pub(crate) fn words_of(&self, text: &Text) -> Option<&artists::Set> {
+        let all = &self.ax.artists;
+        let i = all
+            .iter()
+            .position(|a| a.get::<Text>().is_some_and(|t| std::ptr::eq(t, text)))?;
+        let places = self.texts.get_or_init(|| artists::places(self, all));
+        places.get(i)?.as_ref()
+    }
+
+    /// The room that is taken left, above, right and below.
+    pub(super) fn margin(&self) -> [f64; 4] {
+        self.m.margin
+    }
+
+    /// Where the room under the chart ends.
+    pub(crate) fn bottom(&self) -> f64 {
+        self.rect.bottom() + self.m.margin[3]
     }
 
     /// Whether something covers the whole chart.
@@ -476,9 +579,13 @@ impl Chart<'_> {
         }
         // One grid is enough for charts that lie over each other.
         let free = !self.covered() && self.ax.over.is_none();
+        let usual = match self.style.grid_axes {
+            Some(axes) => axes.map(|wanted| free && wanted),
+            None => [free && (points || sideways), free && (points || !sideways)],
+        };
         let wanted = [
-            self.ax.x.grid.unwrap_or(free && (points || sideways)),
-            self.ax.y.grid.unwrap_or(free && (points || !sideways)),
+            self.ax.x.grid.unwrap_or(usual[0]),
+            self.ax.y.grid.unwrap_or(usual[1]),
         ];
         for i in 0..2 {
             let axis = self.ax.axis(i);
@@ -492,6 +599,7 @@ impl Chart<'_> {
                 (&self.m.minor[i], axis.minor_grid, 0.5),
                 (&self.m.ticks[i], wanted[i], 1.0),
             ];
+            let dash = &self.style.grid_dash;
             for (ticks, wanted, width) in rows {
                 let mut path = Path::new();
                 for t in ticks.iter().filter(|_| wanted) {
@@ -503,8 +611,13 @@ impl Chart<'_> {
                         Path::segment(Point::new(r.x, y), Point::new(r.right(), y))
                     });
                 }
-                if !path.is_empty() {
-                    out.push(Shape::stroked(path, Stroke::solid(color, width)));
+                let width = width * self.style.grid_width;
+                if !path.is_empty() && width > 0.0 && *dash != Dash::None {
+                    let line = Stroke {
+                        dash: dash.lengths(width),
+                        ..Stroke::solid(color, width)
+                    };
+                    out.push(Shape::stroked(path, line));
                 }
             }
         }
@@ -523,8 +636,11 @@ impl Chart<'_> {
         }
         let mut short = Vec::new();
         self.tick_marks(&mut short);
-        for shape in short.into_iter().chain(self.frame(self.covered())) {
+        for shape in short {
             marks.push(1.5, shape);
+        }
+        for (key, shape) in self.frame(self.covered()) {
+            marks.push(key, shape);
         }
     }
 
@@ -632,7 +748,7 @@ impl Chart<'_> {
             };
         }
         let halo = Stroke::solid(
-            self.style.paper.fade(f64::from(color.a) / 255.0),
+            self.behind().fade(f64::from(color.a) / 255.0),
             self.style.halo,
         );
         MarkerLook {
@@ -640,6 +756,44 @@ impl Chart<'_> {
             fill: Some(color),
             stroke: Some(halo),
         }
+    }
+
+    /// A marker as it was asked for.
+    pub fn marker_as(
+        &self,
+        as_asked: &MarkerStyle,
+        marker: Marker,
+        size: f64,
+        color: Color,
+    ) -> MarkerLook {
+        let mut look = self.marker(marker, size, color);
+        let paint = |paint: Paint| {
+            let alpha = f64::from(color.a) / 255.0;
+            match paint {
+                Paint::Fixed(color) => color,
+                Paint::Cycle(i) => self.style.look(i).color,
+            }
+            .fade(alpha)
+        };
+        let width = as_asked.edge_width;
+        if marker.is_lines() {
+            let color = as_asked.edge.map_or(color, paint);
+            look.stroke = Some(Stroke::solid(color, width.unwrap_or(1.6)));
+            return look;
+        }
+        if let Some(fill) = as_asked.fill {
+            look.fill = Some(paint(fill));
+        }
+        if as_asked.hollow {
+            look.fill = None;
+        }
+        // An edge of its own if one was asked for, or where the inside alone would not be seen in the colour of the series.
+        let hidden = look.fill.is_none_or(|c| c.a == 0) || as_asked.fill.is_some();
+        if as_asked.edge.is_some() || width.is_some() || hidden {
+            let color = as_asked.edge.map_or(color, paint);
+            look.stroke = Some(Stroke::solid(color, width.unwrap_or(1.2)));
+        }
+        look
     }
 
     /// Markers at many places, as [`place`](Self::place) gives them.
@@ -675,6 +829,21 @@ impl Chart<'_> {
         out.pop()
     }
 
+    /// A sample of an area for a legend: a square, or something wider if there is a pattern on it.
+    pub(crate) fn sample_area(
+        &self,
+        r: Rect,
+        fill: Color,
+        edge: Option<Stroke>,
+        hatch: Option<&Hatch>,
+        out: &mut Vec<Shape>,
+    ) {
+        let side = r.h.min(r.w);
+        let square = Rect::new(r.x + (r.w - side) / 2.0, r.y, side, r.h);
+        let path = Path::rect(if hatch.is_some() { r } else { square });
+        out.extend(area(&path, fill, edge, hatch, None, self));
+    }
+
     /// Everything that is written in a chart, and above it.
     fn words(&self, out: &mut Vec<Shape>) {
         let (r, m, style) = (self.rect, self.m, self.style);
@@ -688,8 +857,13 @@ impl Chart<'_> {
             _ => {}
         }
 
-        let color = self.ax.title_font.paint(style.ink, style);
-        write_lines(out, &m.title, r, m.title_top, self.ax.title_align, color);
+        let color = self
+            .ax
+            .title_font
+            .over(&style.fonts.title)
+            .paint(style.ink, style);
+        let align = self.ax.title_align.unwrap_or(style.title_align);
+        write_lines(out, &m.title, r, m.title_top, align, color);
         let all = &self.figure.axes;
         if let (Some(block), Some(legend)) = (&m.legend, legend::of_above(self.figure, self.number))
         {
@@ -755,7 +929,7 @@ impl Chart<'_> {
     pub(super) fn values_at_bars(&self, out: &mut Vec<Shape>) {
         let size = self.style.text_size;
         for artist in self.ax.artists.iter().filter(|a| a.common().visible) {
-            let Some(bars) = artist.get::<Bars>() else {
+            let Some(bars) = artist.get::<Bars>().filter(|b| b.labels.is_empty()) else {
                 continue;
             };
             let scale = self.limits.scale(usize::from(bars.sideways));

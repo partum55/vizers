@@ -11,6 +11,11 @@ impl Point {
     pub const fn new(x: f64, y: f64) -> Self {
         Self { x, y }
     }
+
+    /// So far to the right, and so far down.
+    pub fn moved(self, x: f64, y: f64) -> Self {
+        Self::new(self.x + x, self.y + y)
+    }
 }
 
 /// A rectangle by its left top corner.
@@ -43,6 +48,18 @@ impl Rect {
             && other.x < self.right()
             && self.y < other.bottom()
             && other.y < self.bottom()
+    }
+
+    /// The least one that both are in.
+    pub fn union(&self, other: &Self) -> Self {
+        let (x, y) = (self.x.min(other.x), self.y.min(other.y));
+        let (right, bottom) = (self.right(), self.bottom());
+        Self::new(
+            x,
+            y,
+            right.max(other.right()) - x,
+            bottom.max(other.bottom()) - y,
+        )
     }
 
     pub fn right(&self) -> f64 {

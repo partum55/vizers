@@ -192,9 +192,7 @@ def test_a_legend_names_things_that_are_not_drawn():
                 lines.Line2D([0], [0], color="blue", lw=4, label="a line"),
             ]
             ax.legend(handles=handles)
-        out = io.BytesIO()
-        ax.figure.savefig(out, format="svg")
-        return ax, out.getvalue().decode()
+        return ax, ax.figure._core.file("svg").decode()
 
     (bare, before), (named, after) = draw(False), draw(True)
     assert named.get_xlim() == bare.get_xlim() and named.get_ylim() == bare.get_ylim()
@@ -234,7 +232,7 @@ def test_what_vizers_does_not_take_is_said():
         lambda: ax.add_artist(object()): TypeError,
         lambda: ax.add_line(line): ValueError,
         lambda: ax.sharex(plt.figure().add_subplot()): ValueError,
-        lambda: patches.Rectangle((0, 0), 1, 1, hatch="/"): TypeError,
+        lambda: patches.Rectangle((0, 0), 1, 1, capstyle="round"): TypeError,
         lambda: lines.Line2D([0, 1], [0]).get_color(): RuntimeError,
         lambda: ax.add_line(lines.Line2D([0, 1], [0])): ValueError,
         lambda: ax.imshow([[1, 9]], norm=colors.FuncNorm((lambda v: (v - 5) ** 2, None))): ValueError,

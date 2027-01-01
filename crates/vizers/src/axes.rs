@@ -15,7 +15,8 @@ use crate::style::{Dash, Look, Style, Turn};
 #[derive(Clone, Debug, Default)]
 pub struct Axes {
     pub title: String,
-    pub title_align: Align,
+    /// `None` leaves it to the style.
+    pub title_align: Option<Align>,
     pub title_font: Font,
     /// Points between the title and the chart or its legend.
     pub title_gap: Option<f64>,
@@ -30,9 +31,11 @@ pub struct Axes {
     /// How long one unit of `y` is, in units of `x`; `None` fills the room that there is. 1 makes circles round.
     pub aspect: Option<f64>,
     /// The lines around the chart: at the left, at the right, below and above.
-    pub frame: [Edge; 4],
+    pub frame: [Spine; 4],
     /// Charts with more are drawn over those with less. Of two with the same the later one is above.
     pub zorder: f64,
+    /// How high the chart is, in widths of it, whatever its units are; it goes before [`aspect`](Self::aspect). 1 is a square.
+    pub box_aspect: Option<f64>,
     /// Whether the grid is over the data, and not behind it.
     pub grid_over: bool,
     /// Cycles of its own, each from a series on.
@@ -43,8 +46,8 @@ pub struct Axes {
     pub(crate) share: [Option<usize>; 2],
     /// The axes over which this one lies.
     pub(crate) over: Option<Over>,
-    pub place: Spot,
-    /// The [`Panel`](crate::Panel) that it is in, or `None` for the figure itself.
+    pub place: Site,
+    /// The [`Subfigure`](crate::Subfigure) that it is in, or `None` for the figure itself.
     pub panel: Option<usize>,
     /// Takes up its place, and shows nothing.
     pub hidden: bool,
@@ -58,7 +61,7 @@ pub struct Axes {
 
 /// One of the lines around a chart. The numbers of an axis go with the line at their side.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Edge {
+pub struct Spine {
     /// Whether it is drawn; `None` leaves it to the style, which has one line under the chart at most.
     pub shown: Option<bool>,
     pub color: Option<Color>,
@@ -93,7 +96,7 @@ pub(crate) struct Over {
 
 /// Where a chart is.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Spot {
+pub enum Site {
     /// Among others, with room for all that is written around them.
     Cell(Cell),
     /// Exactly here, in parts of the panel that it is in, from its left top corner. What is written around it may cover others.
@@ -102,13 +105,13 @@ pub enum Spot {
     Inset(Inset),
 }
 
-impl Default for Spot {
+impl Default for Site {
     fn default() -> Self {
         Self::Cell(Cell::default())
     }
 }
 
-impl From<Cell> for Spot {
+impl From<Cell> for Site {
     fn from(cell: Cell) -> Self {
         Self::Cell(cell)
     }
@@ -224,7 +227,7 @@ impl Axes {
     /// The cell of a grid that it is in, if it has no place of its own.
     pub fn cell(&self) -> Option<Cell> {
         match self.place {
-            Spot::Cell(cell) => Some(cell),
+            Site::Cell(cell) => Some(cell),
             _ => None,
         }
     }

@@ -167,6 +167,19 @@ class Axes3D:
 
     # ------------------------------------------------------------------------------------------------------- axes
 
+    def text(self, x, y, z, s, zdir=None, **given):
+        """Words at a point in space. They always face the reader."""
+        if zdir is not None:
+            raise NotImplementedError("words in space face the reader: vizers has no zdir of text")
+        return self._text_at((x, y, float(z), "data", "data"), s, given)
+
+    text3D = text
+
+    def text2D(self, x, y, s, **given):
+        """Words on the page, at parts of the chart: `transform=ax.transAxes` is what they have by themselves."""
+        given.pop("transform", None)
+        return self._text_at((x, y, 0.0, "axes fraction", "axes fraction"), s, given)
+
     def set_zlabel(self, label, **rest):
         only("set_zlabel", rest)
         self._axis(2, "label", str(label))

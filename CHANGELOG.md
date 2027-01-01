@@ -26,6 +26,12 @@ All notable changes to this project will be documented in this file.
   install.
 - From Rust everything that Python has: shared axes of a grid, formats such as `"r--o"`, outputs in another style or on a
   background, norms and colour maps by name, names of boxes and violins, and matplotlib's setters.
+- Formulas between dollar signs in all words, without LaTeX, and letters of other sizes, weights, slants and colours.
+- `text`, `annotate` with arrows and boxes, `arrow` and `figtext`. Notes find a free place beside their points.
+- Lines and bands at a value: `axhline`, `axvline`, `axline`, `axhspan`, `axvspan`, `hlines`, `vlines`; `fill` and `broken_barh`.
+- `bar_label`, `pie_label`, `table`, `quiverkey`, error bars and names of bars, and patterns on all areas with `hatch`.
+- Legends with handles of your own, columns, a title and a place beside the chart, and one for a whole figure.
+- Markers with an inside, an edge and a step of their own, 17 more of them, and dashes that begin where you say.
 - A test that draws the same charts from Rust and from Python, and compares the files.
 - Shapes in the numbers of the axes: `vizers.patches` with `Rectangle`, `Circle`, `Ellipse`, `Polygon`, `Wedge`, `Arc` and
   `RegularPolygon`, and `ax.add_patch`.
@@ -34,7 +40,15 @@ All notable changes to this project will be documented in this file.
 - Markers with a face and an edge of their own and only at some points (`markevery`), `drawstyle`, a cycle of looks for one
   chart (`set_prop_cycle`), a grid over the data (`set_axisbelow(False)`), and `sharex` and `sharey` between any two charts.
 - `AsinhNorm`, `FuncNorm`, `from_levels_and_colors`, and functions of `vizers.colors` such as `to_rgb`, `to_hex` and `rgb_to_hsv`.
-- `ArtistAnimation`.
+- PDF with text that can be selected, in Cyrillic too, and `PdfPages`; EPS and PostScript, JPEG, TIFF and WebP; `metadata`.
+- `rcParams`, `rc`, `rc_context`, `rcdefaults` and `cycler`, and in Rust `Settings`. Styles in `.mplstyle` files that both languages
+  read, and matplotlib's styles by their names.
+- `GridSpec`, `subplot_mosaic`, `subplot2grid`, `subfigures`, `add_axes`, `inset_axes`, and `indicate_inset_zoom`.
+- Colour bars at all sides, for several charts, in axes of their own, and for a `ScalarMappable` alone.
+- Windows with `plt.show()` and `figure.show()`: move, zoom, turn charts in space, play animations.
+- `ArtistAnimation`, `to_jshtml`, `to_html5_video`, `pause`, and animations as `.html` that plays by itself.
+- `spines`, colours behind a chart and a figure, `set_box_aspect`, `imread` and `imsave`.
+- 27 more colour maps, among them `tab10`, `Set2`, `coolwarm` and `twilight`, and names of colours in groups.
 - `docs/matplotlib.toml`: every public name of matplotlib, with what vizers has of it, checked by a test.
 
 ### Changed
@@ -46,4 +60,6 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- `linewidth` before `edgecolor` among the arguments of a bar is no longer lost.
+- The offset of `linestyle=(offset, (dash, gap))` is no longer ignored.
 - `plot(x, y, "steelblue")`: a format may be the name of a colour.

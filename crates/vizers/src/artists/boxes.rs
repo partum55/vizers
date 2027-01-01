@@ -1,13 +1,14 @@
 use super::group::{self, Row, edge, on};
-use super::{Artist, Common, Scope, common_setters, one_or_each, pick, same_length};
+use super::{Artist, Common, Scope, common_setters, one_or_each, pick, pick_hatch, same_length};
 use crate::axes::Axes;
 use crate::color::{Color, Paint};
 use crate::error::Result;
 use crate::geom::{Path, Point, Rect};
-use crate::layout::{Chart, Extent, Marks};
+use crate::hatch::Hatch;
+use crate::layout::{Chart, Extent, MarkerStyle, Marks};
 use crate::scene::{Shape, Stroke};
 use crate::stat::{BoxStats, Whiskers, box_stats};
-use crate::style::Marker;
+use crate::style::{Dash, Marker};
 
 /// Box plots, one for each group of values: a box over the middle half with a line at the median, whiskers, and points for
 /// what is beyond them.
@@ -47,6 +48,22 @@ pub struct Boxes {
     pub median_color: Option<Paint>,
     pub median_width: Option<f64>,
     pub outlier_color: Option<Paint>,
+    /// Of the whiskers, the lines at their ends and the medians, where that is not the look of the box.
+    pub whisker_look: LineLook,
+    pub cap_look: LineLook,
+    pub median_dash: Dash,
+    /// How long the lines at the ends of the whiskers are, in units of the axis: one for all or one for each.
+    pub cap_width: Vec<f64>,
+    /// Whether the mean is a line across the box.
+    pub mean_line: bool,
+    pub mean_look: LineLook,
+    pub mean_marker: Option<Marker>,
+    pub mean_size: Option<f64>,
+    pub mean_markers: MarkerStyle,
+    /// Whether the boxes themselves are drawn.
+    pub bodies: bool,
+    /// One for all boxes, or one for each.
+    pub hatches: Vec<Option<Hatch>>,
     /// Of the outliers.
     pub marker: Option<Marker>,
     pub marker_size: Option<f64>,
@@ -54,6 +71,27 @@ pub struct Boxes {
 }
 
 common_setters!(Boxes);
+
+/// The look of some lines of a box plot, where it is not that of its outline.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LineLook {
+    pub color: Option<Paint>,
+    pub width: Option<f64>,
+    pub dash: Dash,
+}
+
+impl LineLook {
+    fn stroke(&self, usual: &Stroke, chart: &Chart, common: &Common) -> Option<Stroke> {
+        let width = self.width.unwrap_or(usual.width);
+        let color = self
+            .color
+            .map_or(usual.color, |c| chart.color(Some(c), common));
+        (self.dash != Dash::None && width > 0.0).then(|| Stroke {
+            dash: self.dash.lengths(width),
+            ..Stroke::solid(color, width)
+        })
+    }
+}
 
 impl Boxes {
     /// What was found in each group.
@@ -125,6 +163,7 @@ impl Axes {
         let stats = stats.collect::<Result<_>>()?;
         let common = self.common(2.0);
         let (width, colors, line_width, median_color, median_width) = Default::default();
+        let (whisker_look, cap_look, mean_look, mean_markers) = Default::default();
         Ok(self.add(Boxes {
             at: (1..=groups.len()).map(|i| i as f64).collect(),
             names: Vec::new(),
@@ -146,6 +185,17 @@ impl Axes {
             median_color,
             median_width,
             outlier_color: None,
+            whisker_look,
+            cap_look,
+            median_dash: Dash::Solid,
+            cap_width: Vec::new(),
+            mean_line: false,
+            mean_look,
+            mean_marker: None,
+            mean_size: None,
+            mean_markers,
+            bodies: true,
+            hatches: Vec::new(),
             marker: None,
             marker_size: None,
             common,
@@ -214,35 +264,44 @@ impl Artist for Boxes {
                     .into_iter()
                     .map(|(d, v)| row.turn(at + d, v)),
             );
-            let mut push = |path: Path, fill: Option<Color>, stroke: Option<Stroke>| {
-                marks.push(
-                    key,
-                    Shape {
-                        at: vec![Point::default()],
-                        fill,
-                        stroke,
-                        clip: clip.clone(),
-                        ..Shape {
-                            path,
-                            ..Shape::default()
-                        }
-                    },
-                );
-            };
+            let push =
+                |marks: &mut Marks, path: Path, fill: Option<Color>, stroke: Option<Stroke>| {
+                    marks.push(
+                        key,
+                        Shape {
+                            at: vec![Point::default()],
+                            fill,
+                            stroke,
+                            clip: clip.clone(),
+                            ..Shape {
+                                path,
+                                ..Shape::default()
+                            }
+                        },
+                    );
+                };
             let through = |line: &[[f64; 2]]| {
                 let mut path = Path::new();
                 path.line_through(&row.points(chart, line));
                 path
             };
 
-            let mut whiskers = Path::new();
+            let (mut whiskers, mut caps) = (Path::new(), Path::new());
+            let cap = pick(&self.cap_width, i).map_or(half / 2.0, |w| w / 2.0);
             for (from, to) in [(s.q1, s.whisker_low), (s.q3, s.whisker_high)] {
                 whiskers.extend(through(&[[at, from], [at, to]]));
                 if self.caps {
-                    whiskers.extend(through(&[[at - half / 2.0, to], [at + half / 2.0, to]]));
+                    caps.extend(through(&[[at - cap, to], [at + cap, to]]));
                 }
             }
-            push(whiskers, None, Some(line.clone()));
+            let whisker = self.whisker_look.stroke(&line, chart, &self.common);
+            push(marks, whiskers, None, whisker);
+            push(
+                marks,
+                caps,
+                None,
+                self.cap_look.stroke(&line, chart, &self.common),
+            );
 
             let waist = if self.notch { half / 2.0 } else { half };
             let mut side = vec![[half, s.q1], [half, s.q3]];
@@ -261,20 +320,32 @@ impl Artist for Boxes {
             } else {
                 (None, Some(line.clone()))
             };
-            push(body, fill, line_around);
+            let hatch = pick_hatch(&self.hatches, i);
+            if self.bodies && hatch.is_some() {
+                let fill = fill.unwrap_or(area.fade(0.0));
+                marks.area(key, &body, fill, line_around, hatch, clip.clone(), chart);
+            } else if self.bodies {
+                push(marks, body, fill, line_around);
+            }
 
             // On a full box the median is cut out; where the box has no height there is nothing to cut it from.
-            let solid = self.filled && s.q3 > s.q1;
+            let solid = self.filled && self.bodies && s.q3 > s.q1;
             let median = self
                 .median_color
                 .map_or(if solid { on(chart, area) } else { line.color }, |c| {
                     chart.color(Some(c), &self.common)
                 });
-            let median = Stroke::solid(median, self.median_width.unwrap_or(chart.style.line_width));
+            let width = self.median_width.unwrap_or(chart.style.line_width);
+            let median = Stroke {
+                dash: self.median_dash.lengths(width),
+                ..Stroke::solid(median, width)
+            };
+            let median = (self.median_dash != Dash::None).then_some(median);
             push(
+                marks,
                 through(&[[at - waist, s.median], [at + waist, s.median]]),
                 None,
-                Some(median),
+                median,
             );
 
             if self.outliers {
@@ -290,9 +361,39 @@ impl Artist for Boxes {
                 let places = shown.filter_map(|&v| row.place(chart, at, v, key));
                 chart.markers(&look, places.collect(), marks);
             }
-            if self.mean {
+            if self.mean && self.mean_line {
+                let color = if solid { on(chart, area) } else { line.color };
+                let usual = Stroke::solid(color, line.width);
+                let mut look = self.mean_look.clone();
+                if look == LineLook::default() {
+                    look.dash = Dash::Dashed;
+                }
+                let stroke = look.stroke(&usual, chart, &self.common);
+                push(
+                    marks,
+                    through(&[[at - half, s.mean], [at + half, s.mean]]),
+                    None,
+                    stroke,
+                );
+            } else if self.mean
+                && (self.mean_marker.is_some() || self.mean_markers != MarkerStyle::default())
+            {
+                let size = self.mean_size.unwrap_or(0.9 * chart.style.marker_size);
+                let color = self
+                    .mean_look
+                    .color
+                    .map_or(line.color, |c| chart.color(Some(c), &self.common));
+                let marker = self.mean_marker.unwrap_or(Marker::Diamond);
+                let look = chart.marker_as(&self.mean_markers, marker, size, color);
+                let place = row.place(chart, at, s.mean, key);
+                chart.markers(&look, place.into_iter().collect(), marks);
+            } else if self.mean {
                 // White with an edge, so that it is seen on the box and beside it.
-                let mut look = chart.marker(Marker::Diamond, 0.9 * chart.style.marker_size, area);
+                let mut look = chart.marker(
+                    Marker::Diamond,
+                    self.mean_size.unwrap_or(0.9 * chart.style.marker_size),
+                    area,
+                );
                 look.fill = Some(chart.style.paper);
                 look.stroke = Some(Stroke::solid(line.color, 1.2));
                 let place = row.place(chart, at, s.mean, key);
@@ -303,6 +404,11 @@ impl Artist for Boxes {
 
     fn sample(&self, chart: &Chart, area: Rect, out: &mut Vec<Shape>) {
         let paint = self.colors.first().copied();
+        let hatch = pick_hatch(&self.hatches, 0);
+        if let (true, Some(_)) = (self.filled, hatch) {
+            let fill = chart.area_color(paint, &self.common);
+            return chart.sample_area(area, fill, None, hatch, out);
+        }
         let square = Rect::new(area.x + (area.w - area.h) / 2.0, area.y, area.h, area.h);
         let (path, line) = (Path::rect(square), chart.color(paint, &self.common));
         out.push(if self.filled {

@@ -1,13 +1,14 @@
 use std::path::Path as FilePath;
 
-use crate::axes::{Align, Axes, Cell, Inset, Over, Places, Spot};
+use crate::artists::Text;
+use crate::axes::{Align, Axes, Cell, Inset, Over, Places, Site};
 use crate::axis::{Axis, AxisSide, Mark};
 use crate::backend::{About, FileFormat};
 use crate::color::Color;
 use crate::error::{Error, Result};
 use crate::font::Font;
 use crate::geom::Rect;
-use crate::grid::{Gaps, GridSpec, Panel, tiles};
+use crate::grid::{Gaps, GridSpec, Subfigure, tiles};
 use crate::layout::{self, Limits};
 use crate::legend::Legend;
 use crate::scale::{Scale, Warp};
@@ -107,9 +108,11 @@ pub struct Figure {
     pub spacing: Gaps,
     /// The colour behind all charts; `None` is transparent.
     pub face: Option<Color>,
+    /// What is written on it, over the charts.
+    pub texts: Vec<Text>,
     pub axes: Vec<Axes>,
     /// Parts of the page that divide their own room.
-    pub panels: Vec<Panel>,
+    pub panels: Vec<Subfigure>,
 }
 
 impl Default for Figure {
@@ -126,6 +129,7 @@ impl Default for Figure {
             legend: None,
             spacing: Gaps::default(),
             face: None,
+            texts: Vec::new(),
             axes: Vec::new(),
             panels: Vec::new(),
         }
@@ -172,8 +176,8 @@ impl Figure {
         Ok(figure)
     }
 
-    /// Another chart, in a cell of a [`GridSpec`] or at a [`Spot`] of its own.
-    pub fn add_axes(&mut self, place: impl Into<Spot>) -> &mut Axes {
+    /// Another chart, in a cell of a [`GridSpec`] or at a [`Site`] of its own.
+    pub fn add_axes(&mut self, place: impl Into<Site>) -> &mut Axes {
         self.axes.push(Axes {
             place: place.into(),
             ..Axes::default()
@@ -191,7 +195,7 @@ impl Figure {
         if view != View::Flat {
             return Err(Error::value("a chart can't lie over one in space"));
         }
-        let ax = self.add_axes(Spot::Inset(Inset {
+        let ax = self.add_axes(Site::Inset(Inset {
             of,
             rect,
             marked: false,
@@ -201,7 +205,7 @@ impl Figure {
     }
 
     /// Another part of the page that divides its own room, and its number. Charts are put into it by [`Axes::panel`].
-    pub fn add_panel(&mut self, panel: Panel) -> Result<usize> {
+    pub fn add_panel(&mut self, panel: Subfigure) -> Result<usize> {
         if panel.parent.is_some_and(|p| p >= self.panels.len()) {
             return Err(Error::value("the figure has no such panel"));
         }
@@ -242,9 +246,9 @@ impl Figure {
     pub(crate) fn part_of(&self, ax: &Axes) -> (f64, f64) {
         let size = |cell: Cell| (cell.columns.1 - cell.columns.0, cell.rows.1 - cell.rows.0);
         let (mut w, mut h) = match ax.place {
-            Spot::Cell(cell) => size(cell),
-            Spot::At(rect) => (rect.w, rect.h),
-            Spot::Inset(inset) => (0.5 * inset.rect.w, 0.5 * inset.rect.h),
+            Site::Cell(cell) => size(cell),
+            Site::At(rect) => (rect.w, rect.h),
+            Site::Inset(inset) => (0.5 * inset.rect.w, 0.5 * inset.rect.h),
         };
         let mut panel = ax.panel;
         while let Some((i, p)) = panel.and_then(|i| self.panels.get(i).map(|p| (i, p))) {

@@ -1,7 +1,7 @@
 //! Scales, dates, second axes and polar charts, as a Rust program asks for them.
 
 use vizers::{
-    Axis, AxisSide, Date, Edge, EdgeAt, Figure, Rhythm, Scale, Scene, Style, Ticks, Unit, Warp,
+    Axis, AxisSide, Date, EdgeAt, Figure, Rhythm, Scale, Scene, Spine, Style, Ticks, Unit, Warp,
     Words, Writing, Zone,
 };
 
@@ -185,10 +185,10 @@ fn lines_around_go_where_they_are_told() {
     let mut figure = line([-1, 1], [-1, 1]);
     let before = figure.places()[0];
     for edge in [0, 2] {
-        figure.ax(0).frame[edge] = Edge {
+        figure.ax(0).frame[edge] = Spine {
             shown: Some(true),
             at: EdgeAt::Value(0.0),
-            ..Edge::default()
+            ..Spine::default()
         };
     }
     // The numbers are inside now, and the chart has their room.

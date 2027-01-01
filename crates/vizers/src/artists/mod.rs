@@ -6,6 +6,7 @@
 
 mod areas;
 mod arrows;
+mod bar_labels;
 mod bars;
 mod bars3;
 mod boxes;
@@ -13,40 +14,54 @@ mod contours;
 mod error_bars;
 mod gone;
 mod group;
+mod guides;
 mod heat;
 mod line;
 mod patch;
+mod patches;
 mod pie;
 mod scale;
 mod scatter;
+mod segments;
 mod stems;
 mod surface;
+mod table;
+mod text;
 mod violins;
 
 use std::any::Any;
 use std::fmt::Debug;
 
 pub use areas::Area;
-pub use arrows::{Arrows, Length, Pivot};
+pub use arrows::{ArrowKey, Arrows, KeyGround, KeySide, Length, Pivot};
+pub use bar_labels::BarLabels;
 pub use bars::Bars;
 pub use bars3::Bars3;
-pub use boxes::Boxes;
+pub use boxes::{Boxes, LineLook};
 pub use contours::{Contours, Levels, LineLabels};
 pub use error_bars::ErrorBars;
 use gone::Gone;
+pub(crate) use group::{ink_on, on};
+pub use guides::{Endless, Guide, Toward};
 pub use heat::{Blend, Heat};
 pub use line::{Every, Line};
 pub use patch::Patch;
-pub use pie::{Pie, PieLabels, Wedge};
-pub use scale::{ColorBar, Shaded, Shades};
+pub use patches::{Patches, Pointer};
+pub use pie::{Pie, PieLabels, Wedge, WedgeWords};
+pub use scale::{ColorBar, ColorScale, Edge, Shaded, Shades};
 pub use scatter::Scatter;
+pub use segments::Segments;
 pub use stems::Stems;
 pub use surface::{Sheet, Surface, Wires};
+pub use table::{Table, TableCell, TablePlace};
+pub use text::{Across, Ground, Panel, PanelShape, Spot, Text, Up};
+pub(crate) use text::{Set, on_figure, places};
 pub use violins::{Side, Violins};
 
 use crate::axes::Axes;
 use crate::error::{Error, Result};
-use crate::geom::Rect;
+use crate::geom::{Point, Rect};
+use crate::hatch::Hatch;
 use crate::layout::{Chart, Extent, Limits, Marks};
 use crate::scale::Scale;
 use crate::scene::Shape;
@@ -108,8 +123,18 @@ pub trait Artist: Object + Debug + Send + Sync {
         false
     }
 
-    /// The room that it needs beside the chart, such as for a colour bar.
+    /// The bar of its colours, if it has one.
+    fn bar(&self) -> Option<&ColorBar> {
+        None
+    }
+
+    /// The room that it needs beside the chart, such as for a colour bar. It is for the height of a bar that lies.
     fn side(&self, _style: &Style) -> f64 {
+        0.0
+    }
+
+    /// The room that it needs under everything that is written below a chart of this width, such as for a table.
+    fn below(&self, _style: &Style, _width: f64) -> f64 {
         0.0
     }
 
@@ -132,6 +157,17 @@ pub trait Artist: Object + Debug + Send + Sync {
     ) -> Option<Box<dyn Artist>> {
         None
     }
+
+    /// Whether it says something about the chart and is not its data, such as words or a line at a limit.
+    fn is_note(&self) -> bool {
+        false
+    }
+
+    /// What words that look for a place should not cover, as boxes on the page.
+    fn obstacles(&self, _chart: &Chart, _out: &mut Vec<Rect>) {}
+
+    /// The middles of its markers on the page. Words beside one of them are read as its name.
+    fn points(&self, _chart: &Chart, _out: &mut Vec<Point>) {}
 
     /// Draws into that room.
     fn draw_side(&self, _chart: &Chart, _area: Rect, _out: &mut Vec<Shape>) {}
@@ -199,6 +235,17 @@ pub struct Common {
 }
 
 impl Common {
+    /// That of something that is not one of the series, and takes no look from the cycle.
+    pub fn plain(zorder: f64) -> Self {
+        Self {
+            label: String::new(),
+            alpha: 1.0,
+            zorder,
+            visible: true,
+            series: 0,
+        }
+    }
+
     pub fn is_named(&self) -> bool {
         self.visible && !self.label.is_empty() && !self.label.starts_with('_')
     }
@@ -267,6 +314,14 @@ pub(crate) fn pick<T: Copy>(values: &[T], i: usize) -> Option<T> {
         values.first().copied()
     } else {
         values.get(i).copied()
+    }
+}
+
+/// The same for patterns, where some may have none.
+pub(crate) fn pick_hatch(hatches: &[Option<Hatch>], i: usize) -> Option<&Hatch> {
+    match hatches {
+        [one] => one.as_ref(),
+        each => each.get(i)?.as_ref(),
     }
 }
 

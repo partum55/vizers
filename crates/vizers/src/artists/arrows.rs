@@ -1,15 +1,17 @@
-use super::scale::{Shaded, Shades};
+use super::scale::{ColorBar, Shaded, Shades};
 use super::{Artist, Common, Scope, common_setters, same_length};
 use crate::axes::Axes;
 use crate::color::Paint;
 use crate::data::Data;
 use crate::error::{Error, Result};
+use crate::font::Font;
 use crate::geom::{Path, Point, Rect};
-use crate::layout::{Chart, Extent, Marks};
+use crate::layout::{Chart, Extent, Limits, Marks};
 use crate::matrix::Matrix;
 use crate::norm::Norm;
 use crate::scene::Shape;
 use crate::style::Style;
+use crate::text::{self, Weight};
 
 /// An arrow at each place, such as the wind on a map.
 #[derive(Clone, Debug)]
@@ -28,6 +30,8 @@ pub struct Arrows {
     /// A number for each arrow that decides its colour.
     numbers: Option<Vec<f64>>,
     shades: Shades,
+    /// Arrows beside the chart that say how long one of a known size is.
+    pub keys: Vec<ArrowKey>,
     pub common: Common,
 }
 
@@ -57,6 +61,61 @@ pub enum Pivot {
 
 common_setters!(Arrows);
 
+/// An arrow of a known size with words beside it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ArrowKey {
+    pub size: f64,
+    pub words: String,
+    /// Where its middle is, and what that is counted in. By itself it is in parts of the chart, from its left bottom corner.
+    pub at: [f64; 2],
+    pub of: KeyGround,
+    /// Where it points, in degrees against the clock.
+    pub angle: f64,
+    /// Where the words are.
+    pub side: KeySide,
+    /// Between the words and the arrow, in points.
+    pub gap: Option<f64>,
+    pub color: Option<Paint>,
+    pub font: Font,
+}
+
+/// What the place of a key is counted in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum KeyGround {
+    #[default]
+    Chart,
+    Data,
+    /// Parts of the whole figure.
+    Figure,
+}
+
+/// On which side of its arrow the words of a key are.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum KeySide {
+    Above,
+    Below,
+    Left,
+    #[default]
+    Right,
+}
+
+impl ArrowKey {
+    /// A key above the right end of the chart.
+    pub fn new(size: f64, words: impl Into<String>) -> Self {
+        Self {
+            size,
+            words: words.into(),
+            at: [0.9, 1.05],
+            of: KeyGround::default(),
+            angle: 0.0,
+            side: KeySide::default(),
+            gap: None,
+            color: None,
+            font: Font::default(),
+        }
+    }
+}
+
 impl Arrows {
     pub fn color(&mut self, color: impl Into<Paint>) -> &mut Self {
         self.color = Some(color.into());
@@ -77,6 +136,71 @@ impl Arrows {
         same_length(("x", self.x.len()), ("V", v.len()))?;
         (self.u, self.v) = (u, v);
         Ok(())
+    }
+
+    /// Says beside the chart how long an arrow of this size is.
+    pub fn key(&mut self, key: ArrowKey) -> &mut Self {
+        self.keys.push(key);
+        self
+    }
+
+    fn longest(&self) -> f64 {
+        let sizes = self.u.iter().zip(&self.v).map(|(u, v)| u.hypot(*v));
+        sizes.filter(|s| s.is_finite()).fold(0.0, f64::max)
+    }
+
+    /// How long an arrow of this size is on a chart of `w` by `h` points.
+    fn long(&self, size: f64, limits: &Limits, (w, h): (f64, f64)) -> f64 {
+        match self.length {
+            Length::Auto => {
+                let apart = (w * h / self.x.len().max(1) as f64).sqrt();
+                0.9 * apart * size / self.longest().max(f64::MIN_POSITIVE)
+            }
+            Length::PerUnit(scale) => {
+                size / scale * w / (limits.ends[0].1 - limits.ends[0].0).abs()
+            }
+            Length::PerWidth(scale) => w * size / scale,
+            Length::PerHeight(scale) => h * size / scale,
+            Length::PerInch(scale) => 72.0 * size / scale,
+        }
+    }
+
+    /// The arrow of a key, its words, and where those start, from the left top corner of a chart of this size.
+    fn lay_out_key(
+        &self,
+        key: &ArrowKey,
+        limits: &Limits,
+        style: &Style,
+        (w, h): (f64, f64),
+        page: Rect,
+    ) -> (Point, Point, text::Line, Point) {
+        let at = match key.of {
+            KeyGround::Data => Point::new(
+                limits.unit(0, key.at[0]) * w,
+                h - limits.unit(1, key.at[1]) * h,
+            ),
+            KeyGround::Chart => Point::new(key.at[0] * w, h - key.at[1] * h),
+            KeyGround::Figure => Point::new(
+                page.x + key.at[0] * page.w,
+                page.bottom() - key.at[1] * page.h,
+            ),
+        };
+        let long = self.long(key.size, limits, (w, h));
+        let (sin, cos) = key.angle.to_radians().sin_cos();
+        let by = Point::new(long * cos, -long * sin);
+        let tail = Point::new(at.x - by.x / 2.0, at.y - by.y / 2.0);
+        let size = key.font.points(style.text_size, style);
+        let line = key.font.line(&key.words, size, Weight::Regular, style);
+        let gap = key.gap.unwrap_or(0.45 * size);
+        let (half_w, half_h) = (by.x.abs() / 2.0, by.y.abs() / 2.0);
+        let middle = at.y + line.middle();
+        let words = match key.side {
+            KeySide::Above => Point::new(at.x - line.width / 2.0, at.y - half_h - gap - line.fall),
+            KeySide::Below => Point::new(at.x - line.width / 2.0, at.y + half_h + gap + line.rise),
+            KeySide::Left => Point::new(at.x - half_w - gap - line.width, middle),
+            KeySide::Right => Point::new(at.x + half_w + gap, middle),
+        };
+        (tail, by, line, words)
     }
 
     /// From tail to tip on the page, where one unit of `u` is `unit` points if it is not along the axes.
@@ -190,6 +314,7 @@ impl Axes {
             width,
             numbers,
             shades: Shades::for_marks(&[])?,
+            keys: Vec::new(),
             common,
         }))
     }
@@ -287,6 +412,26 @@ impl Artist for Arrows {
             };
             marks.push(key, Shape::filled(arrow(tail, by, width), color));
         }
+        for key in self.keys.iter().filter(|_| chart.space.is_flat()) {
+            let r = chart.rect;
+            let page = Rect::new(-r.x, -r.y, chart.page.w, chart.page.h);
+            let (tail, by, line, at) =
+                self.lay_out_key(key, chart.limits, chart.style, (r.w, r.h), page);
+            let color = match (key.color, &self.numbers) {
+                (None, Some(_)) => chart.style.ink.fade(self.common.alpha),
+                (paint, _) => chart.color(paint.or(self.color), &self.common),
+            };
+            let tail = Point::new(r.x + tail.x, r.y + tail.y);
+            let order = self.common.zorder + 0.5;
+            marks.push(order, Shape::filled(arrow(tail, by, width), color));
+            let ink = key.font.paint(chart.style.muted, chart.style);
+            if let Some(words) = line.shape(ink) {
+                marks.push(
+                    order,
+                    words.moved(1.0, 0.0, Point::new(r.x + at.x, r.y + at.y)),
+                );
+            }
+        }
     }
 
     fn sample(&self, chart: &Chart, area: Rect, out: &mut Vec<Shape>) {
@@ -308,6 +453,31 @@ impl Artist for Arrows {
 
     fn wants_full_grid(&self) -> bool {
         true
+    }
+
+    fn room(&self, limits: &Limits, style: &Style, (w, h): (f64, f64)) -> [f64; 4] {
+        let mut room = [0.0_f64; 4];
+        for key in self.keys.iter().filter(|k| k.of != KeyGround::Figure) {
+            let page = Rect::default();
+            let (tail, by, line, at) = self.lay_out_key(key, limits, style, (w, h), page);
+            let head = 1.7 * style.line_width;
+            let xs = [tail.x, tail.x + by.x, at.x, at.x + line.width];
+            let ys = [
+                tail.y,
+                tail.y + by.y,
+                at.y - line.rise + head,
+                at.y + line.fall - head,
+            ];
+            for (x, y) in xs.into_iter().zip(ys) {
+                let reach = [-x, head - y, x - w, y + head - h];
+                (0..4).for_each(|i| room[i] = room[i].max(reach[i]));
+            }
+        }
+        room
+    }
+
+    fn bar(&self) -> Option<&ColorBar> {
+        self.shades.bar.as_ref()
     }
 
     fn side(&self, style: &Style) -> f64 {

@@ -2,7 +2,7 @@
 
 use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
-use vizers::{Color, Gaps, GridSpec, Handle, Inset, Legend, Panel, Rect, Sample, Spot, tiles};
+use vizers::{Color, Gaps, GridSpec, Inset, Rect, Site, Subfigure, tiles};
 
 use crate::Figure;
 use crate::axes::guarded;
@@ -10,9 +10,6 @@ use crate::convert::{fixed, wrong};
 
 /// Heights of the rows, widths of the columns, and the rows and columns of a cell.
 type Cell = (Vec<f64>, Vec<f64>, (usize, usize), (usize, usize));
-
-/// Series by their chart and artist, with their names.
-type Names = Option<Vec<(usize, usize, String)>>;
 
 fn cell((heights, widths, rows, columns): Cell) -> PyResult<vizers::Cell> {
     GridSpec { heights, widths }
@@ -36,7 +33,7 @@ pub fn parts(c: Color) -> (f64, f64, f64, f64) {
 }
 
 impl Figure {
-    fn panel(&mut self, i: usize) -> PyResult<&mut Panel> {
+    pub fn panel(&mut self, i: usize) -> PyResult<&mut Subfigure> {
         self.0
             .panels
             .get_mut(i)
@@ -50,7 +47,7 @@ impl Figure {
         })
     }
 
-    fn put(&mut self, spot: Spot, panel: Option<usize>) -> PyResult<usize> {
+    fn put(&mut self, spot: Site, panel: Option<usize>) -> PyResult<usize> {
         if let Some(i) = panel {
             self.panel(i)?;
         }
@@ -70,7 +67,7 @@ impl Figure {
     /// Another chart at a place of its own, in parts of the figure or the panel from its left top corner.
     #[pyo3(signature = (place, panel=None))]
     fn add_at(&mut self, place: (f64, f64, f64, f64), panel: Option<usize>) -> PyResult<usize> {
-        self.put(Spot::At(rect(place)?), panel)
+        self.put(Site::At(rect(place)?), panel)
     }
 
     /// Another chart over chart `of`, in parts of that one.
@@ -82,7 +79,7 @@ impl Figure {
     /// Frames the part of the chart under it that an inset shows.
     fn mark_inset(&mut self, ax: usize, marked: bool) -> PyResult<()> {
         match &mut self.axes(ax)?.place {
-            Spot::Inset(Inset { marked: m, .. }) => *m = marked,
+            Site::Inset(Inset { marked: m, .. }) => *m = marked,
             _ => return Err(PyValueError::new_err("this chart lies over no other")),
         }
         Ok(())
@@ -90,7 +87,7 @@ impl Figure {
 
     /// Takes a chart out of its grid, to a place of its own.
     fn move_axes(&mut self, ax: usize, place: (f64, f64, f64, f64)) -> PyResult<()> {
-        self.axes(ax)?.place = Spot::At(rect(place)?);
+        self.axes(ax)?.place = Site::At(rect(place)?);
         Ok(())
     }
 
@@ -116,10 +113,10 @@ impl Figure {
     #[pyo3(signature = (place, parent=None))]
     fn add_panel(&mut self, place: Cell, parent: Option<usize>) -> PyResult<usize> {
         self.0
-            .add_panel(Panel {
+            .add_panel(Subfigure {
                 parent,
                 cell: cell(place)?,
-                ..Panel::default()
+                ..Subfigure::default()
             })
             .map_err(wrong)
     }
@@ -133,35 +130,6 @@ impl Figure {
         value: &Bound<'_, PyAny>,
     ) -> PyResult<()> {
         match key {
-            "title" => {
-                let words = value.extract()?;
-                match panel {
-                    Some(i) => self.panel(i)?.title = words,
-                    None => self.0.title = words,
-                }
-            }
-            "xlabel" | "ylabel" => {
-                let (words, axis) = (value.extract()?, usize::from(key == "ylabel"));
-                match panel {
-                    Some(i) => self.panel(i)?.labels[axis] = words,
-                    None => self.0.labels[axis] = words,
-                }
-            }
-            "legend" => {
-                let (place, names): (String, Names) = value.extract()?;
-                let named = |(chart, artist, label)| Handle {
-                    label,
-                    sample: Sample::Of(chart, artist),
-                };
-                let legend = Legend {
-                    handles: names.map(|n| n.into_iter().map(named).collect()),
-                    ..Legend::named(&place).map_err(wrong)?
-                };
-                match panel {
-                    Some(i) => self.panel(i)?.legend = Some(legend),
-                    None => self.0.legend = Some(legend),
-                }
-            }
             "between" => {
                 let between: [Option<f64>; 2] = value.extract()?;
                 if between
@@ -186,9 +154,10 @@ impl Figure {
                 self.spacing(panel)?.around = around;
             }
             "face" => {
-                let face = match value.is_none() {
-                    true => None,
-                    false => Some(fixed(value)?).filter(|c| c.a > 0),
+                let face = match value.extract::<String>() {
+                    _ if value.is_none() => None,
+                    Ok(name) if name == "paper" => Some(self.0.style.paper),
+                    _ => Some(fixed(value)?).filter(|c| c.a > 0),
                 };
                 match panel {
                     Some(i) => self.panel(i)?.face = face,

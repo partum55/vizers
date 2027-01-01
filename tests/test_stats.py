@@ -12,6 +12,13 @@ from test_matplotlib_code import run
 import vizers.pyplot as plt
 
 BOTH = {
+    "errors of bars across": "plt.barh(x, x, xerr=.1)",
+    "a dashed base": "plt.stem(x, x, basefmt='r--')",
+    "words in a pie": "plt.pie([1, 2], labels=['a', 'b'], textprops={'color': 'r'})",
+    "hatches": "plt.fill_between(x, x, hatch='/')",
+    "thick caps": "plt.errorbar(x, x, yerr=.1, capthick=2)",
+    "limits": "plt.errorbar(x, x, yerr=.1, lolims=True)",
+    "a mean line": "plt.boxplot(noise, showmeans=True, meanline=True)",
     "boxes": "plt.boxplot([noise, noise + 1], tick_labels=['a', 'b'], notch=True, showmeans=True, widths=0.4)",
     "boxes of columns": "plt.boxplot(noise.reshape(-1, 3), orientation='horizontal', whis=(5, 95), positions=[1, 3, 4])",
     "one box": "plt.boxplot(noise, sym='r+')",
@@ -74,15 +81,8 @@ plt.pie(t.a, labels=['x', 'y', 'z'])
 NOT_YET = {
     "bootstrap": "plt.boxplot(noise, bootstrap=10)",
     "whiskers one by one": "plt.boxplot(noise)['whiskers'][0].set_color('r')",
-    "a mean line": "plt.boxplot(noise, showmeans=True, meanline=True)",
     "a kernel of your own": "plt.violinplot(noise, bw_method=lambda k: .1)",
-    "limits": "plt.errorbar(x, x, yerr=.1, lolims=True)",
-    "thick caps": "plt.errorbar(x, x, yerr=.1, capthick=2)",
-    "hatches": "plt.fill_between(x, x, hatch='/')",
     "a shadow": "plt.pie([1, 2], shadow=True)",
-    "words in a pie": "plt.pie([1, 2], labels=['a', 'b'], textprops={'color': 'r'})",
-    "a dashed base": "plt.stem(x, x, basefmt='r--')",
-    "errors of bars across": "plt.barh(x, x, xerr=.1)",
 }
 
 

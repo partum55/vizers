@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod animation;
+mod arrow;
 mod artists;
 mod axes;
 mod axis;
@@ -19,6 +20,7 @@ mod figure;
 mod font;
 mod geom;
 mod grid;
+mod hatch;
 mod layout;
 mod legend;
 mod matrix;
@@ -27,20 +29,28 @@ mod order;
 mod scale;
 mod scene;
 mod setters;
+mod settings;
 mod space;
 mod stat;
 mod style;
 mod text;
 mod ticks;
 mod tween;
+mod value;
+mod window;
+mod written;
 
 pub use animation::{Animation, Film, Frame, Transition, frames};
+pub use arrow::{Arrow, Body, Tip, Way};
 pub use artists::{
-    Area, Arrows, Artist, Bars, Bars3, Blend, Boxes, ColorBar, Common, Contours, ErrorBars, Every,
-    Heat, Length, Levels, Line, LineLabels, Object, Patch, Pie, PieLabels, Pivot, Scatter, Scope,
-    Shaded, Shades, Sheet, Side, Stems, Surface, Violins, Wedge, Wires,
+    Across, Area, ArrowKey, Arrows, Artist, BarLabels, Bars, Bars3, Blend, Boxes, ColorBar,
+    ColorScale, Common, Contours, Edge, Endless, ErrorBars, Every, Ground, Guide, Heat, KeyGround,
+    KeySide, Length, Levels, Line, LineLabels, LineLook, Object, Panel, PanelShape, Patch, Patches,
+    Pie, PieLabels, Pivot, Pointer, Scatter, Scope, Segments, Shaded, Shades, Sheet, Side, Spot,
+    Stems, Surface, Table, TableCell, TablePlace, Text, Toward, Up, Violins, Wedge, WedgeWords,
+    Wires,
 };
-pub use axes::{Align, Axes, Cell, Corner, Edge, EdgeAt, Inset, Places, Spot};
+pub use axes::{Align, Axes, Cell, Corner, EdgeAt, Inset, Places, Site, Spine};
 pub use axis::{Axis, AxisSide, End, Mark, TickMarks, TickWay};
 pub use backend::{About, FileFormat, Format, Image, pdf};
 pub use calendar::{Calendar, Date, Words, Zone};
@@ -53,19 +63,26 @@ pub use error::{Error, Result};
 pub use figure::{Background, Figure, Output, Share};
 pub use font::{Font, FontSize};
 pub use geom::{Path, Point, Rect, Step};
-pub use grid::{Gaps, GridSpec, Panel, Tile, tiles};
-pub use layout::{Chart, Extent, FaceLook, Limits, MarkerLook, Marks, Place};
+pub use grid::{Gaps, GridSpec, Subfigure, Tile, tiles};
+pub use hatch::Hatch;
+pub use layout::{Chart, Extent, FaceLook, Limits, MarkerLook, MarkerStyle, Marks, Place};
 pub use legend::{Handle, Legend, Sample, Spacing};
 pub use matrix::Matrix;
 pub use norm::{FittedNorm, Norm, Spread};
 pub use scale::{Beyond, Scale, Warp};
 pub use scene::{Clip, Picture, Scene, Shape, Stroke};
+pub use settings::Settings;
 pub use space::{Camera, Disc, Placed, Polar, Space, View};
 pub use stat::{
     Bandwidth, Baseline, BoxStats, Steps, ViolinStats, Whiskers, box_stats, violin_stats,
 };
-pub use style::{Dash, LineFormat, Look, Marker, Style, Turn};
+pub use style::{Border, Dash, Fonts, LegendLook, LineFormat, Look, Marker, Style, Turn};
 pub use text::{Cut, Glyph, Letters, Spelled, Weight, check as check_words};
 pub use ticks::dates::{Rhythm, Unit};
 pub use ticks::find::{Finder, Round, Ticks};
 pub use ticks::write::{Writer, Writing};
+pub use value::Value;
+#[cfg(feature = "window")]
+pub use window::Screen;
+pub use window::{Act, Button, Key, Viewer};
+pub use written::Written;

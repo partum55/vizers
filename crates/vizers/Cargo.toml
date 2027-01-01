@@ -10,10 +10,6 @@ readme = "README.md"
 keywords = ["plot", "chart", "matplotlib", "svg", "visualization"]
 categories = ["visualization", "graphics", "science"]
 
-[features]
-# `Date` from the types of the crate chrono.
-chrono = ["dep:chrono"]
-
 [dependencies]
 chrono = { version = "0.4", default-features = false, optional = true }
 flate2 = "1.1"
@@ -26,5 +22,13 @@ pdf-writer = "0.16"
 png = "0.18"
 rayon = "1.10"
 skrifa = "0.50"
+softbuffer = { version = "0.4", default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"], optional = true }
 subsetter = { version = "0.2", default-features = false }
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
+winit = { version = "0.30", default-features = false, features = ["rwh_06", "wayland", "wayland-csd-adwaita", "wayland-dlopen", "x11"], optional = true }
+
+[features]
+# A window to look at figures, zoom and turn them: `Figure::show`. In Rust too, for X11, Wayland, macOS and Windows.
+window = ["dep:softbuffer", "dep:winit"]
+# `Date` from the types of the crate chrono.
+chrono = ["dep:chrono"]

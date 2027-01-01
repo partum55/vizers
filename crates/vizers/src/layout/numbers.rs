@@ -5,6 +5,7 @@ use std::f64::consts::TAU;
 use super::limits::Limits;
 use crate::axes::Axes;
 use crate::calendar::Calendar;
+use crate::font::Font;
 use crate::scale::Scale;
 use crate::space::View;
 use crate::style::Style;
@@ -57,8 +58,13 @@ const APART: (f64, f64) = (46.0, 34.0);
 
 impl Ruler<'_> {
     pub fn size(&self) -> f64 {
-        let font = &self.ax.axis(self.axis).tick_font;
+        let font = self.font();
         font.points(self.style.text_size, self.style)
+    }
+
+    fn font(&self) -> Font {
+        let usual = &self.style.fonts.ticks[self.axis.min(1)];
+        self.ax.axis(self.axis).tick_font.over(usual)
     }
 
     fn context(&self) -> Context<'_> {
@@ -71,7 +77,7 @@ impl Ruler<'_> {
 
     fn tick(&self, v: f64, words: &str) -> Tick {
         let size = self.size();
-        let font = &self.ax.axis(self.axis).tick_font;
+        let font = self.font();
         let written = |l: &str| font.line(l, size, Weight::Regular, self.style);
         let mut lines = words.split('\n');
         let first = written(lines.next().unwrap_or_default());

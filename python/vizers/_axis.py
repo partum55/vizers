@@ -329,6 +329,11 @@ class Spine:
     def set_visible(self, visible):
         self._put("shown", bool(visible))
 
+    def get_visible(self):
+        name = self._names[0]
+        side = _POLAR_SPINES.get(name, _SIDES.index(name) if name in _SIDES else None)
+        return side is not None and self._axes.figure._core.edge_shown(self._axes._index, side)
+
     def set_color(self, color):
         self._put("color", color)
         self._put("shown", True)
@@ -418,6 +423,12 @@ class Scaled:
         data = None if data is None or isinstance(data, str) else values(data if many(data) else [data])
         if isinstance(data, _moments.Dates) and not self._kind_of(i)[1]:
             self._axis(i, "dates", data._calendar)
+
+    def _point(self, *place):
+        """A point of the data as the core takes it: numbers, and names as they are. Dates make an axis one of dates."""
+        for i, v in enumerate(place):
+            self._dated(i, v)
+        return tuple(v if isinstance(v, str) else number(v) for v in place)
 
     # ------------------------------------------------------------------------------------------------------- scales
 

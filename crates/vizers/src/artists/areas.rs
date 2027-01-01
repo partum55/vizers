@@ -5,9 +5,11 @@ use crate::color::{Color, Paint};
 use crate::data::Data;
 use crate::error::Result;
 use crate::geom::{Path, Point, Rect};
+use crate::hatch::Hatch;
 use crate::layout::{Chart, Extent, Marks};
 use crate::scene::{Shape, Stroke};
 use crate::stat::{Baseline, Steps, between, stack};
+use crate::style::Dash;
 
 /// How opaque a band is at first, so that the line in it is seen.
 const BAND: f64 = 0.3;
@@ -28,6 +30,9 @@ pub struct Area {
     pub color: Option<Paint>,
     /// The colour of a line around it, and its width in points.
     pub edge: Option<(Color, f64)>,
+    /// Of that line.
+    pub dash: Dash,
+    pub hatch: Option<Hatch>,
     /// Whether a thin line in the colour of the slide parts it from the layer under it.
     pub parted: bool,
     /// Whether it is a layer of a stack, which has its colour from the same cycle as lines.
@@ -50,9 +55,26 @@ impl Area {
         Ok(self)
     }
 
+    pub fn hatch(&mut self, hatch: Hatch) -> &mut Self {
+        self.hatch = Some(hatch);
+        self
+    }
+
     pub fn steps(&mut self, at: Steps) -> &mut Self {
         self.steps = Some(at);
         self
+    }
+
+    fn look(&self, chart: &Chart) -> (Color, Option<Stroke>) {
+        let edge = self
+            .edge
+            .filter(|e| e.1 > 0.0 && e.0.a > 0 && self.dash != Dash::None);
+        let edge = edge.map(|(color, width)| Stroke {
+            round: self.dash == Dash::Solid,
+            dash: self.dash.lengths(width),
+            ..Stroke::solid(color.fade(self.common.alpha), width)
+        });
+        (chart.area_color(self.color, &self.common), edge)
     }
 
     fn turn(&self, [x, y]: [f64; 2]) -> [f64; 2] {
@@ -99,7 +121,7 @@ impl Axes {
             ..self.common_of_more(1.0)
         };
         self.next_series -= 1;
-        let (only, steps, color, edge) = Default::default();
+        let (only, steps, color, edge, dash, hatch) = Default::default();
         self.add(Area {
             x,
             low,
@@ -110,6 +132,8 @@ impl Axes {
             sideways,
             color,
             edge,
+            dash,
+            hatch,
             parted: false,
             layer: false,
             common,
@@ -194,18 +218,15 @@ impl Artist for Area {
             path.extend(Path::polygon(&points));
             bottom.line_through(&points[points.len() / 2..]);
         }
-        let edge = self.edge.map(|(color, width)| Stroke {
-            round: true,
-            ..Stroke::solid(color.fade(self.common.alpha), width)
-        });
-        let color = chart.area_color(self.color, &self.common);
-        marks.push(
+        let (color, edge) = self.look(chart);
+        marks.area(
             key,
-            Shape {
-                clip: clip.clone(),
-                stroke: edge,
-                ..Shape::filled(path, color)
-            },
+            &path,
+            color,
+            edge,
+            self.hatch.as_ref(),
+            clip.clone(),
+            chart,
         );
         if self.parted {
             let line = Stroke {
@@ -223,8 +244,7 @@ impl Artist for Area {
     }
 
     fn sample(&self, chart: &Chart, area: Rect, out: &mut Vec<Shape>) {
-        let square = Rect::new(area.x + (area.w - area.h) / 2.0, area.y, area.h, area.h);
-        let color = chart.area_color(self.color, &self.common);
-        out.push(Shape::filled(Path::rect(square), color));
+        let (color, edge) = self.look(chart);
+        chart.sample_area(area, color, edge, self.hatch.as_ref(), out);
     }
 }

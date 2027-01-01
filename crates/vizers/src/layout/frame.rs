@@ -30,8 +30,11 @@ impl Chart<'_> {
     pub(super) fn axis_color(&self, axis: usize) -> Color {
         let own = self.ax.over.as_ref().map_or(1, |over| over.axis);
         if self.m.tinted && axis == own {
-            let mut shown = self.ax.artists.iter().filter(|a| a.common().visible);
-            if let (Some(only), None) = (shown.next(), shown.next()) {
+            let things = self.ax.artists.iter();
+            let mut shown = things.filter(|a| a.common().visible && !a.is_note());
+            if let (Some(only), None) = (shown.next(), shown.next())
+                && only.shades_end().is_none()
+            {
                 let mut sample = Vec::new();
                 only.sample(self, Rect::new(0.0, 0.0, 20.0, 9.0), &mut sample);
                 let color = |s: &Shape| s.stroke.as_ref().map(|s| s.color).or(s.fill);
@@ -45,13 +48,17 @@ impl Chart<'_> {
 
     /// Of the numbers of an axis.
     pub(super) fn number_color(&self, axis: usize) -> Color {
-        let font = &self.ax.axis(axis).tick_font;
+        let font = self
+            .ax
+            .axis(axis)
+            .tick_font
+            .over(&self.style.fonts.ticks[axis.min(1)]);
         font.paint(self.axis_color(axis), self.style)
     }
 
     /// Of the name of an axis.
     pub(super) fn name_color(&self, axis: usize) -> Color {
-        let font = &self.ax.axis(axis).label_font;
+        let font = self.ax.axis(axis).label_font.over(&self.style.fonts.label);
         font.paint(self.axis_color(axis), self.style)
     }
 
@@ -80,8 +87,10 @@ impl Chart<'_> {
     }
 
     /// The lines around the chart that the style or the person wants, each with its colour and width.
-    pub(super) fn frame(&self, covered: bool) -> Vec<Shape> {
+    pub(super) fn frame(&self, covered: bool) -> Vec<(f64, Shape)> {
         let mut out = Vec::new();
+        let border = &self.style.frame;
+        let [left, right, above, below] = border.sides;
         let sideways = self.ax.is_sideways();
         for (edge, look) in self.ax.frame.iter().enumerate() {
             let axis = usize::from(edge < 2);
@@ -93,16 +102,30 @@ impl Chart<'_> {
                     && (self.m.out[edge] > 0.0
                         || self.ax.over.as_ref().is_some_and(|o| o.warp.is_some()))
             } else {
-                self.style.axis_line && !covered && edge == if sideways { 0 } else { 2 }
+                self.style.axis_line
+                    && border.width > 0.0
+                    && !covered
+                    && edge == if sideways { 0 } else { 2 }
             };
-            if !look.shown.unwrap_or(usual) {
+            // Of the lines at the sides that a style may want as well, each chart has one set.
+            let side = !second && border.width > 0.0 && [left, right, below, above][edge];
+            if !look.shown.unwrap_or(usual || side) {
                 continue;
             }
             let color = look.color.unwrap_or(if second {
                 self.axis_color(axis)
             } else {
-                self.style.muted
+                border.color.unwrap_or(self.style.muted)
             });
+            let usual_width = if border.width > 0.0 {
+                border.width
+            } else {
+                1.0
+            };
+            let line = Stroke::solid(color, look.width.unwrap_or(usual_width));
+            if side && look.at == crate::axes::EdgeAt::Side {
+                out.push((2.5, Shape::stroked(self.edge_line(edge), line.clone())));
+            }
             let mut path = self.edge_line(edge);
             if look.at == crate::axes::EdgeAt::Side && usual && !second {
                 // Bars stand on zero, and so does the line.
@@ -119,10 +142,7 @@ impl Chart<'_> {
                     });
                 }
             }
-            out.push(Shape::stroked(
-                path,
-                Stroke::solid(color, look.width.unwrap_or(1.0)),
-            ));
+            out.push((1.5, Shape::stroked(path, line)));
         }
         out
     }

@@ -1,11 +1,13 @@
 use std::fmt;
 
-/// What can go wrong: a wrong argument, or a file that can't be written.
+/// What can go wrong: a wrong argument, something that vizers lacks, or a file that can't be written.
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum Error {
     /// An argument that makes no sense, in words for the user.
     Value(String),
+    /// Something that matplotlib has and vizers does not.
+    Lacking(String),
     Io(std::io::Error),
 }
 
@@ -20,7 +22,7 @@ impl Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Value(message) => f.write_str(message),
+            Self::Value(message) | Self::Lacking(message) => f.write_str(message),
             Self::Io(e) => e.fmt(f),
         }
     }

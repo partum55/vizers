@@ -1,28 +1,30 @@
 """matplotlib.pyplot's functions: `import vizers.pyplot as plt`."""
 
 import functools
+import time
 
-from . import _charts, style
+from . import (  # noqa: F401
+    _charts,
+    _show,
+    cm,
+    style,
+)
+from ._fields import ScalarMappable
 from ._figure import Axes, Figure
+from ._settings import cycler, rc, rc_context, rcdefaults, rcParams, rcParamsDefault  # noqa: F401 (pyplot has them)
 from ._state import findobj as _findobj
-from ._state import getp, setp
-from .colors import colormaps as cm
-from .colors import get_cmap
+from ._state import getp, setp  # noqa: F401
+from .colors import Normalize, color_sequences, colormaps, get_cmap  # noqa: F401
+from .gridspec import GridSpec, SubplotSpec  # noqa: F401
+from .image import imread, imsave  # noqa: F401
+from .lines import Line2D  # noqa: F401
+from .patches import Circle, Polygon, Rectangle  # noqa: F401
 
-__all__ = [
-    "axes", "axis", "bar", "cla", "clf", "close", "cm", "figure", "findobj", "gca", "gcf", "get", "get_cmap", "get_fignums",
-    "getp", "grid", "hist", "legend",
-    "plot", "polar", "rgrids",
-    "savefig", "scatter", "setp", "show", "style", "subplot", "subplots", "subplots_adjust", "suptitle", "thetagrids", "tick_params",
-    "tight_layout", "title", "twinx", "twiny", "xlabel", "xlim", "xscale", "xticks", "ylabel", "ylim", "yscale", "yticks",
-]  # fmt: skip
-
-# The open figures by number, in the order they were last used, and the axes that functions without one go to.
+# The open figures by number, in the order they were last used.
 _figures = {}
-_axes = {}
 
 
-def figure(num=None, figsize=None, dpi=None, style=None, clear=False, **rest):
+def figure(num=None, figsize=None, dpi=None, *, style=None, clear=False, FigureClass=Figure, **rest):  # noqa: F811
     """Makes a figure, or goes back to the open one with this number or name."""
     if isinstance(num, Figure):
         num = getattr(num, "number", None)
@@ -36,7 +38,9 @@ def figure(num=None, figsize=None, dpi=None, style=None, clear=False, **rest):
         if clear:
             fig.clear()
     else:
-        fig = Figure(figsize, dpi, style, **rest)
+        if style is not None:
+            rest["style"] = style
+        fig = FigureClass(figsize=figsize, dpi=dpi, **rest)
         num = num if num is not None else max((n for n in _figures if isinstance(n, int)), default=0) + 1
         fig.number = num
         fig.set_label(name)
@@ -49,20 +53,75 @@ def gcf():
 
 
 def gca():
-    fig = gcf()
-    axes = _axes.get(id(fig))
-    if axes is None or axes not in fig.axes:
-        axes = fig.axes[-1] if fig.axes else fig.add_subplot()
-        _axes[id(fig)] = axes
-    return axes
+    return gcf().gca()
 
 
 def sca(ax):
     """Makes this the axes that functions without one go to."""
     fig = ax.figure._root
-    if getattr(fig, "number", None) in _figures:
+    if fig.number in _figures:
         _figures[fig.number] = _figures.pop(fig.number)
-    _axes[id(fig)] = ax
+    fig.sca(ax)
+
+
+def gci():
+    """The last artist here that draws numbers as colours, or nothing."""
+    if not _figures:
+        return None
+    fig = gcf()
+    chosen = getattr(fig, "_mappable", None)
+    charts = [fig.gca(), *reversed(fig.axes)] if fig.axes else []
+    artists = [a for ax in charts for a in reversed(ax._artists) if isinstance(a, ScalarMappable)]
+    return chosen if chosen in artists else next(iter(artists), None)
+
+
+def sci(im):
+    """Makes this the artist that `clim`, `set_cmap` and `colorbar` are about."""
+    sca(im.axes)
+    im.figure._root._mappable = im
+
+
+def colorbar(mappable=None, cax=None, ax=None, **kwargs):
+    """A bar that says which colour is which number: of `mappable`, or of what was drawn last that has such colours."""
+    mappable = mappable or gci()
+    if mappable is None:
+        raise RuntimeError("there is nothing here that draws numbers as colours")
+    return gcf().colorbar(mappable, cax, ax, **kwargs)
+
+
+def clim(vmin=None, vmax=None):
+    """Which numbers have the first and the last colour of the map."""
+    artist = gci()
+    if artist is None:
+        raise RuntimeError("there is nothing here that draws numbers as colours")
+    artist.set_clim(vmin, vmax)
+
+
+def set_cmap(cmap):
+    """Another colour map, for what is drawn from now on and for the last thing that has one."""
+    name = getattr(get_cmap(cmap), "name", cmap)
+    rcParams["image.cmap"] = name
+    if gci() is not None:
+        gci().set_cmap(cmap)
+
+
+def _setter(name):
+    def function():
+        set_cmap(name)
+
+    function.__name__, function.__doc__ = name, f"Takes the colour map `{name}`, as `set_cmap` does."
+    return function
+
+
+for _name in ("autumn", "bone", "cool", "copper", "gray", "hot", "inferno", "magma", "pink", "plasma", "spring", "summer",
+              "viridis", "winter"):  # fmt: skip
+    globals()[_name] = _setter(_name)
+
+
+def box(on=None):
+    """Draws the lines around the chart or hides them; without an argument, changes that."""
+    ax = gca()
+    ax.set_frame_on(not ax.get_frame_on() if on is None else on)
 
 
 def subplots(
@@ -144,12 +203,21 @@ def delaxes(ax=None):
 def close(fig=None):
     """Forgets the figure in use, one by its number, or with "all" every one."""
     if fig == "all":
+        for gone in _figures.values():
+            _show.close(gone)
         _figures.clear()
-        _axes.clear()
     elif _figures:
         number = gcf().number if fig is None else getattr(fig, "number", fig)
-        gone = _figures.pop(number, None)
-        _axes.pop(id(gone), None)
+        if isinstance(number, str):
+            number = next((n for n, f in _figures.items() if f.get_label() == number), None)
+        if number in _figures:
+            _show.close(_figures.pop(number))
+
+
+def _forget(fig):
+    """Its window was closed."""
+    if _figures.get(fig.number) is fig:
+        del _figures[fig.number]
 
 
 def get_fignums():
@@ -181,11 +249,58 @@ def findobj(o=None, match=None, include_self=True):
     return _findobj(gcf() if o is None else o, match, include_self)
 
 
+_interactive = False
+
+
 def show(block=None):
-    """Shows all open figures, and forgets them."""
-    for fig in list(_figures.values()):
-        fig.show()
-    close("all")
+    """Shows all open figures in windows, or in the notebook, and waits until the windows are closed.
+
+    With `block=False`, or after `ion()`, it does not wait: the windows then work while `pause` runs.
+    """
+    figures = list(_figures.values())
+    for fig in _show.show(figures, block=not _interactive if block is None else block):
+        _forget(fig)
+
+
+def pause(interval):
+    """Shows the open figures as they are by now, and lets their windows work for so many seconds."""
+    if _figures and not _show.in_notebook() and _show.has_screen():
+        figures = list(_figures.values())
+        _show.open_windows(figures)
+        for fig in _show.run(figures, interval):
+            _forget(fig)
+    else:
+        time.sleep(interval)
+
+
+def draw():
+    """Shows what the figure in use is by now, if it has a window."""
+    if _interactive:
+        pause(0.001)
+
+
+draw_if_interactive = draw
+
+
+def ion():
+    """From now on `show` does not wait."""
+    global _interactive
+    _interactive = True
+
+
+def ioff():
+    """From now on `show` waits until the windows are closed."""
+    global _interactive
+    _interactive = False
+
+
+def isinteractive():
+    return _interactive
+
+
+def switch_backend(newbackend):
+    """`"agg"` and the others of matplotlib that only write files open no windows. All the rest are the windows of vizers."""
+    rcParams["backend"] = newbackend
 
 
 def clf():
@@ -201,7 +316,15 @@ def savefig(fname, **kwargs):
 
 
 def suptitle(t, **kwargs):
-    gcf().suptitle(t, **kwargs)
+    return gcf().suptitle(t, **kwargs)
+
+
+def figtext(x, y, s, fontdict=None, **kwargs):
+    return gcf().text(x, y, s, fontdict, **kwargs)
+
+
+def figlegend(*args, **kwargs):
+    return gcf().legend(*args, **kwargs)
 
 
 def tight_layout(**_):
@@ -211,10 +334,6 @@ def tight_layout(**_):
 def subplots_adjust(left=None, bottom=None, right=None, top=None, wspace=None, hspace=None):
     """Other distances between charts. What is written always has its room."""
     gcf().subplots_adjust(left, bottom, right, top, wspace, hspace)
-
-
-def figlegend(*args, **kwargs):
-    gcf().legend(*args, **kwargs)
 
 
 def plot(*args, **kwargs):
@@ -233,20 +352,20 @@ def hist(x, bins=None, range=None, density=False, **kwargs):
     return gca().hist(x, bins, range, density, **kwargs)
 
 
-def title(label, **kwargs):
-    gca().set_title(label, **kwargs)
+def title(label, *args, **kwargs):
+    return gca().set_title(label, *args, **kwargs)
 
 
-def xlabel(label, **kwargs):
-    gca().set_xlabel(label, **kwargs)
+def xlabel(label, *args, **kwargs):
+    return gca().set_xlabel(label, *args, **kwargs)
 
 
-def ylabel(label, **kwargs):
-    gca().set_ylabel(label, **kwargs)
+def ylabel(label, *args, **kwargs):
+    return gca().set_ylabel(label, *args, **kwargs)
 
 
 def legend(*args, **kwargs):
-    gca().legend(*args, **kwargs)
+    return gca().legend(*args, **kwargs)
 
 
 def grid(visible=None, which="major", axis="both", **kwargs):
@@ -348,4 +467,5 @@ def _of_axes(name):
 
 for _name in _charts.PYPLOT:
     globals()[_name] = _of_axes(_name)
-__all__ += [*_charts.PYPLOT]  # noqa: PLE0604
+
+__all__ = [_name for _name in globals() if not _name.startswith("_") and _name not in ("functools", "time")]

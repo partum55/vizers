@@ -2,12 +2,13 @@
 
 use std::sync::Arc;
 
+use super::{Artist, Common, Scope};
 use crate::backend::Image;
 use crate::color::Color;
 use crate::colormap::Colormap;
 use crate::error::Result;
 use crate::geom::{Path, Point, Rect};
-use crate::layout::Chart;
+use crate::layout::{Chart, Extent, Marks};
 use crate::norm::{FittedNorm, Norm, Spread};
 use crate::scene::{Picture, Shape, Stroke};
 use crate::style::Style;
@@ -51,10 +52,32 @@ pub struct ColorBar {
     pub ticks: Option<Vec<f64>>,
     /// Words in place of the numbers, one for each of `ticks`.
     pub names: Option<Vec<String>>,
-    /// How long it is, as a part of the height of the chart.
+    /// How long it is, as a part of the height of the chart, or of its width if the bar lies.
     pub length: f64,
     /// Whether it ends in points, below and above, for values beyond the ends.
     pub pointed: Option<(bool, bool)>,
+    /// The side of the chart that it is at. Above and below it lies.
+    pub side: Edge,
+    /// The charts that it is for, by their numbers in the figure. Empty is its own alone.
+    pub over: Vec<usize>,
+    /// The chart whose place it takes, by its number in the figure. Its numbers are then on `side` of it.
+    pub within: Option<usize>,
+}
+
+/// A side of a chart.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Edge {
+    Left,
+    #[default]
+    Right,
+    Top,
+    Bottom,
+}
+
+impl Edge {
+    fn lies(self) -> bool {
+        matches!(self, Self::Top | Self::Bottom)
+    }
 }
 
 impl Default for ColorBar {
@@ -65,6 +88,9 @@ impl Default for ColorBar {
             names: None,
             length: 1.0,
             pointed: None,
+            side: Edge::Right,
+            over: Vec::new(),
+            within: None,
         }
     }
 }
@@ -88,6 +114,11 @@ impl ColorBar {
     /// Between the bar and its numbers.
     const GAP: f64 = 6.0;
     const POINT: f64 = 11.0;
+
+    /// Whether it is anywhere but at the right of its own chart.
+    pub(crate) fn is_apart(&self) -> bool {
+        self.side != Edge::Right || !self.over.is_empty() || self.within.is_some()
+    }
 }
 
 impl Shades {
@@ -192,6 +223,11 @@ impl Shades {
     pub(super) fn side(&self, filling: &Filling, style: &Style) -> f64 {
         let Some(bar) = &self.bar else { return 0.0 };
         let size = style.text_size;
+        // In the place of a chart only what is written needs room.
+        let wide = match bar.within {
+            Some(_) => 0.0,
+            None => ColorBar::WIDTH,
+        };
         // How many numbers there will be depends on the height, which is not known yet.
         let widest = (2..12)
             .flat_map(|count| self.ticks(bar, filling, count as f64))
@@ -202,7 +238,10 @@ impl Shades {
         } else {
             (LINE + 0.2) * size
         };
-        ColorBar::WIDTH + ColorBar::GAP + widest + label
+        if bar.side.lies() {
+            return wide + ColorBar::GAP + CAP * size + 0.25 * size + label;
+        }
+        wide + ColorBar::GAP + widest + label
     }
 
     /// Where a value is along the bar, from 0 to 1. Steps are all as long.
@@ -292,7 +331,11 @@ impl Shades {
                 );
                 at
             }
-            _ => ticks::round_ticks(min, max, count, false),
+            // One number alone says nothing.
+            _ => (0..4)
+                .map(|more| ticks::round_ticks(min, max, count + f64::from(more), false))
+                .find(|at| at.iter().filter(|v| (min..=max).contains(v)).count() > 1)
+                .unwrap_or_else(|| ticks::round_ticks(min, max, count, false)),
         };
         let words = match &bar.names {
             Some(names) => names.clone(),
@@ -318,13 +361,33 @@ impl Shades {
         let Some(bar) = &self.bar else { return };
         let (style, size) = (chart.style, chart.style.text_size);
         let map = self.map(style);
-        let long = area.h * bar.length.clamp(0.0, 1.0);
-        let all = Rect::new(
-            area.x,
-            area.y + (area.h - long) / 2.0,
-            ColorBar::WIDTH,
-            long,
-        );
+        let lies = bar.side.lies();
+        let (whole, thick) = if lies {
+            (area.w, area.h)
+        } else {
+            (area.h, area.w)
+        };
+        let long = whole * bar.length.clamp(0.0, 1.0);
+        let free = (whole - long) / 2.0;
+        let wide = if bar.within.is_some() {
+            thick
+        } else {
+            ColorBar::WIDTH
+        };
+        let all = match bar.side {
+            Edge::Right => Rect::new(area.x, area.y + free, wide, long),
+            Edge::Left => Rect::new(area.right() - wide, area.y + free, wide, long),
+            Edge::Bottom => Rect::new(area.x + free, area.y, long, wide),
+            Edge::Top => Rect::new(area.x + free, area.bottom() - wide, long, wide),
+        };
+        // A place so far from the low end, at this part of the width.
+        let place = |along: f64, across: f64| {
+            if lies {
+                Point::new(all.x + along, all.y + across * all.h)
+            } else {
+                Point::new(all.x + across * all.w, all.bottom() - along)
+            }
+        };
         let beyond = match filling {
             Filling::Steps { beyond, .. } => *beyond,
             _ => [None; 2],
@@ -340,8 +403,15 @@ impl Shades {
             }
         };
         let (below, above) = (point(wanted.0), point(wanted.1));
-        let body = Rect::new(all.x, all.y + above, all.w, long - below - above);
-        let height = |t: f64| body.bottom() - t * body.h;
+        let inner = long - below - above;
+        let along = |t: f64| below + t * inner;
+        let (a, b) = (place(below, 0.0), place(below + inner, 1.0));
+        let body = Rect::new(
+            a.x.min(b.x),
+            a.y.min(b.y),
+            (b.x - a.x).abs(),
+            (b.y - a.y).abs(),
+        );
 
         match filling {
             Filling::Smooth => {
@@ -350,15 +420,14 @@ impl Shades {
                 let colors = (0..ROWS)
                     .map(|i| map.at(t(i)).fade(alpha))
                     .collect::<Vec<_>>();
-                out.push(column(&colors, body));
+                out.push(strip(&colors, body, lies));
             }
-            Filling::Steps { colors, .. } => out.push(column(colors, body)),
+            Filling::Steps { colors, .. } => out.push(strip(colors, body, lies)),
             Filling::Lines(lines) => {
                 for (v, stroke) in lines {
                     let t = self.position(*v, filling);
                     if (0.0..=1.0).contains(&t) {
-                        let y = height(t);
-                        let (a, b) = (Point::new(body.x, y), Point::new(body.right(), y));
+                        let (a, b) = (place(along(t), 0.0), place(along(t), 1.0));
                         let stroke = Stroke {
                             width: stroke.width.max(2.0),
                             dash: Vec::new(),
@@ -370,62 +439,160 @@ impl Shades {
             }
         }
         let ends = [
-            (below, body.bottom(), all.bottom(), beyond[0], -1.0),
-            (above, body.y, all.y, beyond[1], 2.0),
+            (below, below, 0.0, beyond[0], -1.0),
+            (above, long - above, long, beyond[1], 2.0),
         ];
         for (high, edge, tip, color, t) in ends {
             if high > 0.0 {
-                let p = Point::new;
-                let points = [
-                    p(body.x, edge),
-                    p(body.right(), edge),
-                    p(body.x + body.w / 2.0, tip),
-                ];
+                let points = [place(edge, 0.0), place(edge, 1.0), place(tip, 0.5)];
                 let color = color.unwrap_or_else(|| map.at(t).fade(alpha));
                 out.push(Shape::filled(Path::polygon(&points), color));
             }
         }
 
-        let count = (body.h / 46.0 * 13.0 / size).max(1.0);
+        let usual = if lies { 56.0 } else { 46.0 };
+        let count = (inner / usual * 13.0 / size).max(1.0);
         let mut marks = self.ticks(bar, filling, count);
         // Numbers that would touch are left out, unless they were asked for.
         if bar.ticks.is_none() {
-            let mut last = f64::NEG_INFINITY;
-            marks.retain(|(t, _)| {
-                let free = (t - last) * body.h >= LINE * size;
+            let (mut last, mut before) = (f64::NEG_INFINITY, 0.0);
+            marks.retain(|(t, words)| {
+                let wide = text::line(words, size, Weight::Regular).width;
+                let needed = if lies {
+                    (wide + before) / 2.0 + 0.6 * size
+                } else {
+                    LINE * size
+                };
+                let free = (t - last) * inner >= needed;
                 if free {
-                    last = *t;
+                    (last, before) = (*t, wide);
                 }
                 free
             });
         }
-        let x = body.right() + ColorBar::GAP;
-        let mut end = x;
+        // How far from the bar what is written ends.
+        let mut end = 0.0_f64;
         for (t, words) in marks {
-            let at = Point::new(x, height(t) + CAP * size / 2.0);
-            if let Some(label) = chart.label(&words, at, 0.0, false) {
-                end = end.max(label.path.bounds().map_or(x, |b| b.right()));
+            let middle = CAP * size / 2.0;
+            let gap = ColorBar::GAP;
+            let (at, align) = match bar.side {
+                Edge::Right => (place(along(t), 1.0).moved(gap, middle), 0.0),
+                Edge::Left => (place(along(t), 0.0).moved(-gap, middle), 1.0),
+                Edge::Bottom => (place(along(t), 1.0).moved(0.0, gap + CAP * size), 0.5),
+                Edge::Top => (place(along(t), 0.0).moved(0.0, -gap), 0.5),
+            };
+            if let Some(label) = chart.label(&words, at, align, false) {
+                if let Some(b) = label.path.bounds() {
+                    end = end.max(match bar.side {
+                        Edge::Right => b.right() - all.right(),
+                        Edge::Left => all.x - b.x,
+                        _ => gap + CAP * size,
+                    });
+                }
                 out.push(label);
             }
         }
         let origin = Point::new(0.0, 0.0);
         if let Some(label) = chart.label(&bar.label, origin, 0.5, false) {
-            let at = Point::new(end + (LINE - 0.1) * size, all.y + all.h / 2.0);
-            out.push(turned(label, at, 90.0));
+            let middle = place(long / 2.0, 0.5);
+            let (at, degrees) = match bar.side {
+                Edge::Right => (
+                    Point::new(all.right() + end + (LINE - 0.1) * size, middle.y),
+                    90.0,
+                ),
+                Edge::Left => (Point::new(all.x - end - 0.45 * size, middle.y), 90.0),
+                Edge::Bottom => (Point::new(middle.x, all.bottom() + end + LINE * size), 0.0),
+                Edge::Top => (Point::new(middle.x, all.y - end - 0.5 * size), 0.0),
+            };
+            out.push(turned(label, at, degrees));
         }
     }
 }
 
-/// Colours on top of each other, the first at the bottom. As one picture they have no gaps between them.
-fn column(colors: &[Color], area: Rect) -> Shape {
+/// A scale of colours that nothing in the chart has: what its bar says is about something else, such as the colours that were
+/// given to lines one by one.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ColorScale {
+    shades: Shades,
+    common: Common,
+}
+
+impl ColorScale {
+    /// With the first colour at `min`, and the last at `max`.
+    pub fn new(min: f64, max: f64) -> Result<Self> {
+        Ok(Self {
+            shades: Shades::new(&[min, max])?,
+            common: Common::plain(0.0),
+        })
+    }
+}
+
+impl Shaded for ColorScale {
+    fn shades(&self) -> &Shades {
+        &self.shades
+    }
+
+    fn shades_mut(&mut self) -> &mut Shades {
+        &mut self.shades
+    }
+
+    fn set_norm(&mut self, norm: Norm) -> Result<()> {
+        let ends = [self.shades.fitted.min(), self.shades.fitted.max()];
+        self.shades.fit(norm, &ends)
+    }
+}
+
+impl Artist for ColorScale {
+    fn common(&self) -> &Common {
+        &self.common
+    }
+
+    fn common_mut(&mut self) -> &mut Common {
+        &mut self.common
+    }
+
+    fn extent(&self, _axis: usize, _scope: Scope, _extent: &mut Extent) {}
+
+    fn draw(&self, _chart: &Chart, _marks: &mut Marks) {}
+
+    fn sample(&self, _chart: &Chart, _area: Rect, _out: &mut Vec<Shape>) {}
+
+    fn is_note(&self) -> bool {
+        true
+    }
+
+    fn has_own_color(&self) -> bool {
+        true
+    }
+
+    fn bar(&self) -> Option<&ColorBar> {
+        self.shades.bar.as_ref()
+    }
+
+    fn side(&self, style: &Style) -> f64 {
+        self.shades.side(&self.shades.filling(style, 1.0), style)
+    }
+
+    fn draw_side(&self, chart: &Chart, area: Rect, out: &mut Vec<Shape>) {
+        let (alpha, style) = (self.common.alpha, chart.style);
+        let filling = self.shades.filling(style, alpha);
+        self.shades.draw_side(&filling, alpha, chart, area, out);
+    }
+}
+
+/// Colours beside each other, from the left, or on top of each other, from the bottom. As one picture they have no gaps
+/// between them.
+fn strip(colors: &[Color], area: Rect, lies: bool) -> Shape {
+    let n = colors.len() as u32;
+    let bytes = |c: &Color| [c.r, c.g, c.b, c.a];
     let image = Arc::new(Image {
-        width: 1,
-        height: colors.len() as u32,
-        pixels: colors
-            .iter()
-            .rev()
-            .flat_map(|c| [c.r, c.g, c.b, c.a])
-            .collect(),
+        width: if lies { n } else { 1 },
+        height: if lies { 1 } else { n },
+        pixels: if lies {
+            colors.iter().flat_map(bytes).collect()
+        } else {
+            colors.iter().rev().flat_map(bytes).collect()
+        },
     });
     Shape::from(Picture {
         image,

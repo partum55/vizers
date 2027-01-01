@@ -1,6 +1,6 @@
 """What all kinds of artists share."""
 
-from ._data import colors, numbers
+from ._data import colors, many, numbers
 from ._state import ArtistState, CollectionState, LineState, PointsState
 
 
@@ -18,25 +18,44 @@ _ALIASES = {
     "fc": "facecolor",
     "ec": "edgecolor",
     "edgecolors": "edgecolor",
+    "facecolors": "facecolor",
     "linewidths": "linewidth",
     "ds": "drawstyle",
+    "mfc": "markerfacecolor",
     "mec": "markeredgecolor",
     "mew": "markeredgewidth",
-    "mfc": "markerfacecolor",
+    "aa": "antialiased",
 }
 
 
 def take(name, given, keys):
     """The arguments of an artist by the names of the core, with matplotlib's short names resolved."""
     given = {_ALIASES.get(k, k): v for k, v in given.items()}
+    # An animation finds out by itself what moves, and in files of lines a matrix is one picture already.
+    given = {k: v for k, v in given.items() if k not in ("animated", "rasterized")}
     only(name, [k for k in given if k not in keys])
     return {keys[k]: v for k, v in given.items() if v is not None}
+
+
+def _setter(name):
+    def setter(self, value):
+        self.set(**{name: value})
+
+    setter.__name__ = f"set_{name}"
+    return setter
 
 
 class Artist(ArtistState):
     """Something in a chart. Its setters change it where it is. One that is made by itself waits to be added to a chart."""
 
     _keys = {"label": "label", "alpha": "alpha", "zorder": "zorder", "visible": "visible"}
+
+    def __init_subclass__(cls):
+        """A setter for everything that can be given when it is made, by its short name too: `set_linewidth`, `set_lw`."""
+        super().__init_subclass__()
+        for name in [*cls._keys, *(short for short, name in _ALIASES.items() if name in cls._keys)]:
+            if name != "antialiased" and _ALIASES.get(name) != "antialiased" and not hasattr(cls, f"set_{name}"):
+                setattr(cls, f"set_{name}", _setter(name))
 
     def __init__(self, axes, index, label):
         self.axes, self.figure, self._index, self._label = axes, axes.figure, index, label
@@ -70,6 +89,10 @@ class Artist(ArtistState):
             given["label"] = self._label
         self._put_all(given)
 
+    def get_color(self):
+        """The colour that it was given, or its place in the style's cycle, such as "C0"."""
+        return self.figure._core.color_of(self.axes._index, self._index)
+
     def get_label(self):
         return self._label
 
@@ -99,17 +122,35 @@ class Line2D(LineState, Artist):
         "markerfacecolor": "face",
         "markeredgecolor": "edge",
         "markeredgewidth": "edge_width",
+        "fillstyle": "hollow",
         "markevery": "every",
         "drawstyle": "steps",
+        "solid_capstyle": "solid",
+        "dash_capstyle": "dashed",
+        "solid_joinstyle": "solid",
+        "dash_joinstyle": "dashed",
+        "antialiased": "antialiased",
     }
 
     def __init__(self, xdata, ydata, **given):
         self._wait((numbers(xdata), numbers(ydata)), take("Line2D", given, self._keys))
 
     def _put_all(self, given):
-        dash = given.get("dash")
-        if isinstance(dash, tuple):  # (offset, (dash, gap, ...))
-            given["dash"] = [float(v) for v in dash[1]]
+        if not given.pop("antialiased", True):
+            raise NotImplementedError("vizers draws all edges smooth")
+        solid = given.get("dash") in (None, "-", "solid")
+        ends = {given.pop("solid", None) if solid else None, given.pop("dashed", None) if not solid else None} - {None}
+        for other in ("solid", "dashed"):
+            given.pop(other, None)
+        if ends:
+            (end,) = ends
+            if end not in ("round", "butt", "miter"):
+                raise NotImplementedError(f"vizers has lines that end 'round' or 'butt', not {end!r}")
+            given["round"] = end == "round"
+        if "hollow" in given:
+            if given["hollow"] not in ("full", "none"):
+                raise NotImplementedError("vizers has markers with fillstyle='full' or 'none'")
+            given["hollow"] = given["hollow"] == "none"
         if given.get("marker") in ("", " ", "None", "none"):
             del given["marker"]
         if "every" in given:
@@ -218,7 +259,24 @@ class Rectangle:
 class BarContainer(CollectionState, Artist):
     """The bars of one call. It can be gone through bar by bar; `set_heights` changes all at once, which matplotlib lacks."""
 
-    _keys = Artist._keys | {"color": "color", "edgecolor": "edge", "linewidth": "edge_width"}
+    _keys = Artist._keys | {
+        "color": "color",
+        "facecolor": "color",
+        "edgecolor": "edge",
+        "linewidth": "edge_width",
+        "linestyle": "dash",
+        "hatch": "hatch",
+    }
+
+    def _put_all(self, given):
+        edge, width = given.get("edge"), given.get("edge_width")
+        each = None if edge is None else colors(edge)[1]
+        if each is not None or width is not None and many(width):
+            if edge is None:
+                raise NotImplementedError("widths for the edges of bars need edgecolor too")
+            given["edges"] = (each or [given.pop("edge")], numbers(1.0 if width is None else width))
+            given.pop("edge", None), given.pop("edge_width", None)
+        super()._put_all(given)
 
     def get_heights(self):
         return numbers(self.figure._core.data(self.axes._index, self._index)[1])

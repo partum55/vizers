@@ -81,10 +81,12 @@ class LineState:
     }
     drawStyleKeys = [*drawStyles]
     markers = {
-        "o": "circle", ".": "point", ",": "point", "s": "square", "D": "diamond", "d": "diamond", "^": "triangle up",
-        "v": "triangle down", "+": "plus", "x": "x", "X": "x", "*": "star", "None": "nothing",
+        "o": "circle", ".": "point", ",": "point", "s": "square", "D": "diamond", "d": "thin diamond", "^": "triangle up",
+        "v": "triangle down", "<": "triangle left", ">": "triangle right", "p": "pentagon", "h": "hexagon", "H": "flat hexagon",
+        "8": "octagon", "*": "star", "P": "wide plus", "X": "wide x", "+": "plus", "x": "x", "|": "upright line", "_": "line",
+        "1": "tri down", "2": "tri up", "3": "tri left", "4": "tri right", "None": "nothing",
     }  # fmt: skip
-    filled_markers = (".", "o", "v", "^", "s", "*", "D", "d")
+    filled_markers = (".", "o", "v", "^", "<", ">", "8", "s", "p", "*", "h", "H", "D", "d", "P", "X")
 
     def get_color(self):
         """The colour as `plot` takes it. `"C1"` is the second of whatever style the figure is drawn in."""
@@ -150,7 +152,8 @@ class LineState:
             raise NotImplementedError("vizers counts points for markevery: whole numbers, not parts of the chart")
         elif many(every):
             pair = isinstance(every, tuple) and len(every) == 2
-            every = [int(v) for v in every]
+            marked = [type(v).__name__ in ("bool", "bool_") for v in every]
+            every = [i for i, v in enumerate(every) if v] if marked and all(marked) else [int(v) for v in every]
             every = tuple(every) if pair else every
         self._put("every", every)
 
@@ -269,6 +272,15 @@ def _cycle(args, given):
     return rows
 
 
+def _shapes():
+    """The kinds of artists that matplotlib has among the patches, other than bars."""
+    from ._marks import FancyArrow, Polygon, Span
+    from ._stats import Wedge
+    from .patches import Patch
+
+    return FancyArrow, Patch, Polygon, Span, Wedge
+
+
 class AxesState:
     """What a chart can be asked, and the setters that go with it."""
 
@@ -282,26 +294,25 @@ class AxesState:
     def patches(self):
         """Bars, wedges and shapes, one by one."""
         from ._artist import BarContainer
-        from ._stats import Wedge
-        from .patches import Patch
 
-        found = self._kinds(BarContainer, Patch, Wedge)
+        found = self._kinds(BarContainer, *_shapes())
         return [p for a in found for p in (a.patches if isinstance(a, BarContainer) else [a])]
 
     @property
     def collections(self):
         from ._artist import BarContainer, Line2D
         from ._fields import AxesImage
-        from ._stats import Wedge
-        from .patches import Patch
+        from ._marks import Guide, Table
+        from ._text import Text
 
-        others = BarContainer, Line2D, AxesImage, Wedge, Patch
+        others = BarContainer, Line2D, Guide, AxesImage, Text, Table, *_shapes()
         return [a for a in self._artists if not isinstance(a, others)]
 
     def get_lines(self):
         from ._artist import Line2D
+        from ._marks import Guide
 
-        return self._kinds(Line2D)
+        return self._kinds(Line2D, Guide)
 
     def get_images(self):
         from ._fields import AxesImage
@@ -333,15 +344,6 @@ class AxesState:
             "vizers adds a Line2D or a shape of vizers.patches; its functions, such as scatter, add the rest"
         )
 
-    def _name_only(self, artist):
-        """Takes a line or a shape of one's own for its name in the legend, and draws it nowhere else."""
-        from ._artist import Line2D
-
-        nothing = numbers([])
-        if isinstance(artist, Line2D):
-            return self._adopt(artist, lambda: _core(self).line(self._index, nothing, nothing))
-        return self._adopt(artist, lambda: _core(self).patch(self._index, ("nothing", nothing)))
-
     def _adopt(self, artist, make):
         if artist.axes is not None:
             raise ValueError("this is in a chart already")
@@ -366,7 +368,7 @@ class AxesState:
     # -------------------------------------------------------------------------------------------------------- axes
 
     def _share(self, other, axis):
-        if other.figure is not self.figure:
+        if other.figure._root is not self.figure._root:
             raise ValueError("charts of one figure can have an axis together, not those of two")
         _core(self).share_axis(self._index, other._index, axis)
 

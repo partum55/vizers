@@ -3,8 +3,11 @@
 One way from data to a file, in Rust. Python only converts arguments and calls it.
 
 ```text
-Figure ──layout──▶ Scene ──backend──▶ PNG, SVG, GIF, MP4
-  ▲                  ▲
+Settings
+  │ (what new figures have)
+  ▼
+Figure ──layout──▶ Scene ──backend──▶ PDF, SVG, EPS, PNG, JPEG, TIFF, WebP, GIF, MP4, HTML
+  ▲                  ▲  └──window──▶ a screen
   │ Animation        │ Space
   │ (which moment)   │ (where a point of the data is on the page)
 ```
@@ -12,11 +15,13 @@ Figure ──layout──▶ Scene ──backend──▶ PNG, SVG, GIF, MP4
 | Step | Module | What it knows |
 | --- | --- | --- |
 | Figure | `figure`, `axes`, `artist`, `axis` | What was asked for: data, labels, limits. No pixels, no colours that were not given. |
+| Settings | `settings`, `value` | matplotlib's `rcParams` and files of styles. Only it knows these names: a figure is made by it and then free of it. |
 | Style | `style` | All looks as plain data. Read while drawing, so one figure can be saved in several styles. |
 | Layout | `layout`, `ticks`, `text` | Limits, ticks, margins, and what goes where. |
 | Space | `space` | The only way from data to the page, in two dimensions and in three. |
-| Scene | `scene` | Paths with a fill and a stroke, in points of 1/72 inch, back to front. Text is outlines by now. |
+| Scene | `scene` | Paths with a fill and a stroke, in points of 1/72 inch, back to front. Text is outlines by now, and remembers its letters for PDF. |
 | Backend | `backend` | One function from a `Scene` to bytes. It knows nothing of charts. |
+| Window | `window` | `Viewer` is what keys and the mouse do to a figure, and needs no screen; `Screen` is the window itself. |
 | Animation | `animation`, `tween`, `easing` | A figure as a function of time, and what is between two states of one. |
 
 ## Axes
@@ -58,6 +63,24 @@ What is not exact: a cell with four corners out of one plane is two triangles; t
 of its own, so at the edge of a face up to half of the width can be on the wrong side; and faces that are transparent have no
 paint over the seams between them, so these can be seen as fine lines.
 
+## Layout
+
+Charts are in cells of grids, at places of their own, or over other charts: `axes::Site`. A `Subfigure` is a grid within a cell. `layout::measure`
+finds how much room each chart needs for its words, gives the lines of each grid the room of all charts beside them, and does it three
+times, since what fits depends on the size. `layout::bars` then adds the room of colour bars that are beside several charts.
+
+## Files
+
+A backend gets shapes, and a shape of words also has its `Spelled` letters. PDF writes these with the fonts cut down to the letters that are
+used (`subsetter`), so that text stays text; a formula is outlines with the typed words behind them, unseen. All other files take the outlines.
+JPEG and EPS have no transparency, and are drawn on the background or on the paper of the style.
+
+## Windows
+
+`window::Viewer` holds the figure as it was and as it is seen, and turns an `Act` into the next picture, so that tests need no screen. `Screen`
+opens windows with `winit` and puts pixels on them with `softbuffer`, without a GPU. Python runs the same loop from the thread that
+called it, which is what macOS asks for, and lets go of it between the steps of `pause`.
+
 ## Animation
 
 - `Animation` holds a figure and a function that changes a copy of it for a `Frame` (`index`, `count`, `progress` from 0 to
@@ -85,12 +108,23 @@ patents in some countries, whoever writes the encoder.
 
 Not there: WebP, which no presentation program takes as a moving picture, and animated SVG, which none of them plays.
 
+## Words
+
+`text` turns words into outlines, and a word is anything that a person reads: a title, a number, a formula. Formulas are parsed by
+`text::parse`, which knows the names of matplotlib's `mathtext`, and set by `text::formula` with the rules and the numbers of TeX
+that are in the `MATH` table of the font. Letters are of Inter, so that they go with the words beside them, and signs are of Noto
+Sans Math. There is no way around it: who writes words gets formulas.
+
+Words that look for a place ask every artist for its `obstacles`, and take the first of some places about their point that covers
+least. They are placed one after another, each as an obstacle to the next.
+
 ## Styles
 
-A `Style` is a struct of colours, sizes and a cycle of looks. The simple ones are in `style.rs`. A designed style is another
+A `Style` is a struct of colours, sizes and a cycle of looks. The simple ones are in `style.rs`. `Settings` changes it by matplotlib's names, and
+reads it from files: those that matplotlib ships are a few lines each in `named.mplstyle`. A designed style is another
 value of the same struct; what it needs beyond today's fields becomes a field that is off in the simple ones.
 
 ## Why it is not built on ...
 
-- **A GPU.** Charts are saved far more often than they are turned by hand, and a GPU is missing on servers and in CI.
-- **The system's fonts.** The same chart has to look the same everywhere, so Inter is built in, and text is saved as outlines.
+- **A GPU.** Charts are saved far more often than they are turned by hand, a window draws them fast enough without one, and a GPU is missing on servers and in CI.
+- **The system's fonts.** The same chart has to look the same everywhere, so Inter is built in, and goes into a PDF with it.
