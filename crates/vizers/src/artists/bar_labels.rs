@@ -15,11 +15,11 @@ use crate::written::Written;
 /// Words for the bars of one call, one for each.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BarLabels {
-    /// What is written; `None` for the value of the bar. Bars without one have their value too.
+    /// What is written; `None` for the height of the bar, without what it stands on. Bars without one have that too.
     pub words: Vec<Option<String>>,
     /// How values are written.
     pub format: Written,
-    /// Whether they stand on the bars and say how long those are. At the ends they say where the bars end.
+    /// Whether they stand on the bars, and not at the ends.
     pub on_bars: bool,
     /// From the end of the bar, or from its middle, in points: one for all or one for each.
     pub gaps: Vec<f64>,
@@ -89,7 +89,7 @@ pub(super) fn behind(words: &Shape, ground: Color) -> Shape {
     Shape {
         stroke: Some(Stroke {
             round: true,
-            ..Stroke::solid(ground, 4.5)
+            ..Stroke::solid(ground, 6.0)
         }),
         ..Shape::filled(words.path.clone(), ground)
     }
@@ -123,11 +123,7 @@ impl Bars {
 
     /// What is written for a bar.
     pub fn words_of(&self, labels: &BarLabels, i: usize) -> String {
-        let value = if labels.on_bars {
-            self.height[i]
-        } else {
-            self.end(i)
-        };
+        let value = self.height[i];
         match labels.words.get(i).cloned().flatten() {
             Some(words) => words,
             None if value.is_finite() => labels.format.write(value),

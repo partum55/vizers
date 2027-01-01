@@ -184,7 +184,7 @@ impl Line {
     /// It as a shape from the origin; `None` if there is nothing to see.
     pub fn shape(&self, color: Color) -> Option<Shape> {
         (!self.path.is_empty()).then(|| Shape {
-            text: Some(self.text.clone()),
+            text: Some(self.text.replace("\\$", "$")),
             letters: self.letters.clone(),
             ..Shape::filled(self.path.clone(), color)
         })

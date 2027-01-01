@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from . import _vizers
 from ._artist import Artist, BarContainer, Line2D, only, take
 from ._data import flat, many, numbers, parse_format
-from ._text import FONT, _Fonts
+from ._text import FONT, _Fonts, _one_name
 
 _LINE = {"color": "color", "linewidth": "width", "linestyle": "dash"}
 _FACE = {
@@ -81,12 +81,17 @@ class Words(_Fonts):
 
     _keys = FONT
 
-    def __init__(self, put, text):
-        self._put, self._text = put, text
+    def __init__(self, figure, put, text):
+        self._figure, self._put, self._text = figure, put, text
+
+    def _core_of(self):
+        return self._figure
 
     def set(self, **given):
+        given = _one_name(given)
         for key, value in take("a text", given, self._keys).items():
             self._put(key, value)
+        self._asked = self._asked | given
 
     def set_text(self, text):
         super().set_text(text)
@@ -100,7 +105,7 @@ def pie_words(artist, words, share):
     """An object for each of the words of a pie."""
 
     def one(i, text):
-        return Words(lambda key, value: artist._put("one", (i, share, key, value)), text)
+        return Words(artist.figure, lambda key, value: artist._put("one", (i, share, key, value)), text)
 
     return [one(i, text) for i, text in enumerate(words)]
 
@@ -129,7 +134,7 @@ class Cell:
 
     def get_text(self):
         table = self._table
-        return Words(self._put, table.figure._core.cell_words(table.axes._index, table._index, *self._at))
+        return Words(table.figure, self._put, table.figure._core.cell_words(table.axes._index, table._index, *self._at))
 
     def set_facecolor(self, color):
         self._put("fill", color)
@@ -192,6 +197,10 @@ _TABLE_PLACES = {
 
 class Marking:
     """The methods of `Axes` that mark something in a chart."""
+
+    @property
+    def tables(self):
+        return [a for a in self._artists if isinstance(a, Table)]
 
     def _guide(self, name, upright, at, part, given):
         look = take(name, given, Guide._keys)
@@ -293,7 +302,8 @@ class Marking:
         return self._add(FancyArrow, index, look)
 
     def bar_label(self, container, labels=None, *, fmt=None, label_type="edge", padding=None, **given):
-        """Writes the value of each bar at its end, or its length on it with `label_type="center"`.
+        """Writes the height of each bar at its end, or on it with `label_type="center"`. Of a stacked bar that is its own height,
+        as in matplotlib, and not the sum.
 
         Labels that are wider than their bars get smaller, and then stand upright. `padding` is in points.
         """
@@ -306,7 +316,7 @@ class Marking:
         core, at = container.figure._core, (container.axes._index, container._index)
         words = None if labels is None else [None if v is None else str(v) for v in labels]
         if callable(fmt):
-            values = core.bar_values(*at, label_type == "center")
+            values = core.bar_values(*at)
             words = (words or []) + [None] * (len(values) - len(words or []))
             words = [str(fmt(v)) if w is None else w for w, v in zip(words, values)]
         elif fmt is not None:
@@ -427,7 +437,8 @@ def _alone(kind, name, make, given):
 
 
 def patch(name, **given):
-    return _alone(Polygon, name, lambda core: core.fill(0, [0.0, 1.0, 1.0], [0.0, 0.0, 1.0]), given)
+    corners = numbers([0, 1, 1]), numbers([0, 0, 1])
+    return _alone(Polygon, name, lambda core: core.fill(0, *corners), given)
 
 
 def line(xdata=(), ydata=(), **given):

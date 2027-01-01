@@ -96,6 +96,21 @@ impl Figure {
         self.0.style.name.clone()
     }
 
+    /// The colour and the size in points that words have by themselves: titles, names of axes, or others.
+    fn letters(&self, which: &str) -> (String, f64) {
+        let style = &self.0.style;
+        let (color, size) = match which {
+            "title" => (style.ink, style.title_size),
+            "suptitle" => (style.ink, 1.15 * style.title_size),
+            "xlabel" | "ylabel" | "zlabel" | "xticks" | "yticks" => (style.muted, style.text_size),
+            _ => (style.ink, style.text_size),
+        };
+        (
+            format!("#{:02x}{:02x}{:02x}", color.r, color.g, color.b),
+            size,
+        )
+    }
+
     /// A chart from one place of a grid to another, counted from 1.
     fn add_subplot(
         &mut self,

@@ -17,6 +17,7 @@ _ALIASES = {
     "fc": "facecolor",
     "ec": "edgecolor",
     "edgecolors": "edgecolor",
+    "facecolors": "facecolor",
     "linewidths": "linewidth",
     "ds": "drawstyle",
     "mfc": "markerfacecolor",
@@ -33,10 +34,25 @@ def take(name, given, keys):
     return {keys[k]: v for k, v in given.items() if v is not None}
 
 
+def _setter(name):
+    def setter(self, value):
+        self.set(**{name: value})
+
+    setter.__name__ = f"set_{name}"
+    return setter
+
+
 class Artist:
     """Something in a chart. Its setters change it where it is."""
 
     _keys = {"label": "label", "alpha": "alpha", "zorder": "zorder", "visible": "visible"}
+
+    def __init_subclass__(cls):
+        """A setter for everything that can be given when it is made, by its short name too: `set_linewidth`, `set_lw`."""
+        super().__init_subclass__()
+        for name in [*cls._keys, *(short for short, name in _ALIASES.items() if name in cls._keys)]:
+            if name != "antialiased" and _ALIASES.get(name) != "antialiased" and not hasattr(cls, f"set_{name}"):
+                setattr(cls, f"set_{name}", _setter(name))
 
     def __init__(self, axes, index, label):
         self.axes, self.figure, self._index, self._label = axes, axes.figure, index, label
@@ -58,13 +74,6 @@ class Artist:
             self._label = str(given["label"])
             given["label"] = self._label
         self._put_all(given)
-
-    def __getattr__(self, name):
-        # A setter for everything that can be given when it is made: `set_linewidth`, `set_hatch`, ...
-        key = name.removeprefix("set_")
-        if key != name and _ALIASES.get(key, key) in type(self)._keys:
-            return lambda value: self.set(**{key: value})
-        raise AttributeError(f"vizers does not have {name!r} of {type(self).__name__}")
 
     def get_color(self):
         """The colour that it was given, or its place in the style's cycle, such as "C0"."""

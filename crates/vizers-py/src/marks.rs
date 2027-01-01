@@ -484,12 +484,11 @@ impl Figure {
         Ok(added(ax))
     }
 
-    /// Where the bars of an artist end, or with `long` how long they are.
-    fn bar_values(&mut self, ax: usize, artist: usize, long: bool) -> PyResult<Vec<f64>> {
+    /// How high the bars of an artist are.
+    fn bar_values(&mut self, ax: usize, artist: usize) -> PyResult<Vec<f64>> {
         let bars = self.axes(ax)?.artist::<Bars>(artist);
         let bars = bars.ok_or_else(|| PyValueError::new_err("these are no bars"))?;
-        let value = |(i, h): (usize, &f64)| if long { *h } else { bars.end(i) };
-        Ok(bars.height.iter().enumerate().map(value).collect())
+        Ok(bars.height.clone())
     }
 
     /// More words on wedges. Gives the number of their artist, and the words. A text with braces is a format for the value

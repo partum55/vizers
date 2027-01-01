@@ -129,7 +129,7 @@ impl Block {
                 top += title.high() + (step - text::CAP * size).max(0.0);
             }
         }
-        let mut right = title.as_ref().map_or(0.0, |t| t.width);
+        let mut right = title.as_ref().map_or(0.0, |t| pad + t.width);
         // The rows, each with its entries.
         let mut grid: Vec<Vec<usize>> = Vec::new();
         if let Some(width) = flows {

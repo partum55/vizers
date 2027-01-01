@@ -1,6 +1,6 @@
 """What is written in a chart and on a figure: titles, names of axes, legends, text and annotations."""
 
-from ._artist import Artist, take
+from ._artist import Artist, _setter, take
 
 # What can be asked of letters, by the names of the core.
 FONT = {
@@ -18,35 +18,82 @@ FONT = {
 }
 
 
+# What letters are like unless told otherwise, as matplotlib's getters say it.
+_PLAIN = {
+    "fontweight": "normal",
+    "fontstyle": "normal",
+    "fontfamily": ["Inter"],
+    "alpha": None,
+    "rotation": 0.0,
+    "rotation_mode": "default",
+    "ha": "left",
+    "va": "baseline",
+}
+_ONE_NAME = {
+    "size": "fontsize",
+    "weight": "fontweight",
+    "style": "fontstyle",
+    "family": "fontfamily",
+    "fontname": "fontfamily",
+    "name": "fontfamily",
+    "c": "color",
+    "horizontalalignment": "ha",
+    "verticalalignment": "va",
+    "multialignment": "ma",
+}
+
+
+def _one_name(given):
+    return {_ONE_NAME.get(k, k): v for k, v in given.items()}
+
+
 class _Fonts:
-    """The setters that all words have."""
+    """The setters and getters that all words have."""
+
+    _asked = {}
+
+    def __init_subclass__(cls):
+        super().__init_subclass__()
+        names = (
+            [n for n in (*_PLAIN, "color", "fontsize", "ma") if n in _one_name(cls._keys)]
+            if hasattr(cls, "_keys")
+            else []
+        )
+        for name in [*names, *(short for short, name in _ONE_NAME.items() if name in names)]:
+            setattr(cls, f"set_{name}", _setter(_ONE_NAME.get(name, name)))
+            if name not in ("ma", "multialignment"):
+                setattr(cls, f"get_{name}", _getter(_ONE_NAME.get(name, name)))
+
+    def set(self, **given):
+        given = _one_name(given)
+        super().set(**given)
+        self._asked = self._asked | given
+
+    update = lambda self, props: self.set(**props)
+
+    def _usual(self, name):
+        """What the style has where nothing else was asked for."""
+        if name in _PLAIN:
+            return _PLAIN[name]
+        color, size = self._core_of()._core.letters(getattr(self, "_which", ""))
+        return {"color": color, "fontsize": size}.get(name)
 
     def set_text(self, text):
         self._put("words", str(text))
 
-    def set_color(self, color):
-        self.set(color=color)
+    def set_fontproperties(self, fp):
+        """A dict of what letters are like: `{"size": 12, "weight": "bold"}`."""
+        self.set(**fp)
 
-    def set_alpha(self, alpha):
-        self.set(alpha=1.0 if alpha is None else alpha)
+    set_font = set_font_properties = set_fontproperties
 
-    def set_fontsize(self, size):
-        self.set(fontsize=size)
 
-    set_size = set_fontsize
+def _getter(name):
+    def getter(self):
+        return self._asked.get(name, self._usual(name))
 
-    def set_fontweight(self, weight):
-        self.set(fontweight=weight)
-
-    set_weight = set_fontweight
-
-    def set_fontstyle(self, style):
-        self.set(fontstyle=style)
-
-    set_style = set_fontstyle
-
-    def set_rotation(self, rotation):
-        self.set(rotation=rotation)
+    getter.__name__ = f"get_{name}"
+    return getter
 
 
 class Text(_Fonts, Artist):
@@ -73,6 +120,9 @@ class Text(_Fonts, Artist):
         super().__init__(axes, index, label)
         self._text, self._at = "", (0.0, 0.0)
 
+    def _core_of(self):
+        return self.figure
+
     def _put_all(self, given):
         for key, value in given.items():
             self._put(key, value)
@@ -97,18 +147,8 @@ class Text(_Fonts, Artist):
     def set_y(self, y):
         self.set_position((self._at[0], y))
 
-    def set_ha(self, align):
-        self.set(ha=align)
-
-    set_horizontalalignment = set_ha
-
-    def set_va(self, align):
-        self.set(va=align)
-
-    set_verticalalignment = set_va
-
-    def set_bbox(self, bbox):
-        self.set(bbox=bbox)
+    def set_backgroundcolor(self, color):
+        self.set(bbox={"facecolor": color, "edgecolor": "none"})
 
 
 class FigureText(Text):
@@ -129,12 +169,17 @@ class Words(_Fonts):
     def __init__(self, figure, which, index=0):
         self._figure, self._which, self._index = figure, which, index
 
+    def _core_of(self):
+        return self._figure
+
     def _put(self, key, value):
         self._figure._core.set_words(self._which, self._index, key, value)
 
     def set(self, **given):
+        given = _one_name(given)
         for key, value in take(self._which, given, self._keys).items():
             self._put(key, value)
+        self._asked = self._asked | given
 
     def get_text(self):
         return self._figure._core.words(self._which, self._index)
@@ -165,22 +210,70 @@ _LEGEND = {
 _USUAL = {"shadow": False, "numpoints": 1, "scatterpoints": 1, "markerscale": 1, "mode": None, "draggable": False}
 
 
+class _Frame:
+    """What is behind the names of a legend."""
+
+    def __init__(self, legend):
+        self._legend = legend
+
+    def set_facecolor(self, color):
+        self._legend._again(facecolor=color, frameon=True)
+
+    set_fc = set_facecolor
+
+    def set_edgecolor(self, color):
+        self._legend._again(edgecolor=color, frameon=True)
+
+    set_ec = set_edgecolor
+
+    def set_alpha(self, alpha):
+        self._legend._again(framealpha=alpha)
+
+
 class Legend:
     """The names of the series."""
 
-    def __init__(self, figure, which, index):
-        self._title = Words(figure, which, index)
+    def __init__(self, which, *asked):
+        self._which, self._asked = which, asked
+
+    def _again(self, **given):
+        """The same legend, with some things changed."""
+        figure, index, artists, args, before = self._asked
+        self._asked = _set_legend(figure, index, artists, args, before | given)._asked
 
     def get_title(self):
-        return self._title
+        return Words(self._asked[0], self._which, self._asked[1] or 0)
 
     def set_title(self, title, prop=None):
-        self._title.set_text(title)
-        self._title.set(**(prop or {}))
+        self.get_title().set_text(title)
+        self.get_title().set(**(prop or {}))
+
+    def set_loc(self, loc=None):
+        self._again(loc=loc)
+
+    def set_ncols(self, ncols):
+        self._again(ncols=ncols)
+
+    def set_bbox_to_anchor(self, bbox, transform=None):
+        if transform is not None:
+            raise NotImplementedError("the place of a legend is in parts of the chart")
+        self._again(bbox_to_anchor=bbox)
+
+    def set_frame_on(self, b):
+        self._again(frameon=bool(b))
+
+    draw_frame = set_frame_on
+
+    def get_frame_on(self):
+        return bool(self._asked[4].get("frameon", True))
+
+    def get_frame(self):
+        return _Frame(self)
 
 
 def _set_legend(figure, index, artists, args, given):
     """`legend()`, `legend(labels)`, `legend(handles)` and `legend(handles, labels)`, of a chart or of a figure."""
+    asked = (figure, index, artists, args, dict(given))
     handles, labels = given.pop("handles", None), given.pop("labels", None)
     args = [list(a) for a in args]
     if len(args) > 2:
@@ -207,7 +300,7 @@ def _set_legend(figure, index, artists, args, given):
         options["anchor"] = [float(v) for v in options["anchor"]]
         loc = "upper left" if loc in (None, "best", 0) else loc
     figure._core.set_legend(index, "best" if loc in (None, 0) else loc, options, handles)
-    return Legend(figure, "figure_legend" if index is None else "legend", index or 0)
+    return Legend("figure_legend" if index is None else "legend", *asked)
 
 
 # What `transform=` and `xycoords=` take: what the two numbers of a place mean.
@@ -226,6 +319,10 @@ class Writing:
     """The methods of `Axes` that write something."""
 
     transData, transAxes = DATA, AXES
+
+    @property
+    def texts(self):
+        return [a for a in self._artists if isinstance(a, Text)]
 
     def get_xaxis_transform(self):
         """`x` in the data, and `y` in parts of the chart."""
@@ -271,10 +368,14 @@ class Writing:
 
     def text(self, x, y, s, fontdict=None, *, transform=None, **given):
         """Words at a point of the data, or with `transform=ax.transAxes` at a place of the chart."""
-        look = take("text", {**(fontdict or {}), **given}, Text._keys)
         place = (x, y, 0.0, *_ground(DATA if transform is None else transform))
+        return self._text_at(place, s, {**(fontdict or {}), **given})
+
+    def _text_at(self, place, s, given):
+        given = _one_name(given)
+        look = take("text", given, Text._keys)
         text = self._add(Text, self.figure._core.text(self._index, str(s), place), look)
-        text._text, text._at = str(s), (x, y)
+        text._text, text._at, text._asked = str(s), place[:2], given
         return text
 
     def annotate(
@@ -291,6 +392,7 @@ class Writing:
         """Words about a point. Without `xytext` they stand beside it, where nothing is in the way."""
         if annotation_clip is False:
             raise NotImplementedError("vizers leaves out what is about a point beyond the limits")
+        given = _one_name(given)
         look = take("annotate", given, Text._keys)
         ground = _ground(xycoords)
         at = None
@@ -302,7 +404,7 @@ class Writing:
             look["arrow"] = dict(arrowprops)
         index = self.figure._core.text(self._index, str(text), (*xy, 0.0, *ground), at, True)
         note = self._add(Text, index, look)
-        note._text, note._at = str(text), xy if xytext is None else xytext
+        note._text, note._at, note._asked = str(text), xy if xytext is None else xytext, given
         return note
 
     def legend(self, *args, **given):
