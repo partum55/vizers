@@ -187,18 +187,49 @@ plt.barbs(X, Y, X * 10, Y * -9, length=6, pivot='middle')
 plt.barbs(x, x, x, x, x, cmap='viridis', flip_barb=True, sizes=dict(emptybarb=0.25, spacing=0.2, height=0.3))
 plt.barbs(x, x, flagcolor='r', barbcolor=['b', 'g'][0], barb_increments=dict(half=10, full=20, flag=100))
 """,
+    "gouraud": "plt.pcolormesh(x, x, np.eye(5), shading='gouraud')",
+    "streamplot": """
+Y, X = np.mgrid[-3:3:100j, -3:3:100j]
+U, V = -1 - X**2 + Y, 1 + X - Y**2
+speed = np.sqrt(U**2 + V**2)
+fig, axs = plt.subplots(1, 2)
+strm = axs[0].streamplot(X, Y, U, V, color=U, linewidth=2, cmap='autumn')
+fig.colorbar(strm.lines)
+axs[1].streamplot(X, Y, U, V, density=0.6, color='k', linewidth=5 * speed / speed.max())
+""",
+    "triangles": """
+r, angles = np.meshgrid(np.linspace(0.3, 1, 6), np.linspace(0, 2 * np.pi, 24, endpoint=False))
+px, py = (r * np.cos(angles)).flatten(), (r * np.sin(angles)).flatten()
+plt.gca().set_aspect('equal')
+tcf = plt.tricontourf(px, py, px * py, levels=7)
+plt.colorbar(tcf)
+plt.tricontour(px, py, px * py, colors='k', levels=7)
+plt.triplot(px, py, 'bo-', lw=1)
+plt.tripcolor(px, py, px * py, shading='gouraud')
+""",
+    "signals": """
+dt = 0.01
+t = np.arange(0, 10, dt)
+s = 0.1 * np.sin(2 * np.pi * t) + np.random.default_rng(1).normal(size=t.size)
+fig, axs = plt.subplots(2, 3)
+axs[0, 0].psd(s, NFFT=512, Fs=1 / dt)
+axs[0, 1].magnitude_spectrum(s, Fs=1 / dt, scale='dB', color='C1')
+Pxx, freqs, bins, im = axs[0, 2].specgram(s, NFFT=256, Fs=1 / dt)
+axs[1, 0].xcorr(s, s, usevlines=True, maxlags=50, normed=True, lw=2)
+axs[1, 1].cohere(s, t, NFFT=256, Fs=1 / dt)
+axs[1, 2].csd(s, t, NFFT=256, Fs=1 / dt)
+assert Pxx.shape == (129, len(bins))
+""",
 }  # fmt: skip
 
 NOT_YET = {
     "axhline": "plt.axhline(1)",
     "text": "plt.text(1, 1, 'here')",
     "annotate": "plt.annotate('here', (1, 1))",
-    "gouraud": "plt.pcolormesh(x, x, np.eye(5), shading='gouraud')",
     "a bar below": "plt.colorbar(plt.imshow(np.eye(3)), orientation='horizontal')",
     "a bar of its own": "fig, ax = plt.subplots(1, 2); fig.colorbar(ax[0].imshow(np.eye(3)), cax=ax[1])",
     "hatches": "plt.contourf(np.outer(x, x), hatches=['/', None])",
     "jet": "plt.imshow(np.eye(3), cmap='jet')",
-    "streamplot": "plt.streamplot(x, x, np.ones((5, 5)), np.ones((5, 5)))",
     "log scale": "plt.plot(x, x); plt.yscale('log')",
     "twinx": "fig, ax = plt.subplots(); ax.twinx()",
     "dates": "plt.plot(np.array(['2026-01-01', '2026-01-02'], dtype='datetime64[D]'), [1, 2])",
