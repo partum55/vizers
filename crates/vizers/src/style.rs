@@ -1,5 +1,6 @@
 //! How a chart looks, apart from what it shows: plain data that is read while drawing.
 
+use crate::artists::Common;
 use crate::color::{Color, Paint};
 use crate::error::{Error, Result};
 use crate::geom::{Path, Point};
@@ -266,6 +267,26 @@ fn colors(colors: [u32; 8]) -> Vec<Look> {
 }
 
 impl Style {
+    /// The colour of lines and points: the one that was asked for, or that of the series.
+    pub(crate) fn color(&self, paint: Option<Paint>, common: &Common) -> Color {
+        match paint {
+            Some(Paint::Fixed(color)) => color,
+            Some(Paint::Cycle(i)) => self.look(i).color,
+            None => self.look(common.series).color,
+        }
+        .fade(common.alpha)
+    }
+
+    /// The colour of areas, such as bars.
+    pub(crate) fn area_color(&self, paint: Option<Paint>, common: &Common) -> Color {
+        match paint {
+            Some(Paint::Fixed(color)) => color,
+            Some(Paint::Cycle(i)) => self.look(i).area,
+            None => self.look(common.series).area,
+        }
+        .fade(common.alpha)
+    }
+
     /// The names of the built-in styles.
     pub const NAMES: [&str; 4] = ["simple", "dark", "mono", "minimal"];
 

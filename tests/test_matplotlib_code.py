@@ -221,14 +221,35 @@ axs[1, 1].cohere(s, t, NFFT=256, Fs=1 / dt)
 axs[1, 2].csd(s, t, NFFT=256, Fs=1 / dt)
 assert Pxx.shape == (129, len(bins))
 """,
+    "a bar below": "plt.colorbar(plt.imshow(np.eye(3)), orientation='horizontal', label='units')",
+    "a bar of its own": "fig, ax = plt.subplots(1, 2); fig.colorbar(ax[0].imshow(np.eye(3)), cax=ax[1], orientation='vertical')",
+    "a shared bar": """
+fig, axs = plt.subplots(2, 2)
+for ax in axs.flat:
+    pcm = ax.pcolormesh(np.random.default_rng(1).random((20, 20)), cmap='RdBu_r')
+fig.colorbar(pcm, ax=axs[1, :], location='bottom', shrink=0.6)
+fig.colorbar(pcm, ax=axs, extend='both').set_ticks([0, 0.5, 1], labels=['low', 'middle', 'high'])
+""",
+    "a bar of nothing": """
+import importlib
+cm, colors = (importlib.import_module(plt.__name__.replace('pyplot', m)) for m in ('cm', 'colors'))
+fig, ax = plt.subplots(layout='constrained') if 'matplotlib' in plt.__name__ else plt.subplots()
+fig.colorbar(cm.ScalarMappable(norm=colors.Normalize(vmin=5, vmax=10), cmap='cool'), ax=ax, orientation='horizontal', label='Some Units')
+bar = fig.colorbar(cm.ScalarMappable(colors.BoundaryNorm([1, 2, 4, 8], 256), 'viridis'), ax=ax, spacing='proportional', drawedges=True)
+bar.ax.set_ylabel('steps')
+""",
+    "a surface with a bar": """
+X, Y = np.meshgrid(x, x)
+fig = plt.figure()
+surf = fig.add_subplot(projection='3d').plot_surface(X, Y, X * Y, cmap='coolwarm', linewidth=0, antialiased=False)
+fig.colorbar(surf, shrink=0.5, aspect=5)
+""",
 }  # fmt: skip
 
 NOT_YET = {
     "axhline": "plt.axhline(1)",
     "text": "plt.text(1, 1, 'here')",
     "annotate": "plt.annotate('here', (1, 1))",
-    "a bar below": "plt.colorbar(plt.imshow(np.eye(3)), orientation='horizontal')",
-    "a bar of its own": "fig, ax = plt.subplots(1, 2); fig.colorbar(ax[0].imshow(np.eye(3)), cax=ax[1])",
     "hatches": "plt.contourf(np.outer(x, x), hatches=['/', None])",
     "log scale": "plt.plot(x, x); plt.yscale('log')",
     "twinx": "fig, ax = plt.subplots(); ax.twinx()",

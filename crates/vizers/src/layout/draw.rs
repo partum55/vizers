@@ -10,7 +10,7 @@ use super::measure::{
     Direct, Head, Measure, PAD, Page, SIDE_GAP, TICK_GAP, arrange, bar_label, end_label, line_ends,
     page_rect, stacked, title_gap, written,
 };
-use crate::artists::{Bars, Common, Line};
+use crate::artists::{BarPlace, Bars, Common, Edge, Line};
 use crate::axes::{Align, Axes, Spot};
 use crate::color::{Color, Paint};
 use crate::figure::Figure;
@@ -84,6 +84,7 @@ pub fn scenes(pages: &[Page], style: &Style) -> Vec<Scene> {
                 }
                 chart.draw(&mut shapes);
             }
+            shared_bars(figure, &charts, style, &mut shapes);
             Scene {
                 width: page.w,
                 height: page.h,
@@ -93,6 +94,62 @@ pub fn scenes(pages: &[Page], style: &Style) -> Vec<Scene> {
             }
         })
         .collect()
+}
+
+/// The room beside a rectangle that begins so far from it and is so wide.
+fn strip(of: Rect, side: Edge, from: f64, wide: f64) -> Rect {
+    match side {
+        Edge::Left => Rect::new(of.x - from - wide, of.y, wide, of.h),
+        Edge::Above => Rect::new(of.x, of.y - from - wide, of.w, wide),
+        Edge::Right => Rect::new(of.right() + from, of.y, wide, of.h),
+        Edge::Below => Rect::new(of.x, of.bottom() + from, of.w, wide),
+    }
+}
+
+/// The bars that stand beside several charts, or in charts of their own.
+fn shared_bars(figure: &Figure, charts: &[Chart], style: &Style, out: &mut Vec<Shape>) {
+    for shared in &figure.bars {
+        let Some(colors) = shared.colors(figure, style) else {
+            continue;
+        };
+        match &shared.place {
+            BarPlace::Inside(i) => {
+                if let Some(chart) = charts.get(*i) {
+                    colors.fill(&shared.bar, chart, chart.rect, out);
+                }
+            }
+            BarPlace::Beside(all) => {
+                let of: Vec<&Chart> = all.iter().filter_map(|i| charts.get(*i)).collect();
+                let Some(first) = of.first() else { continue };
+                // Around the charts, and around all that is written beside them.
+                let around = |far: bool| {
+                    let edge = |c: &&Chart| {
+                        let (r, m) = (c.rect, if far { c.m.margin } else { [0.0; 4] });
+                        [
+                            r.x - m[0],
+                            r.y - m[1],
+                            -(r.right() + m[2]),
+                            -(r.bottom() + m[3]),
+                        ]
+                    };
+                    let least = |a: [f64; 4], b: [f64; 4]| [0, 1, 2, 3].map(|i| a[i].min(b[i]));
+                    let [x, y, r, b] = of.iter().map(edge).fold([f64::INFINITY; 4], least);
+                    Rect::new(x, y, -r - x, -b - y)
+                };
+                let (near, far) = (around(false), around(true));
+                let side = shared.bar.side;
+                let reach = [
+                    near.x - far.x,
+                    near.y - far.y,
+                    far.right() - near.right(),
+                    far.bottom() - near.bottom(),
+                ][side.index()];
+                let from = reach + SIDE_GAP + figure.room_before(shared, style);
+                let room = colors.room(&shared.bar, style);
+                colors.beside(&shared.bar, first, strip(near, side, from, room), out);
+            }
+        }
+    }
 }
 
 /// What stands around the charts of a figure or a panel.
@@ -362,11 +419,7 @@ impl Chart<'_> {
         marks.flat.sort_by(|a, b| a.0.total_cmp(&b.0));
         out.extend(marks.flat.into_iter().map(|m| m.1));
         marks.bodies.into_shapes(out);
-        let mut x = self.rect.right() + (self.m.margin[2] - self.sides_width());
-        for &(i, width) in &self.m.sides {
-            self.ax.artists[i].draw_side(self, Rect::new(x, self.rect.y, width, self.rect.h), out);
-            x += width + SIDE_GAP;
-        }
+        self.color_bars(out);
         self.words(out);
     }
 
@@ -376,8 +429,19 @@ impl Chart<'_> {
         shown.any(|a| a.covers())
     }
 
-    fn sides_width(&self) -> f64 {
-        self.m.sides.iter().map(|s| s.1 + SIDE_GAP).sum::<f64>() - SIDE_GAP
+    /// The bars that belong to artists of this chart, one further out than the other.
+    fn color_bars(&self, out: &mut Vec<Shape>) {
+        let mut used = self.m.within;
+        for &(i, side, room) in &self.m.bars {
+            let Some(colors) = self.ax.artists[i].colors(self.style) else {
+                continue;
+            };
+            let used = &mut used[side.index()];
+            if let Some(bar) = colors.own() {
+                colors.beside(bar, self, strip(self.rect, side, *used, room), out);
+            }
+            *used += room + SIDE_GAP;
+        }
     }
 
     /// Where a point of the data is, and the key to draw it by. `None` for what is not finite.
@@ -509,22 +573,12 @@ impl Chart<'_> {
 
     /// The colour of lines and points: the one that was asked for, or that of the series.
     pub fn color(&self, paint: Option<Paint>, common: &Common) -> Color {
-        match paint {
-            Some(Paint::Fixed(color)) => color,
-            Some(Paint::Cycle(i)) => self.style.look(i).color,
-            None => self.style.look(common.series).color,
-        }
-        .fade(common.alpha)
+        self.style.color(paint, common)
     }
 
     /// The colour of areas, such as bars.
     pub fn area_color(&self, paint: Option<Paint>, common: &Common) -> Color {
-        match paint {
-            Some(Paint::Fixed(color)) => color,
-            Some(Paint::Cycle(i)) => self.style.look(i).area,
-            None => self.style.look(common.series).area,
-        }
-        .fade(common.alpha)
+        self.style.area_color(paint, common)
     }
 
     /// Whether a point is inside the limits of a flat chart. In space, ask [`holds`](Self::holds).
@@ -633,7 +687,7 @@ impl Chart<'_> {
                     Align::Center => (r.x + r.w / 2.0, 0.5),
                     Align::Right => (r.right(), 1.0),
                 };
-                let at = Point::new(x, r.bottom() + m.margin[3] - 0.25 * size - label.fall);
+                let at = Point::new(x, r.bottom() + m.words_below() - 0.25 * size - label.fall);
                 let color = self.ax.x.label_font.paint(style.muted, style);
                 write(out, label, at, align, color);
             }

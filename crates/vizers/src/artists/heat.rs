@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use super::scale::{Filling, Shaded, Shades};
-use super::{Artist, Common, Scope, common_setters};
+use super::scale::{Shaded, Shades};
+use super::{Artist, Colors, Common, Scope, common_setters};
 use crate::axes::Axes;
 use crate::backend::Image;
 use crate::color::Color;
@@ -645,20 +645,10 @@ impl Artist for Heat {
         true
     }
 
-    fn side(&self, style: &Style) -> f64 {
-        self.shades.side(&self.filling(style), style)
-    }
-
-    fn draw_side(&self, chart: &Chart, area: Rect, out: &mut Vec<Shape>) {
-        let filling = self.filling(chart.style);
-        self.shades
-            .draw_side(&filling, self.common.alpha, chart, area, out);
-    }
-}
-
-impl Heat {
-    fn filling(&self, style: &Style) -> Filling {
-        self.shades.filling(style, self.common.alpha)
+    fn colors(&self, style: &Style) -> Option<Colors<'_>> {
+        self.colors
+            .is_none()
+            .then(|| self.shades.colors(style, self.common.alpha))
     }
 }
 

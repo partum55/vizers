@@ -1,5 +1,5 @@
 use super::scale::{Shaded, Shades};
-use super::{Artist, Common, Scope, common_setters};
+use super::{Artist, Colors, Common, Scope, common_setters};
 use crate::axes::Axes;
 use crate::color::{Color, Paint};
 use crate::error::{Error, Result};
@@ -277,13 +277,8 @@ impl Artist for Streams {
         true
     }
 
-    fn side(&self, style: &Style) -> f64 {
-        self.shades.side(&self.shades.filling(style, 1.0), style)
-    }
-
-    fn draw_side(&self, chart: &Chart, area: Rect, out: &mut Vec<Shape>) {
-        let filling = self.shades.filling(chart.style, self.common.alpha);
-        self.shades
-            .draw_side(&filling, self.common.alpha, chart, area, out);
+    fn colors(&self, style: &Style) -> Option<Colors<'_>> {
+        self.numbers.as_ref()?;
+        Some(self.shades.colors(style, self.common.alpha))
     }
 }

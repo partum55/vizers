@@ -1,6 +1,6 @@
 use super::arrows::crossings;
 use super::scale::{Shaded, Shades};
-use super::{Artist, Common, Pivot, Scope, common_setters, same_length};
+use super::{Artist, Colors, Common, Pivot, Scope, common_setters, same_length};
 use crate::axes::Axes;
 use crate::color::Paint;
 use crate::data::Data;
@@ -306,13 +306,8 @@ impl Artist for Barbs {
         true
     }
 
-    fn side(&self, style: &Style) -> f64 {
-        self.shades.side(&self.shades.filling(style, 1.0), style)
-    }
-
-    fn draw_side(&self, chart: &Chart, area: Rect, out: &mut Vec<Shape>) {
-        let filling = self.shades.filling(chart.style, self.common.alpha);
-        self.shades
-            .draw_side(&filling, self.common.alpha, chart, area, out);
+    fn colors(&self, style: &Style) -> Option<Colors<'_>> {
+        self.numbers.as_ref()?;
+        Some(self.shades.colors(style, self.common.alpha))
     }
 }

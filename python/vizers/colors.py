@@ -1,5 +1,7 @@
 """Colour maps and norms, with the names of `matplotlib.colors`."""
 
+import math
+
 from . import _vizers
 from ._data import many, numbers, values
 from ._vizers import Colormap
@@ -96,6 +98,22 @@ class Normalize:
         """The numbers that are at these places. Limits that are open are 0 and 1."""
         return self._map(value, True)
 
+    def scaled(self):
+        """Whether both limits are set."""
+        return self.vmin is not None and self.vmax is not None
+
+    def autoscale(self, A):
+        """Takes both limits from numbers."""
+        self.vmin = self.vmax = None
+        self.autoscale_None(A)
+
+    def autoscale_None(self, A):
+        """Takes the limits that are open from numbers."""
+        data = [v for v in values(A).reshape(-1).tolist() if math.isfinite(v)]
+        if data:
+            self.vmin = min(data) if self.vmin is None else self.vmin
+            self.vmax = max(data) if self.vmax is None else self.vmax
+
     def _map(self, value, back):
         data = values(value)
         found = numbers(_vizers.normed(self._parts(), data.reshape(-1), back)).reshape(data.shape)
@@ -169,14 +187,19 @@ class BoundaryNorm(Normalize):
 _NAMES = {"linear": Normalize, "log": LogNorm}
 
 
+def named_norm(name):
+    """A norm by the name of a scale."""
+    if name not in _NAMES:
+        raise ValueError(f"{name!r} is not a norm of vizers: take 'linear', 'log' or one of vizers.colors")
+    return _NAMES[name]()
+
+
 def norm_parts(norm, vmin, vmax):
     """A norm with limits as the core takes it, or `None` if nothing was asked for."""
     if norm is None and vmin is None and vmax is None:
         return None
     if isinstance(norm, str):
-        if norm not in _NAMES:
-            raise ValueError(f"{norm!r} is not a norm of vizers: take 'linear', 'log' or one of vizers.colors")
-        norm = _NAMES[norm]()
+        norm = named_norm(norm)
     elif norm is not None and (vmin is not None or vmax is not None):
         raise ValueError("give vmin and vmax to the norm, or no norm")
     elif norm is not None and not isinstance(norm, Normalize):

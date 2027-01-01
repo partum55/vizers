@@ -1,5 +1,6 @@
 use std::path::Path as FilePath;
 
+use crate::artists::SharedBar;
 use crate::axes::{Align, Axes, Cell, Inset, Places, Spot};
 use crate::backend::{About, FileFormat};
 use crate::color::Color;
@@ -106,6 +107,8 @@ pub struct Figure {
     /// The colour behind all charts; `None` is transparent.
     pub face: Option<Color>,
     pub axes: Vec<Axes>,
+    /// Colour bars beside several charts, or in charts of their own.
+    pub bars: Vec<SharedBar>,
     /// Parts of the page that divide their own room.
     pub panels: Vec<Panel>,
 }
@@ -125,6 +128,7 @@ impl Default for Figure {
             spacing: Gaps::default(),
             face: None,
             axes: Vec::new(),
+            bars: Vec::new(),
             panels: Vec::new(),
         }
     }

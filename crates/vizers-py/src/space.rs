@@ -5,7 +5,6 @@ use vizers::{Artist, Bars3, Camera, Line, Sheet, Surface, Wires};
 
 use crate::artists::drop_ref;
 use crate::convert::{Floats, Painted, Values, fixed, paints, size, wrong};
-use crate::fields::colormap;
 use crate::{Figure, added};
 
 /// How many rows or columns each step takes; nothing for the step that the core finds.
@@ -26,8 +25,6 @@ pub fn bodies(
     if let Some(a) = artist.get_mut::<Surface>() {
         match key {
             "color" => a.color = Some(value.extract::<Painted>()?.0),
-            "map" => a.map = Some(colormap(value)?),
-            "range" => a.range = value.extract()?,
             "edge" => a.edge = Some(fixed(value)?),
             "edge_width" => a.edge_width = size(value)?,
             "shade" => a.shade = value.extract()?,

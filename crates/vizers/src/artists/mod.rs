@@ -10,6 +10,7 @@ mod barbs;
 mod bars;
 mod bars3;
 mod boxes;
+mod color_bar;
 mod contours;
 mod error_bars;
 mod events;
@@ -38,6 +39,7 @@ pub use barbs::Barbs;
 pub use bars::Bars;
 pub use bars3::Bars3;
 pub use boxes::Boxes;
+pub use color_bar::{BarOf, BarPlace, ColorBar, Colors, Edge, SharedBar};
 pub use contours::{Contours, Levels, LineLabels};
 pub use error_bars::ErrorBars;
 pub use events::Events;
@@ -47,7 +49,7 @@ pub use histograms::{HistKind, HistLook};
 pub use line::Line;
 pub use mesh::Mesh;
 pub use pie::{Pie, PieLabels, Wedge};
-pub use scale::{ColorBar, Shaded, Shades};
+pub use scale::{Shaded, Shades};
 pub use scatter::Scatter;
 pub use signals::Reading;
 pub use stairs::Stairs;
@@ -119,9 +121,9 @@ pub trait Artist: Object + Debug + Send + Sync {
         false
     }
 
-    /// The room that it needs beside the chart, such as for a colour bar.
-    fn side(&self, _style: &Style) -> f64 {
-        0.0
+    /// What a colour bar of it shows, if it draws numbers as colours.
+    fn colors(&self, _style: &Style) -> Option<Colors<'_>> {
+        None
     }
 
     /// The numbers at the ends of its colours, if they come from its data.
@@ -143,9 +145,6 @@ pub trait Artist: Object + Debug + Send + Sync {
     ) -> Option<Box<dyn Artist>> {
         None
     }
-
-    /// Draws into that room.
-    fn draw_side(&self, _chart: &Chart, _area: Rect, _out: &mut Vec<Shape>) {}
 }
 
 /// What an artist may ask about where it is before anything has a place.

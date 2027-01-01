@@ -1,5 +1,6 @@
 """Draws the other kinds of charts with vizers itself: `python docs/gallery_more.py [directory]`. The data is invented."""
 
+import math
 import pathlib
 import sys
 
@@ -46,8 +47,45 @@ def counts(style):
     return fig
 
 
+def flows(style):
+    """Streams, triangles between points, and spectra."""
+    rng = nm.random.default_rng(4)
+    fig, axes = plt.subplots(3, 3, figsize=(15, 12), style=style)
+    plain, speedy, net, smooth, bands, mesh, over_time, power, alike = axes.flat
+    x, y = nm.linspace(-3, 3, 60), nm.linspace(-3, 3, 50)
+    gx, gy = nm.meshgrid(x, y)
+    u, v = -1 - gx**2 + gy, 1 + gx - gy**2
+    speed = nm.sqrt(u**2 + v**2)
+    plain.streamplot(x, y, u, v)
+    fig.colorbar(speedy.streamplot(x, y, u, v, color=speed, linewidth=1 + speed / 6, density=0.8).lines, label="м/с")
+
+    px, py = rng.uniform(0, 10, 150), rng.uniform(0, 7, 150)
+    pz = nm.sin(px / 2) * nm.cos(py / 2)
+    net.triplot(px, py, "o-", markersize=4)
+    smooth.tripcolor(px, py, pz, shading="gouraud")
+    fig.colorbar(bands.tricontourf(px, py, pz))
+    mesh.pcolormesh(nm.sin(gx[::7, ::9] * gy[::7, ::9]), shading="gouraud")
+
+    t = nm.arange(0, 20, 1 / 256)
+    sound = nm.sin(2 * math.pi * (10 + 2.5 * t) * t) + rng.normal(0, 0.4, len(t))
+    over_time.specgram(sound, Fs=256)
+    noise = rng.normal(0, 1, 2048)
+    slow = nm.asarray([float(nm.mean(noise[max(i - 9, 0) : i + 1])) for i in range(2048)])
+    power.psd(noise, label="шум")
+    power.psd(slow, label="згладжений")
+    power.legend()
+    alike.xcorr(slow, noise, maxlags=25)
+    kinds = ["streamplot", "streamplot(color=...)", "triplot", "tripcolor", "tricontourf", "pcolormesh(gouraud)"]
+    for ax, kind in zip(axes.flat, [*kinds, "specgram", "psd", "xcorr"]):
+        ax.set_title(kind)
+    return fig
+
+
+GALLERIES = {"counts": counts, "flows": flows}
+
 if __name__ == "__main__":
     out = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else pathlib.Path(__file__).parent / "assets")
     out.mkdir(parents=True, exist_ok=True)
     for style in plt.style.available if len(sys.argv) > 1 else ["simple"]:
-        counts(style).savefig(out / f"counts-{style}.png", dpi=100, transparent=False)
+        for name, draw in GALLERIES.items():
+            draw(style).savefig(out / f"{name}-{style}.png", dpi=100, transparent=False)

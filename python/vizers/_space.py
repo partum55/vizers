@@ -4,9 +4,8 @@ import math
 
 import numers as nm
 
-from ._artist import Artist, Line2D, PathCollection, only, scatter_look, take
+from ._artist import Artist, Line2D, PathCollection, ScalarMappable, only, scatter_look, take
 from ._data import flat, numbers, parse_format, values
-from .colors import colormap_parts
 
 
 class Line3D(Line2D):
@@ -19,10 +18,16 @@ class Path3DCollection(PathCollection):
     """The points of a scatter."""
 
 
-class Poly3DCollection(Artist):
+class Poly3DCollection(ScalarMappable):
     """The faces of a surface, or boxes."""
 
-    _keys = Artist._keys | {"color": "color", "edgecolor": "edge", "linewidth": "edge_width", "shade": "shade"}
+    _keys = ScalarMappable._keys | {
+        "color": "color",
+        "edgecolor": "edge",
+        "linewidth": "edge_width",
+        "shade": "shade",
+    }
+    _mapped = False  # a surface without a colour has its heights
 
 
 class Line3DCollection(Artist):
@@ -110,7 +115,7 @@ class Axes3D:
         look = scatter_look(max(map(len, (x, y, z))), s, c, marker, given)
         return self._add(Path3DCollection, self.figure._core.scatter3(self._index, x, y, z), look)
 
-    def plot_surface(self, X, Y, Z, *, cmap=None, vmin=None, vmax=None, antialiased=None, **given):
+    def plot_surface(self, X, Y, Z, *, cmap=None, norm=None, vmin=None, vmax=None, antialiased=None, **given):
         """A surface over a grid, as `meshgrid` gives it; `X` may be one value a column and `Y` one a row.
 
         Without `cmap` or `color`, low parts are close to the slide's colour and high ones stand out. All rows and columns are
@@ -122,12 +127,13 @@ class Axes3D:
         if cmap is not None:
             if "color" in look:
                 raise ValueError("a surface has a color or a cmap, not both")
-            look["map"] = colormap_parts(cmap)
-        if vmin is not None or vmax is not None:
-            look["range"] = (vmin, vmax)
+            look["map"] = cmap
+        look |= {k: v for k, v in (("norm", norm), ("vmin", vmin), ("vmax", vmax)) if v is not None}
         if look.get("edge") is None and "edge_width" in look:
             del look["edge_width"]  # with no colour for them there are no edges, as in matplotlib
-        return self._sheet(Poly3DCollection, X, Y, Z, look | steps)
+        artist = self._sheet(Poly3DCollection, X, Y, Z, look | steps)
+        artist._mapped = "color" not in look
+        return artist
 
     def plot_wireframe(self, X, Y, Z, **given):
         """The same as a net of lines: at most 30 each way unless `rcount`, `ccount`, `rstride` or `cstride` say more."""

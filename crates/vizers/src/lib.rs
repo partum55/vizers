@@ -35,10 +35,10 @@ mod tween;
 
 pub use animation::{Animation, Film, Frame, Transition, frames};
 pub use artists::{
-    Area, Arrows, Artist, Barbs, Bars, Bars3, Blend, Boxes, ColorBar, Common, Contours, ErrorBars,
-    Events, Heat, Hexes, HistKind, HistLook, Length, Levels, Line, LineLabels, Mesh, Object, Pie,
-    PieLabels, Pivot, Reading, Reduce, Scatter, Scope, Shaded, Shades, Sheet, Side, Stairs, Stems,
-    Streams, Surface, Violins, Wedge, Wires,
+    Area, Arrows, Artist, BarOf, BarPlace, Barbs, Bars, Bars3, Blend, Boxes, ColorBar, Colors,
+    Common, Contours, Edge, ErrorBars, Events, Heat, Hexes, HistKind, HistLook, Length, Levels,
+    Line, LineLabels, Mesh, Object, Pie, PieLabels, Pivot, Reading, Reduce, Scatter, Scope, Shaded,
+    Shades, SharedBar, Sheet, Side, Stairs, Stems, Streams, Surface, Violins, Wedge, Wires,
 };
 pub use axes::{Align, Axes, Cell, Corner, Inset, Places, Spot};
 pub use axis::{Axis, Ticks};

@@ -2,9 +2,8 @@
 
 import functools
 
-from . import _charts, style
+from . import _charts, cm, style
 from ._figure import Axes, Figure
-from .colors import colormaps as cm
 from .colors import get_cmap
 
 __all__ = [

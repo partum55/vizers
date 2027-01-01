@@ -14,7 +14,7 @@ from PIL import Image
 
 import vizers
 import vizers.pyplot as plt
-from vizers import colors
+from vizers import cm, colors
 
 mpl.use("Agg")
 
@@ -401,15 +401,64 @@ def test_a_bar_says_which_colour_is_which_number():
     assert {"мало", "багато"} <= set(words(fig))
     with pytest.raises(ValueError):
         bar.set_ticks([0, 1], labels=["один"])
-    with pytest.raises(NotImplementedError):
-        fig.colorbar(im, orientation="horizontal")
+    with pytest.raises(TypeError):
+        fig.colorbar(im, orientation="horizontal", location="left")
     with pytest.raises(RuntimeError):
         plt.subplots()[1].colorbar()
 
 
+def rows_of(image, pixel):
+    """The box of all pixels of one colour: top, bottom, left and right."""
+    found = np.argwhere(np.abs(image - pixel).max(axis=-1) <= 2)
+    (top, left), (bottom, right) = found.min(axis=0), found.max(axis=0)
+    return top, bottom, left, right
+
+
+@pytest.mark.parametrize("side", ["right", "left", "top", "bottom"])
+def test_a_bar_stands_at_any_side_of_any_charts(side):
+    upright = side in ("right", "left")
+    fig, axes = plt.subplots(2, 2)
+    two = colors.ListedColormap(["#ff0000", "#00ff00"])
+    for ax in axes.flat:
+        im = ax.imshow([[1, 1], [1, 1]], cmap=two, vmin=0, vmax=9, aspect="auto")
+    bar = fig.colorbar(im, ax=axes, location=side)
+    assert bar.orientation == ("vertical" if upright else "horizontal")
+    image = inside(fig)[..., :3]
+    # Only the upper half of the bar is green, and the charts are red.
+    red, green = rows_of(image, [255, 0, 0]), rows_of(image, [0, 255, 0])
+    high, wide = image.shape[:2]
+    assert {
+        "right": green[2] > 0.85 * wide,
+        "left": green[3] < 0.15 * wide,
+        "top": green[1] < 0.15 * high,
+        "bottom": green[0] > 0.85 * high,
+    }[side]
+    first, last = (0, 1) if upright else (2, 3)
+    assert green[last] - green[first] == pytest.approx((red[last] - red[first]) / 2, abs=3)
+    bar.remove()
+    assert not (np.abs(inside(fig)[..., :3] - [0, 255, 0]).max(axis=-1) < 3).any()
+
+
+def test_a_bar_fills_a_chart_of_its_own():
+    fig, axes = plt.subplots(1, 3, width_ratios=[4, 4, 1])
+    im = axes[0].imshow([[1, 2], [3, 4]], aspect="auto")
+    bar = fig.colorbar(im, cax=axes[2], ticks=[1, 2.5, 4], format="%.2f", label="here")
+    assert bar.ax is axes[2]
+    assert {"1.00", "2.50", "4.00", "here"} <= set(words(fig))
+    free = cm.ScalarMappable(colors.Normalize(0, 7), "jet")
+    with pytest.raises(ValueError, match="ax="):
+        fig.colorbar(free)
+    fig.colorbar(free, ax=axes[1])
+    assert "7" in words(fig)
+    assert free.to_rgba(7) == pytest.approx(mpl.colormaps["jet"](1.0), abs=0.01)
+    line = axes[1].plot([1, 2])[0]
+    with pytest.raises(TypeError):
+        fig.colorbar(line, ax=axes)
+
+
 def test_numbers_at_steps_are_round():
     z = np.linspace(-7, 9, 30).reshape(5, 6)
-    for step, high, wanted in ((1.5, 4, {"9", "6", "3", "0", "−3", "−6"}), (1, 2, {"−8", "−4", "0", "4", "8"})):
+    for step, high, wanted in ((1.5, 4, {"9", "6", "3", "0", "−3", "−6"}), (1, 2.2, {"−8", "−4", "0", "4", "8"})):
         fig, ax = plt.subplots(figsize=(4, high))
         ax.axis("off")
         fig.colorbar(ax.contourf(z, levels=np.arange(-7.5 if step == 1.5 else -8, 9.1, step)))

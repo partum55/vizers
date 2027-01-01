@@ -4,8 +4,9 @@ use pyo3::exceptions::{PyIndexError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyInt, PyList};
 use vizers::{
-    Arrows, Artist, Barbs, Blend, Color, ColorBar, Colormap, Contours, Heat, Hexes, Length, Levels,
-    LineLabels, Matrix, Mesh, Norm, Paint, Pivot, Scatter, Shaded, Streams,
+    Arrows, Artist, BarOf, BarPlace, Barbs, Blend, Color, ColorBar, Colormap, Contours, Edge, Heat,
+    Hexes, Length, Levels, LineLabels, Matrix, Mesh, Norm, Paint, Pivot, Scatter, Shaded, Shades,
+    Streams, Surface,
 };
 
 use crate::Figure;
@@ -21,7 +22,9 @@ fn shaded<'a>(artist: &'a mut (dyn Artist + 'static)) -> Option<&'a mut dyn Shad
             }
         )*};
     }
-    first!(Heat, Contours, Arrows, Scatter, Hexes, Barbs, Streams, Mesh);
+    first!(
+        Heat, Contours, Arrows, Scatter, Hexes, Barbs, Streams, Mesh, Surface
+    );
     None
 }
 
@@ -175,6 +178,41 @@ fn normed(norm_: &Bound<'_, PyAny>, values: Floats, back: bool) -> PyResult<Vec<
     Ok(values.0.iter().map(one).collect())
 }
 
+/// A colour bar by all that it has, or nothing.
+fn bar(value: &Bound<'_, PyAny>) -> PyResult<Option<ColorBar>> {
+    type Parts = (
+        String,
+        Option<Floats>,
+        Option<Vec<String>>,
+        f64,
+        Option<(bool, bool)>,
+        String,
+        bool,
+        bool,
+    );
+    let parts: Option<Parts> = value.extract()?;
+    let Some((label, ticks, names, length, pointed, side, lines, proportional)) = parts else {
+        return Ok(None);
+    };
+    let side = match side.as_str() {
+        "left" => Edge::Left,
+        "top" => Edge::Above,
+        "right" => Edge::Right,
+        "bottom" => Edge::Below,
+        _ => return Err(PyValueError::new_err(format!("no side {side:?}"))),
+    };
+    Ok(Some(ColorBar {
+        label,
+        ticks: ticks.map(|t| t.0),
+        names,
+        length,
+        pointed,
+        side,
+        lines,
+        proportional,
+    }))
+}
+
 /// Sets one thing of an artist that draws numbers as colours.
 pub fn shades(
     artist: &mut (dyn Artist + 'static),
@@ -187,23 +225,7 @@ pub fn shades(
     match key {
         "map" => a.shades_mut().map = Some(colormap(value)?),
         "norm" => a.set_norm(norm(value)?).map_err(wrong)?,
-        "bar" => {
-            type Parts = (
-                String,
-                Option<Floats>,
-                Option<Vec<String>>,
-                f64,
-                Option<(bool, bool)>,
-            );
-            let (label, ticks, names, length, pointed): Parts = value.extract()?;
-            a.shades_mut().bar = Some(ColorBar {
-                label,
-                ticks: ticks.map(|t| t.0),
-                names,
-                length,
-                pointed,
-            });
-        }
+        "bar" => a.shades_mut().bar = bar(value)?,
         _ => return Ok(false),
     }
     Ok(true)
@@ -340,6 +362,39 @@ pub fn arrows(
 
 #[pymethods]
 impl Figure {
+    /// A bar beside `beside`, or that fills `inside`, of an artist or of a map and a norm. Gives its number.
+    #[pyo3(signature = (*, artist=None, shades=None, beside=Vec::new(), inside=None))]
+    fn add_bar(
+        &mut self,
+        artist: Option<(usize, usize)>,
+        shades: Option<(Option<Bound<'_, PyAny>>, Bound<'_, PyAny>)>,
+        beside: Vec<usize>,
+        inside: Option<usize>,
+    ) -> PyResult<usize> {
+        let of = match (artist, shades) {
+            (Some((chart, i)), _) => BarOf::Artist(chart, i),
+            (None, Some((map, given))) => {
+                let map = map.map(|m| colormap(&m)).transpose()?;
+                let shades = Shades::of(map, norm(&given)?).map_err(wrong)?;
+                BarOf::Shades(Box::new(shades))
+            }
+            (None, None) => return Err(PyTypeError::new_err("a bar is of something")),
+        };
+        let place = inside.map_or(BarPlace::Beside(beside), BarPlace::Inside);
+        self.0.add_bar(of, place).map_err(wrong)?;
+        Ok(self.0.bars.len() - 1)
+    }
+
+    /// What is on a bar, or `None` to hide it.
+    fn set_bar(&mut self, index: usize, value: &Bound<'_, PyAny>) -> PyResult<()> {
+        let parts = bar(value)?;
+        let shared = self.0.bars.get_mut(index);
+        let shared = shared.ok_or_else(|| PyIndexError::new_err("there is no such bar"))?;
+        shared.visible = parts.is_some();
+        shared.bar = parts.unwrap_or_default();
+        Ok(())
+    }
+
     /// A matrix as a picture. `extent` is left, right, bottom and top, and `down` puts the first row on top.
     #[allow(clippy::too_many_arguments)]
     fn image(

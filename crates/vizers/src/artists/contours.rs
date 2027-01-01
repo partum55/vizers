@@ -1,5 +1,5 @@
 use super::scale::{Filling, Shaded, Shades, turned};
-use super::{Artist, Common, Scope, common_setters, pick, same_length};
+use super::{Artist, Colors, Common, Scope, common_setters, pick, same_length};
 use crate::axes::Axes;
 use crate::color::{Color, Paint};
 use crate::contour::{Curve, Field, Grid, log_levels, round_levels};
@@ -130,7 +130,7 @@ impl Contours {
         Some(Box::new(grid))
     }
 
-    fn shade(&self, v: f64, chart: &Chart) -> Color {
+    fn shade(&self, v: f64, style: &Style) -> Color {
         let fitted = self.shades.fitted();
         // One level alone is in the middle of the map.
         let t = if fitted.min() == fitted.max() {
@@ -138,16 +138,16 @@ impl Contours {
         } else {
             fitted.apply(v)
         };
-        self.shades.map(chart.style).at(t).fade(self.common.alpha)
+        self.shades.map(style).at(t).fade(self.common.alpha)
     }
 
-    fn line_look(&self, i: usize, chart: &Chart) -> Stroke {
+    fn line_look(&self, i: usize, style: &Style) -> Stroke {
         let level = self.levels[i];
         let (width, color) = (
-            pick(&self.widths, i).unwrap_or(chart.style.line_width * 0.7),
+            pick(&self.widths, i).unwrap_or(style.line_width * 0.7),
             match self.colors.get(i % self.colors.len().max(1)) {
-                Some(paint) => chart.color(Some(*paint), &self.common),
-                None => self.shade(level, chart),
+                Some(paint) => style.color(Some(*paint), &self.common),
+                None => self.shade(level, style),
             },
         );
         let dash = match &self.dash {
@@ -163,7 +163,7 @@ impl Contours {
     }
 
     /// The bands from the lowest to the highest: where each begins and ends, and its colour.
-    fn bands(&self, chart: &Chart) -> Vec<(f64, f64, Color)> {
+    fn bands(&self, style: &Style) -> Vec<(f64, f64, Color)> {
         let Some((first, last)) = self.levels.first().zip(self.levels.last()) else {
             return Vec::new();
         };
@@ -186,8 +186,8 @@ impl Contours {
                 (e[0] + e[1]) / 2.0
             };
             let color = match self.colors.get(i % self.colors.len().max(1)) {
-                Some(paint) => chart.area_color(Some(*paint), &self.common),
-                None => self.band_shade(middle, chart),
+                Some(paint) => style.area_color(Some(*paint), &self.common),
+                None => self.band_shade(middle, style),
             };
             (e[0], e[1], color)
         });
@@ -195,12 +195,12 @@ impl Contours {
     }
 
     /// The colour of a band: beyond the limits it is that for values there, even on a scale that knows only numbers over zero.
-    fn band_shade(&self, middle: f64, chart: &Chart) -> Color {
+    fn band_shade(&self, middle: f64, style: &Style) -> Color {
         if middle.is_finite() {
-            return self.shade(middle, chart);
+            return self.shade(middle, style);
         }
         let t = if middle < 0.0 { -1.0 } else { 2.0 };
-        self.shades.map(chart.style).at(t).fade(self.common.alpha)
+        self.shades.map(style).at(t).fade(self.common.alpha)
     }
 
     fn page(&self, curve: &Curve, chart: &Chart) -> Vec<Point> {
@@ -209,7 +209,7 @@ impl Contours {
     }
 
     fn draw_bands(&self, field: &dyn Field, chart: &Chart, key: f64, marks: &mut Marks) {
-        let bands = self.bands(chart);
+        let bands = self.bands(chart.style);
         let Some(&(_, top, _)) = bands.last() else {
             return;
         };
@@ -259,7 +259,7 @@ impl Contours {
             })
             .collect();
         for (i, level) in curves.iter().enumerate() {
-            let look = self.line_look(i, chart);
+            let look = self.line_look(i, chart.style);
             let mut path = Path::new();
             for (closed, points) in level {
                 let label = labels[i].as_ref().and_then(|text| {
@@ -352,12 +352,12 @@ impl Contours {
         chart.clip(all.into_iter())
     }
 
-    fn filling(&self, chart: &Chart) -> Filling {
+    fn filling(&self, style: &Style) -> Filling {
         if !self.filled {
             let lines = self.levels.iter().enumerate();
-            return Filling::Lines(lines.map(|(i, v)| (*v, self.line_look(i, chart))).collect());
+            return Filling::Lines(lines.map(|(i, v)| (*v, self.line_look(i, style))).collect());
         }
-        let bands = self.bands(chart);
+        let bands = self.bands(style);
         let inside = bands.iter().filter(|b| b.0.is_finite() && b.1.is_finite());
         let beyond = |is: fn(&(f64, f64, Color)) -> bool| bands.iter().find(|b| is(b)).map(|b| b.2);
         Filling::Steps {
@@ -600,7 +600,7 @@ impl Artist for Contours {
         let middle = self.levels.len() / 2;
         if self.filled {
             let color = self
-                .bands(chart)
+                .bands(chart.style)
                 .get(middle)
                 .map_or(chart.style.muted, |b| b.2);
             let square = Rect::new(area.x + (area.w - area.h) / 2.0, area.y, area.h, area.h);
@@ -608,7 +608,7 @@ impl Artist for Contours {
         } else if middle < self.levels.len() {
             let y = area.y + area.h / 2.0;
             let path = Path::segment(Point::new(area.x, y), Point::new(area.right(), y));
-            out.push(Shape::stroked(path, self.line_look(middle, chart)));
+            out.push(Shape::stroked(path, self.line_look(middle, chart.style)));
         }
     }
 
@@ -624,23 +624,10 @@ impl Artist for Contours {
         self.filled
     }
 
-    fn side(&self, style: &Style) -> f64 {
-        // How wide the bar is depends on its numbers and not on its colours.
-        let filling = if self.filled {
-            Filling::Steps {
-                edges: self.levels.clone(),
-                colors: Vec::new(),
-                beyond: [None; 2],
-            }
-        } else {
-            let plain = Stroke::solid(style.ink, 1.0);
-            Filling::Lines(self.levels.iter().map(|v| (*v, plain.clone())).collect())
-        };
-        self.shades.side(&filling, style)
-    }
-
-    fn draw_side(&self, chart: &Chart, area: Rect, out: &mut Vec<Shape>) {
-        self.shades
-            .draw_side(&self.filling(chart), self.common.alpha, chart, area, out);
+    fn colors(&self, style: &Style) -> Option<Colors<'_>> {
+        Some(Colors {
+            filling: self.filling(style),
+            ..self.shades.colors(style, self.common.alpha)
+        })
     }
 }

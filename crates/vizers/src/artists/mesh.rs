@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use super::scale::{Filling, Shaded, Shades};
-use super::{Artist, Common, Line, Scope, common_setters, same_length};
+use super::scale::{Shaded, Shades};
+use super::{Artist, Colors, Common, Line, Scope, common_setters, same_length};
 use crate::axes::Axes;
 use crate::backend::Image;
 use crate::color::Color;
@@ -48,10 +48,6 @@ impl Mesh {
         self.shades.fit(self.shades.norm().clone(), &values)?;
         self.values = values;
         Ok(())
-    }
-
-    fn filling(&self, style: &Style) -> Filling {
-        self.shades.filling(style, self.common.alpha)
     }
 
     fn page(&self, chart: &Chart, corners: [usize; 3]) -> Option<[Point; 3]> {
@@ -357,13 +353,7 @@ impl Artist for Mesh {
         true
     }
 
-    fn side(&self, style: &Style) -> f64 {
-        self.shades.side(&self.filling(style), style)
-    }
-
-    fn draw_side(&self, chart: &Chart, area: Rect, out: &mut Vec<Shape>) {
-        let filling = self.filling(chart.style);
-        self.shades
-            .draw_side(&filling, self.common.alpha, chart, area, out);
+    fn colors(&self, style: &Style) -> Option<Colors<'_>> {
+        Some(self.shades.colors(style, self.common.alpha))
     }
 }

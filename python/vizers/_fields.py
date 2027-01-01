@@ -3,6 +3,7 @@
 import math
 
 from ._artist import _SHADES, ScalarMappable, only, take
+from ._colorbar import Colorbar, colorbar, extend_parts
 from ._data import many, numbers, values
 from .colors import Colormap
 
@@ -116,45 +117,6 @@ class StreamplotSet:
 
     def __init__(self, lines):
         self.lines = self.arrows = lines
-
-
-_EXTEND = {"neither": (False, False), "min": (True, False), "max": (False, True), "both": (True, True)}
-
-
-def _extend(extend):
-    if extend not in _EXTEND:
-        raise ValueError(f"extend is one of {', '.join(map(repr, _EXTEND))}, not {extend!r}")
-    return _EXTEND[extend]
-
-
-class Colorbar:
-    """The bar beside a chart that says which colour is which number."""
-
-    def __init__(self, mappable, label="", ticks=None, shrink=1.0, extend=None):
-        self.mappable = mappable
-        self._label, self._ticks, self._names = str(label), None if ticks is None else numbers(ticks), None
-        self._shrink, self._extend = float(shrink), None if extend is None else _extend(extend)
-        self._put()
-
-    def _put(self):
-        self.mappable._put("bar", (self._label, self._ticks, self._names, self._shrink, self._extend))
-
-    def set_label(self, label):
-        self._label = str(label)
-        self._put()
-
-    def set_ticks(self, ticks, *, labels=None):
-        """Where the numbers stand, and words in their place."""
-        self._ticks, self._names = numbers(ticks), None
-        if labels is not None:
-            self.set_ticklabels(labels)
-        self._put()
-
-    def set_ticklabels(self, labels):
-        if self._ticks is None or len(self._ticks) != len(labels):
-            raise ValueError("set as many ticks before their labels")
-        self._names = [str(v) for v in labels]
-        self._put()
 
 
 _FORMATS = "a format is '%.1f', '{:.1f}', a dict of words by level, or a function"
@@ -274,7 +236,7 @@ class Fields:
         if "levels" in look and not isinstance(look["levels"], int):
             look["levels"] = numbers(look["levels"])
         if "beyond" in look:
-            look["beyond"] = _extend(look["beyond"])
+            look["beyond"] = extend_parts(look["beyond"])
         if "widths" in look:
             look["widths"] = numbers(look["widths"])
         if "dash" in look and not isinstance(look["dash"], str):
@@ -383,33 +345,20 @@ class Fields:
 
     def colorbar(self, mappable=None, **given):
         """A bar of the colours of `mappable`, or of the last thing drawn here that has some."""
-        return _colorbar(mappable or self._last_mappable(), ax=None, **given)
-
-
-def _colorbar(mappable, ax, label="", ticks=None, shrink=1.0, extend=None, orientation=None, location=None, **rest):
-    # How far away and how wide the bar is belongs to the layout.
-    only("colorbar", [k for k in rest if k not in ("fraction", "pad", "aspect")])
-    if not isinstance(mappable, ScalarMappable):
-        raise TypeError("a colour bar is for what draws numbers as colours, such as what imshow gives")
-    if not mappable._mapped:
-        raise ValueError("this has no numbers for a colour bar: give them, as in scatter(x, y, c=numbers)")
-    if orientation not in (None, "vertical") or location not in (None, "right"):
-        raise NotImplementedError("vizers has colour bars at the right only")
-    if ax is not None and ax is not mappable.axes:
-        raise NotImplementedError("vizers puts a colour bar beside the chart that it belongs to, and no other")
-    return Colorbar(mappable, label, ticks, shrink, extend)
+        return colorbar(self.figure, mappable or self._last_mappable(), **given)
 
 
 class FigureFields:
     """What `Figure` has for them."""
 
     def colorbar(self, mappable, cax=None, ax=None, **given):
-        """A bar beside the chart of `mappable` that says which colour is which number.
+        """A bar that says which colour is which number.
 
-        `fraction`, `pad` and `aspect` change nothing: the bar is always as high as the chart, and close to it.
+        It stands beside the chart of `mappable`, beside the charts `ax`, or fills the chart `cax`. `location` is the side:
+        "right", "left", "top" or "bottom". `fraction`, `pad` and `aspect` change nothing: the bar is as long as the charts
+        unless `shrink` says otherwise, and close to them.
         """
-        only("colorbar", [] if cax is None else ["cax"])
-        return _colorbar(mappable, ax, **given)
+        return colorbar(self, mappable, cax, ax, **given)
 
 
 MIXINS = [Fields]
