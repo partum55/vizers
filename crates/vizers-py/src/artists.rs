@@ -71,6 +71,10 @@ fn scatter(
         "marker" => a.marker = Some(marker(value)?),
         "edge" => a.edge = Some(fixed(value)?),
         "edge_width" => a.edge_width = Some(size(value)?),
+        "data" => {
+            let (x, y): (Floats, Floats) = value.extract()?;
+            a.set_data(x.0, y.0).map_err(wrong)?;
+        }
         _ => return Ok(false),
     }
     Ok(true)
@@ -90,6 +94,7 @@ fn bars(
         "bottom" => drop_ref(a.bottom(value.extract::<Floats>()?.0).map_err(wrong)?),
         "widths" => drop_ref(a.widths(value.extract::<Floats>()?.0).map_err(wrong)?),
         "from_edge" => a.from_edge = value.extract()?,
+        "heights" => a.set_heights(value.extract::<Floats>()?.0).map_err(wrong)?,
         "edge" => a.edge = Some((fixed(value)?, a.edge.map_or(1.0, |e| e.1))).filter(|e| e.0.a > 0),
         "edge_width" => {
             let width = size(value)?;

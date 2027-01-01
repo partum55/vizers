@@ -1,4 +1,4 @@
-use super::{Artist, Common, Scope, common_setters, one_or_each, pick};
+use super::{Artist, Common, Scope, common_setters, one_or_each, pick, same_length};
 use crate::axes::Axes;
 use crate::color::{Color, Paint};
 use crate::data::Data;
@@ -6,7 +6,8 @@ use crate::error::Result;
 use crate::geom::{Point, Rect};
 use crate::layout::{Chart, Extent, MarkerLook, Marks, Place};
 use crate::scene::{Shape, Stroke};
-use crate::style::Marker;
+use crate::style::{Marker, Style};
+use crate::tween;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Scatter {
@@ -54,6 +55,18 @@ impl Scatter {
     pub fn marker(&mut self, marker: Marker) -> &mut Self {
         self.marker = Some(marker);
         self
+    }
+
+    /// Other points in place of these. Colours and sizes that were given for each have to be as many.
+    pub fn set_data(&mut self, x: Vec<f64>, y: Vec<f64>) -> Result<()> {
+        same_length(("x", x.len()), ("y", y.len()))?;
+        one_or_each("colours", self.colors.len(), x.len())?;
+        one_or_each("sizes", self.sizes.len(), x.len())?;
+        if let Some(z) = &self.z {
+            same_length(("x", x.len()), ("z", z.len()))?;
+        }
+        (self.x, self.y) = (x, y);
+        Ok(())
     }
 }
 
@@ -157,6 +170,15 @@ impl Artist for Scatter {
         let color = chart.color(self.colors.first().copied(), &self.common);
         let middle = Point::new(area.x + area.w / 2.0, area.y + area.h / 2.0);
         out.push(self.look(chart, size, color).at(vec![middle]));
+    }
+
+    fn between(
+        &self,
+        to: &(dyn Artist + 'static),
+        t: f64,
+        style: &Style,
+    ) -> Option<Box<dyn Artist>> {
+        Some(Box::new(tween::points(self, to.get()?, t, style)))
     }
 
     fn wants_full_grid(&self) -> bool {

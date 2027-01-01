@@ -93,6 +93,24 @@ class Line2D(Artist):
     def set_data(self, x, y):
         self._put("data", (numbers(x), numbers(y)))
 
+    def get_data(self):
+        x, y = self.figure._core.data(self.axes._index, self._index)
+        return numbers(x), numbers(y)
+
+    def get_xdata(self):
+        return self.get_data()[0]
+
+    def get_ydata(self):
+        return self.get_data()[1]
+
+    def set_xdata(self, x):
+        """Another `x` for the same points. To change how many there are, use `set_data`."""
+        self.set_data(x, self.get_ydata())
+
+    def set_ydata(self, y):
+        """Another `y` for the same points. To change how many there are, use `set_data`."""
+        self.set_data(self.get_xdata(), y)
+
     def set_linewidth(self, width):
         self.set(linewidth=width)
 
@@ -108,8 +126,56 @@ class PathCollection(Artist):
 
     _keys = Artist._keys | {"color": "color", "edgecolor": "edge", "linewidth": "edge_width", "marker": "marker"}
 
+    def set_offsets(self, offsets):
+        """Other points: a row of `x` and `y` for each."""
+        flat = numbers([v for row in offsets for v in row] if not hasattr(offsets, "reshape") else offsets)
+        if len(flat) % 2:
+            raise ValueError("the offsets are two numbers for each point")
+        self._put("data", (numbers(flat[0::2]), numbers(flat[1::2])))
+
+    def set_sizes(self, sizes):
+        """Areas in points squared, one for all or one for each."""
+        self._put("sizes", numbers(sizes) ** 0.5)
+
+    def set_facecolor(self, color):
+        self.set(color=color)
+
+
+class Rectangle:
+    """One bar of several."""
+
+    def __init__(self, bars, index):
+        self._bars, self._index = bars, index
+
+    def get_height(self):
+        return float(self._bars.get_heights()[self._index])
+
+    def set_height(self, height):
+        heights = list(self._bars.get_heights())
+        heights[self._index] = float(height)
+        self._bars.set_heights(heights)
+
 
 class BarContainer(Artist):
-    """The bars of one call."""
+    """The bars of one call. It can be gone through bar by bar; `set_heights` changes all at once, which matplotlib lacks."""
 
     _keys = Artist._keys | {"color": "color", "edgecolor": "edge", "linewidth": "edge_width"}
+
+    def get_heights(self):
+        return numbers(self.figure._core.data(self.axes._index, self._index)[1])
+
+    def set_heights(self, heights):
+        self._put("heights", numbers(heights))
+
+    @property
+    def patches(self):
+        return [Rectangle(self, i) for i in range(len(self))]
+
+    def __len__(self):
+        return len(self.get_heights())
+
+    def __iter__(self):
+        return iter(self.patches)
+
+    def __getitem__(self, index):
+        return self.patches[index]

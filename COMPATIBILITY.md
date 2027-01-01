@@ -24,7 +24,7 @@ Data are lists, and arrays of numers, NumPy and pandas. Names make an axis of na
 
 ## What is not there yet
 
-- **Kinds of charts:** `fill_between`, `barh`, `errorbar`, `pie`, `boxplot`, `imshow`, `contour`, 3D and animations.
+- **Kinds of charts:** `fill_between`, `barh`, `errorbar`, `pie`, `boxplot`, `imshow`, `contour` and 3D.
 - **Things on a chart:** `text`, `annotate`, `axhline`, `axvline`, a second axis with `twinx`.
 - **Axes:** logarithmic ones, and dates: pass dates as strings.
 - **Colours for numbers** in `scatter(c=numbers, cmap=...)`.
@@ -42,3 +42,28 @@ Data are lists, and arrays of numers, NumPy and pandas. Names make an axis of na
 - **A bar is half as wide as its place** unless `width` is given, in place of 0.8.
 - **An axis starts at zero if that is near**, and has whole numbers only where all data is whole.
 - **`subplots` gives a grid of its own**, not an array: it has `shape`, `flat`, `ravel()` and indices such as `[0, 1]` and `[:, 0]`.
+
+## Animations
+
+| matplotlib | vizers |
+| --- | --- |
+| `animation.FuncAnimation` | Yes. `func` is called once for each frame, however many files are saved. |
+| `Animation.save` | `.gif`, `.mp4` and animated `.png`. `writer` is taken and changes nothing; `codec`, `bitrate`, `metadata`, `extra_args` and `savefig_kwargs` are refused. |
+| `frames=None` | Needs `save_count`. |
+| `repeat`, `repeat_delay` | Yes, in the file: `repeat=False` makes a GIF that plays once, and the last frame stays for the delay. |
+| `blit`, `cache_frame_data` | Taken; they change nothing. |
+| Limits | Hold the data of all frames and stand still. Those that `func` sets with `set_xlim` or `set_ylim` move. |
+| `ArtistAnimation`, `to_jshtml`, `to_html5_video`, live windows, `pause` | No. |
+| `Line2D.set_data`, `set_xdata`, `set_ydata`, `PathCollection.set_offsets`, `set_sizes` | Yes. |
+| `for bar in bars: bar.set_height(...)` | Yes, and `bars.set_heights([...])` for all at once. Other setters of one bar: no. |
+| `title.set_text` | No: call `ax.set_title` in `func`. |
+| — | `Transition`: matplotlib has nothing like it. |
+
+What plays where, by the documentation of Microsoft, Google and Apple, and for a GIF in Keynote by a guide of Envato Tuts+. It was
+not tried in the programs themselves:
+
+| | PowerPoint | Google Slides | Keynote | Transparent |
+| --- | --- | --- | --- | --- |
+| `.gif` | Yes | Yes | Yes | Yes, but no half-transparent pixels: edges are blended with the style's background |
+| `.mp4` (H.264) | Yes | Yes, from Google Drive | Yes | No |
+| Animated `.png` | A still picture | Not documented | Not documented | Yes |

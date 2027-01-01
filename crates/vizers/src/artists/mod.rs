@@ -67,6 +67,17 @@ pub trait Artist: Object + Debug + Send + Sync {
         0.0
     }
 
+    /// It on its way to another artist of its kind, with `t` from 0 to 1. `None` if it has no way, and then one fades out and
+    /// the other in.
+    fn between(
+        &self,
+        _to: &(dyn Artist + 'static),
+        _t: f64,
+        _style: &Style,
+    ) -> Option<Box<dyn Artist>> {
+        None
+    }
+
     /// Draws into that room.
     fn draw_side(&self, _chart: &Chart, _area: Rect, _out: &mut Vec<Shape>) {}
 }

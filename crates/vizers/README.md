@@ -20,6 +20,9 @@ let dark = figure.scene_in(&Style::dark()).to_png(200.0)?;
 # }
 ```
 
+Moving charts are made by `Animation` and `Transition`, and saved as `.gif` or animated `.png`; the feature `mp4` adds videos,
+and with them a C++ compiler to the build.
+
 Write a file with `figure.save("chart.png")?`. The
 [repository](https://github.com/partum55/vizers) has the Python package, the styles and what works so far.
 

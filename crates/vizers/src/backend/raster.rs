@@ -237,35 +237,25 @@ pub fn draw(scene: &Scene, dpi: f64) -> Result<Image> {
     })
 }
 
-/// One image, or several with the seconds that each is shown, as an animated PNG.
-pub(crate) fn write_png(images: &[Image], dpi: f64, seconds: Option<f64>) -> Result<Vec<u8>> {
-    let wrong = |e: png::EncodingError| Error::value(format!("the PNG can't be written: {e}"));
-    let first = images
-        .first()
-        .ok_or_else(|| Error::value("there are no frames"))?;
-    let mut out = Vec::new();
-    let mut encoder = png::Encoder::new(&mut out, first.width, first.height);
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_depth(png::BitDepth::Eight);
+/// The size of a pixel, from which programs know how large the picture is meant to be.
+pub(super) fn pixel_size(dpi: f64) -> png::PixelDimensions {
     let per_meter = (dpi / 0.0254).round() as u32;
-    encoder.set_pixel_dims(Some(png::PixelDimensions {
+    png::PixelDimensions {
         xppu: per_meter,
         yppu: per_meter,
         unit: png::Unit::Meter,
-    }));
-    if let Some(seconds) = seconds {
-        encoder
-            .set_animated(images.len() as u32, 0)
-            .map_err(wrong)?;
-        encoder
-            .set_frame_delay((seconds * 1000.0).round().clamp(1.0, 65535.0) as u16, 1000)
-            .map_err(wrong)?;
-        encoder.set_blend_op(png::BlendOp::Source).map_err(wrong)?;
     }
+}
+
+pub(super) fn write_png(image: &Image, dpi: f64) -> Result<Vec<u8>> {
+    let wrong = |e: png::EncodingError| Error::value(format!("the PNG can't be written: {e}"));
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, image.width, image.height);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.set_pixel_dims(Some(pixel_size(dpi)));
     let mut writer = encoder.write_header().map_err(wrong)?;
-    for image in images {
-        writer.write_image_data(&image.pixels).map_err(wrong)?;
-    }
+    writer.write_image_data(&image.pixels).map_err(wrong)?;
     writer.finish().map_err(wrong)?;
     Ok(out)
 }

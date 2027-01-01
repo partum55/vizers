@@ -17,7 +17,7 @@ Figure ──layout──▶ Scene ──backend──▶ PNG, SVG
 | Space | `space` | The only way from data to the page, in two dimensions and in three. |
 | Scene | `scene` | Paths with a fill and a stroke, in points of 1/72 inch, back to front. Text is outlines by now. |
 | Backend | `backend` | One function from a `Scene` to bytes. It knows nothing of charts. |
-| Animation | `animation` | A figure as a function of time. |
+| Animation | `animation`, `tween`, `easing` | A figure as a function of time, and what is between two states of one. |
 
 ## 3D
 
@@ -40,8 +40,19 @@ a kind of chart, and any of it from Python.
 - A frame is an ordinary `Scene`, so every chart, style and backend works in an animation without knowing of it.
 - `zorder`, colours and data are fields of the artists, so anything can move: the camera too.
 
-Works today in Rust: `Animation::scenes`, and `save` to an animated PNG, which the `png` crate writes anyway. Not yet: GIF and
-MP4, and any of it from Python. Another format is one more function that takes the frames.
+- Margins, the way values are written and the turn of labels are agreed on by all frames, for the same reason.
+- `Transition` makes the figures between two states. Artists are matched by their order, and each knows its own way through
+  `Artist::between`. One that has none fades out, and the next state's fades in.
+- A `Film` is scenes with the time of each. `backend::film` gives its pictures to a writer one by one, a few at a time in
+  parallel, so that a long film does not fill the memory.
+
+| Format | Why it is there | How it stays small |
+| --- | --- | --- |
+| GIF | The one that PowerPoint, Google Slides and Keynote all play, and it can be transparent | One palette for all frames, in which the large areas are exact; each frame is only what changed |
+| MP4 | Smooth, small, all colours. H.264 by OpenH264 (BSD, compiled in), in a container that `backend/mux.rs` writes | Frames that repeat take a few bytes |
+| Animated PNG | Smooth transparency on web pages | Each frame is only what changed |
+
+Not there: WebP, which no presentation program takes as a moving picture, and animated SVG, which none of them plays.
 
 ## Styles
 

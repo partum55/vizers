@@ -61,9 +61,12 @@ They are cut at the limits and where they meet, and drawn in an exact order: see
 
 ## Frames
 
-`frames(&[Figure]) -> Vec<Scene>` draws figures that follow each other with axes that stand still. `Scene::to_image(dpi)` gives
-pixels, and `Animation` makes the figures from a function of time. Another format is a function in `backend/` that takes images,
-their rate, and gives bytes.
+`frames(&[Figure]) -> Vec<Scene>` draws figures that follow each other with axes that stand still, `Animation` makes the figures
+from a function of time, and `Film` writes them. An artist needs nothing for this.
+
+To move in a `Transition` as well, and not only fade, an artist has `between(&self, to, t, style)`: itself on the way to another
+of its kind. `tween.rs` has `mix`, `mix_all` and the three basic ones as examples. Another format of moving pictures implements
+`backend::film::Film` and gets a line in `Format`.
 
 ## Who edits what
 

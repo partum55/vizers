@@ -1,0 +1,139 @@
+//! Figures that follow each other, and the files they become.
+
+use pyo3::exceptions::{PyIndexError, PyTypeError};
+use pyo3::prelude::*;
+use pyo3::types::PyBytes;
+use vizers::{Bars, Easing, Format, Line, Scatter, Transition};
+
+use crate::Figure;
+use crate::convert::{fixed, style, wrong};
+
+/// Frames with their times.
+#[pyclass(module = "vizers._vizers", frozen)]
+pub struct Film(vizers::Film);
+
+fn in_style(
+    figures: &[PyRef<'_, Figure>],
+    look: Option<&Bound<'_, PyAny>>,
+) -> PyResult<Vec<vizers::Figure>> {
+    let look = look.map(style).transpose()?;
+    let own = |f: &PyRef<'_, Figure>| {
+        let mut figure = f.0.clone();
+        if let Some(look) = &look {
+            figure.style = look.clone();
+        }
+        figure
+    };
+    Ok(figures.iter().map(own).collect())
+}
+
+#[pymethods]
+impl Film {
+    /// Figures that follow each other, `fps` of them in a second. The last one stays `rest` seconds longer.
+    #[staticmethod]
+    #[pyo3(signature = (figures, fps, rest, style=None))]
+    fn of_frames(
+        py: Python<'_>,
+        figures: Vec<PyRef<'_, Figure>>,
+        fps: f64,
+        rest: f64,
+        style: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Self> {
+        let figures = in_style(&figures, style)?;
+        let film = py.detach(|| vizers::Film::new(&figures, fps));
+        let mut film = film.map_err(wrong)?;
+        film.rest(rest);
+        Ok(Self(film))
+    }
+
+    /// States that go over into each other.
+    #[staticmethod]
+    #[pyo3(signature = (states, seconds, hold, easing, fps, style=None))]
+    fn of_states(
+        py: Python<'_>,
+        states: Vec<PyRef<'_, Figure>>,
+        seconds: f64,
+        hold: f64,
+        easing: &str,
+        fps: f64,
+        style: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Self> {
+        let transition = Transition {
+            states: in_style(&states, style)?,
+            seconds,
+            hold,
+            easing: Easing::named(easing).map_err(wrong)?,
+            fps,
+        };
+        py.detach(|| transition.film()).map(Self).map_err(wrong)
+    }
+
+    fn __len__(&self) -> usize {
+        self.0.shots.len()
+    }
+
+    /// The seconds that it takes.
+    #[getter]
+    fn seconds(&self) -> f64 {
+        self.0.shots.iter().map(|s| s.1).sum()
+    }
+
+    /// The bytes of a file: `gif`, `mp4` or `png`.
+    #[pyo3(signature = (format, repeat, dpi=None, background=None))]
+    fn write<'py>(
+        &self,
+        py: Python<'py>,
+        format: &str,
+        repeat: bool,
+        dpi: Option<f64>,
+        background: Option<&Bound<'py, PyAny>>,
+    ) -> PyResult<Bound<'py, PyBytes>> {
+        let format = Format::named(format).map_err(wrong)?;
+        let mut film = self.0.clone();
+        film.repeat = repeat;
+        film.dpi = dpi.unwrap_or(film.dpi);
+        match background {
+            Some(b) if b.extract::<String>().is_ok_and(|b| b == "paper") => {
+                film.background(film.paper);
+            }
+            Some(b) => {
+                let color = fixed(b)?;
+                if color.a > 0 {
+                    film.background(color);
+                }
+            }
+            None => {}
+        }
+        let bytes = py.detach(|| film.to_bytes(format)).map_err(wrong)?;
+        Ok(PyBytes::new(py, &bytes))
+    }
+}
+
+/// Raises if this is not an easing.
+#[pyfunction]
+pub fn check_easing(name: &str) -> PyResult<()> {
+    Easing::named(name).map(|_| ()).map_err(wrong)
+}
+
+#[pymethods]
+impl Figure {
+    /// The figure as it is now.
+    fn snapshot(&self) -> Self {
+        Self(self.0.clone())
+    }
+
+    /// The numbers of a line or of points, or the places and heights of bars.
+    fn data(&mut self, ax: usize, artist: usize) -> PyResult<(Vec<f64>, Vec<f64>)> {
+        let artist = (self.axes(ax)?.artists.get(artist))
+            .ok_or_else(|| PyIndexError::new_err("this was removed from the chart"))?;
+        if let Some(a) = artist.get::<Line>() {
+            Ok((a.x.clone(), a.y.clone()))
+        } else if let Some(a) = artist.get::<Scatter>() {
+            Ok((a.x.clone(), a.y.clone()))
+        } else if let Some(a) = artist.get::<Bars>() {
+            Ok((a.x.clone(), a.height.clone()))
+        } else {
+            Err(PyTypeError::new_err("this has no data of two rows"))
+        }
+    }
+}

@@ -1,4 +1,4 @@
-use super::{Artist, Common, Scope, common_setters, one_or_each, pick};
+use super::{Artist, Common, Scope, common_setters, one_or_each, pick, same_length};
 use crate::axes::Axes;
 use crate::color::{Color, Paint};
 use crate::data::{Bins, Data, Histogram, histogram};
@@ -6,6 +6,8 @@ use crate::error::Result;
 use crate::geom::{Path, Point, Rect};
 use crate::layout::{Chart, Extent, Marks, Place};
 use crate::scene::{Shape, Stroke};
+use crate::style::Style;
+use crate::tween;
 
 /// Bars, each from `bottom` by `height`: upright, or `sideways`.
 #[derive(Clone, Debug, PartialEq)]
@@ -55,6 +57,13 @@ impl Bars {
         one_or_each("widths", widths.len(), self.x.len())?;
         self.width = widths;
         Ok(self)
+    }
+
+    /// Other heights for the same bars.
+    pub fn set_heights(&mut self, height: Vec<f64>) -> Result<()> {
+        same_length(("the bars", self.x.len()), ("the heights", height.len()))?;
+        self.height = height;
+        Ok(())
     }
 
     /// Where the bars start: the tops of the ones they are stacked on.
@@ -221,6 +230,15 @@ impl Artist for Bars {
         let color = chart.area_color(self.colors.first().copied(), &self.common);
         let square = Rect::new(area.x + (area.w - area.h) / 2.0, area.y, area.h, area.h);
         out.push(Shape::filled(Path::rect(square), color));
+    }
+
+    fn between(
+        &self,
+        to: &(dyn Artist + 'static),
+        t: f64,
+        style: &Style,
+    ) -> Option<Box<dyn Artist>> {
+        Some(Box::new(tween::bars(self, to.get()?, t, style)))
     }
 
     fn stands_on_zero(&self) -> bool {

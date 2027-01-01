@@ -7,8 +7,8 @@ name = "vizers"
 version = "0.1.0"
 description = "Charts for presentations behind matplotlib's names, written in Rust"
 readme = "README.md"
-license = "MIT AND OFL-1.1"
-license-files = ["LICENSE", "crates/vizers/fonts/OFL.txt"]
+license = "MIT AND OFL-1.1 AND BSD-2-Clause"
+license-files = ["LICENSE", "crates/vizers/fonts/OFL.txt", "crates/vizers-py/licenses/OpenH264.txt"]
 requires-python = ">=3.12"
 dependencies = ["numers>=2.3"]
 classifiers = [

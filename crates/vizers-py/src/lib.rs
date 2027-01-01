@@ -1,6 +1,7 @@
 //! `vizers._vizers`: the Python face of the `vizers` core. It converts arguments; matplotlib's names are in Python.
 #![forbid(unsafe_code)]
 
+mod animation;
 mod artists;
 mod convert;
 
@@ -228,7 +229,9 @@ fn _vizers(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("__version__", version)?;
     m.add("STYLES", Style::NAMES)?;
     m.add_class::<Figure>()?;
+    m.add_class::<animation::Film>()?;
     m.add_function(wrap_pyfunction!(histogram, m)?)?;
     m.add_function(wrap_pyfunction!(check_style, m)?)?;
+    m.add_function(wrap_pyfunction!(animation::check_easing, m)?)?;
     Ok(())
 }
