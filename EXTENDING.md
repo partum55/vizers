@@ -46,9 +46,18 @@ Use the style and not colours of your own, and look at the result in all four st
 
 ## 3D
 
-Artists are the same. `ax.view = View::Orbit(Camera { .. })` makes a chart 3D; `self.heights(z, n)` in an `Axes` method does it
-and checks `z`. Push each face, segment or point on its own with the key from `place` (for a face the mean of its corners), and
-they are sorted by depth. Walls, ticks and labels of 3D charts are in `layout/draw.rs`, `walls`.
+`ax.view = View::Orbit(Camera { .. })` makes a chart 3D; `self.heights(z, n)` in an `Axes` method does it and checks `z`. In
+`draw`, when `chart.space.is_flat()` is false, give the data and not places on the page:
+
+| Need | Call |
+| --- | --- |
+| a face | `marks.face(chart, &corners, &FaceLook { fill, edge, shade })` |
+| a line | `marks.line(chart, &points, &stroke)` |
+| markers | `chart.markers(..)`, as in a flat chart |
+| to skip what is beyond the limits | `chart.holds([x, y, z])` |
+
+They are cut at the limits and where they meet, and drawn in an exact order: see `order.rs`. Walls, ticks and labels are in
+`layout/draw.rs`, `walls`. What an artist that knows only flat charts pushes is as deep as its key.
 
 ## Frames
 

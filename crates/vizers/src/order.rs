@@ -81,7 +81,18 @@ impl Item {
 
 /// Sorts primitives from the farthest to the nearest, cutting those that pass
 /// through each other. Faces seen exactly edge-on are dropped.
-pub fn painter_order(items: Vec<Item>) -> Vec<Item> {
+pub fn painter_order(mut items: Vec<Item>) -> Vec<Item> {
+    // Markers face the viewer, so each has one depth, and a chart of nothing else needs no more than that.
+    if items.iter().all(|i| matches!(i.shape, Shape::Dot(..))) {
+        let depth = |i: &Item| points(&i.shape)[0].z;
+        items.retain(|i| {
+            points(&i.shape)
+                .iter()
+                .all(|p| p.x.is_finite() && p.y.is_finite() && p.z.is_finite())
+        });
+        items.sort_by(|a, b| depth(a).total_cmp(&depth(b)).then(a.group.cmp(&b.group)));
+        return items;
+    }
     let Some(frame) = Frame::of(&items) else {
         return Vec::new();
     };
@@ -1127,6 +1138,18 @@ mod tests {
         ]);
         let keys: Vec<usize> = order.iter().map(|i| i.key).collect();
         assert_eq!(keys, [0, 1, 2]);
+    }
+
+    #[test]
+    fn markers_alone_go_by_their_depth() {
+        let dot = |z, key| Item::new(Shape::Dot(P3::new(0.0, 0.0, z), 1.0), key, key as u32);
+        let order = painter_order(vec![
+            dot(3.0, 2),
+            dot(1.0, 1),
+            dot(3.0, 0),
+            dot(f64::NAN, 3),
+        ]);
+        assert_eq!(order.iter().map(|i| i.key).collect::<Vec<_>>(), [1, 0, 2]);
     }
 
     #[test]

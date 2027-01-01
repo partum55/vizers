@@ -25,12 +25,12 @@ Figure ──layout──▶ Scene ──backend──▶ PNG, SVG
 - An `Axes` has a `View`: `Flat`, or `Orbit(Camera)` with an azimuth, an elevation and a perspective.
 - Artists never compute a place on the page. They ask `Space::place([x, y, z])`, which answers with a point and a depth. So
   an artist written for two dimensions is drawn in three, and there is one code path for both.
-- What is drawn is sorted by `zorder` in a flat view and by depth in an orbit. An orbit draws a line as its segments, so that
-  a line can pass behind a point.
+- A flat view is drawn by `zorder`. An orbit is drawn by what is in front: `order` compares everything that overlaps on the
+  page, cuts what passes through each other, and gives one list from the farthest to the nearest. So PNG and SVG show the same,
+  and no backend needs a depth buffer.
 
-Works today in Rust: lines and points with a grid, ticks and labels on the three back walls. Not yet: surfaces, and any of it
-from Python. Sorting by depth is exact for points and short segments; large faces that cross will need splitting or a depth
-buffer, which is a matter of the backend.
+Works today in Rust: lines, points and single faces, with a grid, ticks and labels on the three back walls. Not yet: surfaces as
+a kind of chart, and any of it from Python.
 
 ## Animation
 

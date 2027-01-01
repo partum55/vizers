@@ -326,6 +326,7 @@ fn in_a_row(azimuth: f64) -> Scene {
         azimuth,
         elevation: 0.0,
         distance: 5.0,
+        ..Camera::default()
     });
     figure.scene()
 }
@@ -352,28 +353,37 @@ fn what_is_near_covers_what_is_far() {
 }
 
 #[test]
-fn a_line_passes_behind_a_point() {
+fn a_line_passes_behind_a_point_and_another_in_front() {
     let mut figure = Figure::subplots(1, 1);
     let ax = figure.ax(0);
-    // From far behind the point to far in front of it.
-    ax.plot3([0.0, 0.5, 1.0], [0.4, 0.5, 0.6], [0.5; 3])
-        .unwrap();
+    // Added in an order that is not the one to draw them in.
+    for x in [0.9, 0.1] {
+        ax.plot3([x, x], [0.4, 0.6], [0.5, 0.5]).unwrap();
+    }
     ax.scatter3([0.5], [0.5], [0.5]).unwrap();
+    (ax.x.limits, ax.y.limits) = ((Some(0.0), Some(1.0)), (Some(0.0), Some(1.0)));
     ax.view = View::Orbit(Camera {
         azimuth: 0.0,
         elevation: 0.0,
-        distance: 5.0,
+        ..Camera::default()
     });
+    let color = |i: usize| Style::simple().cycle[i].color;
     let scene = figure.scene();
-    let order: Vec<bool> = scene
+    let paint = |s: &Shape| {
+        s.fill
+            .or(s.stroke.as_ref().filter(|s| s.round).map(|s| s.color))
+    };
+    let order: Vec<Color> = scene
         .shapes
         .iter()
-        .filter(|s| {
-            s.text.is_none() && (s.fill.is_some() || s.stroke.as_ref().is_some_and(|s| s.round))
-        })
-        .map(|s| s.fill.is_some())
+        .filter(|s| s.text.is_none())
+        .filter_map(paint)
         .collect();
-    assert_eq!(order, [false, true, false], "far half, point, near half");
+    assert_eq!(
+        order,
+        [color(1), color(2), color(0)],
+        "the far line, the point, the near line"
+    );
 }
 
 fn growing() -> Animation<impl Fn(&mut Figure, vizers::Frame) -> vizers::Result<()>> {

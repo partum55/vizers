@@ -79,11 +79,15 @@ impl<const N: usize> From<[&str; N]> for Data {
     }
 }
 
-/// All elements, row by row. Complex numbers have no place on an axis and become gaps.
+/// All elements, row by row. Text, dates and complex numbers have no place on an axis of numbers and become gaps.
 #[cfg(feature = "numers")]
 impl From<&numers::Array> for Data {
     fn from(x: &numers::Array) -> Self {
-        Self::Numbers(x.to_vec().unwrap_or_else(|| vec![f64::NAN; x.shape().iter().product()]))
+        let real = matches!(x.dtype().kind_char(), 'b' | 'i' | 'u' | 'f');
+        let numbers = real
+            .then(|| x.astype(numers::DType::F64).ok()?.to_vec())
+            .flatten();
+        Self::Numbers(numbers.unwrap_or_else(|| vec![f64::NAN; x.len()]))
     }
 }
 

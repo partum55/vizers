@@ -1,0 +1,83 @@
+name: CI
+
+# Only for changes that can break something: not for the README or docs.
+on:
+  push:
+    branches: [main]
+    paths: &code
+      - "crates/**"
+      - "python/**"
+      - "tests/**"
+      - "docs/gallery.py"
+      - "Cargo.*"
+      - "pyproject.toml"
+      - ".github/workflows/**"
+  pull_request:
+    paths: *code
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }} # every commit on main gets checked
+
+jobs:
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: Format and lints
+        if: runner.os == 'Linux'
+        run: cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test -p vizers --no-fail-fast
+      - name: Arrays of numers
+        if: runner.os == 'Linux'
+        run: cargo test -p vizers --features numers --test charts
+
+  msrv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.89
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo check --workspace
+
+  python:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        python: ["3.12", "3.14"]
+        include:
+          - { os: macos-latest, python: "3.13" }
+          - { os: windows-latest, python: "3.13" }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: astral-sh/setup-uv@v7
+      - name: Build
+        run: |
+          uv venv --python ${{ matrix.python }}
+          uv pip install maturin pytest pillow matplotlib pandas ruff numers
+          uv run --no-sync maturin develop
+      - name: Lints
+        if: runner.os == 'Linux'
+        run: uv run --no-sync ruff check && uv run --no-sync ruff format --check
+      - name: Tests
+        run: uv run --no-sync python -m pytest -q -p no:cacheprovider
