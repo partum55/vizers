@@ -50,6 +50,8 @@ pub struct Measure {
     pub drop: f64,
     /// How wide each artist draws beside the chart, by its number.
     pub sides: Vec<(usize, f64)>,
+    /// Where the title begins on the page: at one height for all charts of a row, whatever else stands above them.
+    pub title_top: f64,
     /// Room that is needed left, above, right and below.
     pub margin: [f64; 4],
 }
@@ -477,6 +479,7 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64) -> Measure
         beside,
         drop,
         sides,
+        title_top: 0.0,
         margin,
     }
 }
@@ -490,6 +493,8 @@ struct Tracks {
     lines: Vec<f64>,
     /// Where the charts begin and end at each line.
     places: Vec<(f64, f64)>,
+    /// The room before each line.
+    before: Vec<f64>,
 }
 
 impl Tracks {
@@ -558,6 +563,7 @@ impl Tracks {
             direction,
             lines,
             places,
+            before,
         }
     }
 
@@ -596,18 +602,26 @@ pub fn arrange(
             .collect();
         let rows = Tracks::new(figure, &measures, 0, [1, 3], area.y, area.h);
         let columns = Tracks::new(figure, &measures, 1, [0, 2], area.x, area.w);
-        for (rect, ax) in rects.iter_mut().zip(&figure.axes) {
+        for ((rect, ax), m) in rects.iter_mut().zip(&figure.axes).zip(&mut measures) {
             let ((y, h), (x, w)) = (rows.span(ax.cell), columns.span(ax.cell));
+            m.title_top = y - rows.before[Tracks::find(&rows.lines, Tracks::ends(ax.cell, 0)[0])];
             *rect = Rect::new(x, y, w, h);
         }
     }
-    for ((rect, ax), limits) in rects.iter_mut().zip(&figure.axes).zip(limits) {
+    for (((rect, ax), limits), m) in rects
+        .iter_mut()
+        .zip(&figure.axes)
+        .zip(limits)
+        .zip(&mut measures)
+    {
         if let (Some(aspect), View::Flat) = (ax.aspect.filter(|a| *a > 0.0), ax.view) {
             // As large as fits, at the left where the title is.
             let [(x0, x1), (y0, y1), _] = limits.ends;
             let wanted = (y1 - y0).abs() * aspect / (x1 - x0).abs();
             let (w, h) = (rect.w.min(rect.h / wanted), rect.h.min(rect.w * wanted));
-            *rect = Rect::new(rect.x, rect.y + (rect.h - h) / 2.0, w, h);
+            let down = (rect.h - h) / 2.0;
+            *rect = Rect::new(rect.x, rect.y + down, w, h);
+            m.title_top += down;
         }
     }
     rects.into_iter().zip(measures).collect()

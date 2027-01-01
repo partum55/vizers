@@ -269,6 +269,32 @@ fn charts_of_a_grid_line_up() {
 }
 
 #[test]
+fn titles_of_a_row_are_at_one_height() {
+    let mut figure = Figure::subplots(1, 3);
+    for (i, title) in ["A", "B", "C"].into_iter().enumerate() {
+        let ax = figure.ax(i);
+        ax.plot([1, 2], [1, 2]).unwrap().label("series");
+        ax.title = title.into();
+    }
+    figure.ax(1).legend();
+    for style in Style::NAMES {
+        let scene = figure.scene_in(&Style::named(style).unwrap());
+        let bottom = |t: &str| {
+            let b = bounds(
+                scene
+                    .shapes
+                    .iter()
+                    .find(|s| s.text.as_deref() == Some(t))
+                    .unwrap(),
+            );
+            b.bottom()
+        };
+        assert!((bottom("A") - bottom("B")).abs() < 1e-6, "{style}");
+        assert!((bottom("A") - bottom("C")).abs() < 0.5, "{style}"); // C is round and goes a little lower
+    }
+}
+
+#[test]
 fn wrong_arguments_are_refused() {
     let mut figure = Figure::subplots(1, 1);
     let ax = figure.ax(0);

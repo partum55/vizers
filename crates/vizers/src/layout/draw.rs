@@ -572,7 +572,7 @@ impl Chart<'_> {
             }
         }
 
-        let mut y = r.y - m.margin[1];
+        let mut y = m.title_top;
         for line in &m.title {
             let (x, align) = match self.ax.title_align {
                 Align::Left => (r.x, 0.0),
@@ -588,8 +588,10 @@ impl Chart<'_> {
             );
             y += LINE * style.title_size;
         }
+        // The legend is next to the chart.
+        y = r.y - m.margin[1];
         if !m.title.is_empty() {
-            y += 0.35 * style.title_size;
+            y += (m.title.len() as f64 * LINE + 0.35) * style.title_size;
         }
         for row in &m.legend {
             let mut x = r.x;
