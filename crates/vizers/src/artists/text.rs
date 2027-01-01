@@ -1,6 +1,6 @@
 //! Words at a place of a chart or of the figure, alone or with an arrow to what they are about.
 
-use super::{Artist, Common, Scope, common_setters};
+use super::{Artist, Common, Scope, common_setters, ink_on};
 use crate::arrow::{Arrow, Hull, rounded};
 use crate::axes::Axes;
 use crate::color::{Color, Paint};
@@ -473,10 +473,13 @@ impl Text {
             let from = (!self.words.is_empty()).then_some(&set.hull);
             out.extend(arrow.shapes(middle, about, from, style.muted, style));
         }
+        let mut ink = style.ink;
         if let Some(panel) = &self.panel {
-            out.push(panel.shape(&set.line, set.at, self.turn, size, alpha, style));
+            let panel = panel.shape(&set.line, set.at, self.turn, size, alpha, style);
+            ink = ink_on(panel.fill.unwrap_or(style.paper), style);
+            out.push(panel);
         }
-        let color = self.font.paint(style.ink, style).fade(alpha);
+        let color = self.font.paint(ink, style).fade(alpha);
         out.extend(
             set.line
                 .shape(color)

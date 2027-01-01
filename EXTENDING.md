@@ -43,10 +43,17 @@ along an axis are in the core. If you write a loop or a formula in Python, it is
 | to draw | `marks.push(key, Shape::filled(path, color))`, `Shape::stroked(path, Stroke { .. })` |
 | a colour | `chart.color(paint, &self.common)` for lines and points, `chart.area_color(..)` for areas |
 | markers | `chart.marker(marker, size, color)`, then `chart.markers(&look, places, marks)` |
-| text | `chart.label(words, at, align, bold)` |
+| text | `chart.label(words, at, align, bold)`; with a font of its own `font.line(words, size, weight, style)`, then `line.shape(color)` and `moved`. Words hold formulas by themselves |
+| an area with a pattern and an edge | `marks.area(key, &path, fill, edge, hatch, clip, chart)`, and `chart.sample_area(..)` in a legend |
+| words on an area | `on(chart, color)` is the colour that can be read there |
+| room for words beyond the chart | `room(..)` beside it, `below(..)` under everything else |
 | pixels | `Shape::from(Picture { image, area, smooth })`: an `Image` of RGBA rows that fills a rectangle |
 | to cut at the limits | `clip: chart.clip(points)` |
 | other looks | `chart.style`: `ink` for titles, `muted` for axes, `paper` for what parts marks, sizes |
+
+An artist that covers what it is drawn on tells so in `obstacles`, and notes keep off it. One that says something about the
+chart and is no data, such as a line at a limit, answers `true` to `is_note` and takes `Common::plain` in place of a look from
+the cycle.
 
 Use the style and not colours of your own, and look at the result in all four styles. Units are points of 1/72 inch, `y` down.
 

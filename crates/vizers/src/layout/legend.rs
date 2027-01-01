@@ -1,7 +1,7 @@
 //! Where the names and samples of a legend go.
 
 use super::draw::{Chart, write};
-use crate::artists::Artist;
+use crate::artists::{Artist, ink_on};
 use crate::axes::{Align, Axes};
 use crate::figure::Figure;
 use crate::geom::{Path, Point, Rect};
@@ -209,6 +209,7 @@ impl Block {
     ) {
         let style = chart.style;
         let framed = legend.inside.is_some() && !legend.bare;
+        let ink = legend.fill.map_or(style.ink, |fill| ink_on(fill, style));
         if framed || legend.fill.is_some() || legend.edge.is_some() {
             // Lines under the names fade, so that both can be read.
             let fill = legend.fill.unwrap_or(style.paper);
@@ -227,7 +228,7 @@ impl Block {
             });
         }
         if let Some((line, from)) = &self.title {
-            let color = legend.title_font.paint(style.ink, style);
+            let color = legend.title_font.paint(ink, style);
             write(
                 out,
                 line,
@@ -245,7 +246,7 @@ impl Block {
                 let area = Rect::new(p.x, middle - high / 2.0, entry.handle, high);
                 artist.sample(chart, area, out);
             }
-            let color = legend.font.paint(style.ink, style);
+            let color = legend.font.paint(ink, style);
             let from = Point::new(p.x + entry.handle + self.beside, p.y);
             write(out, &entry.line, from, 0.0, color);
         }

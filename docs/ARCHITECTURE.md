@@ -68,6 +68,16 @@ paint over the seams between them, so these can be seen as fine lines.
 
 Not there: WebP, which no presentation program takes as a moving picture, and animated SVG, which none of them plays.
 
+## Words
+
+`text` turns words into outlines, and a word is anything that a person reads: a title, a number, a formula. Formulas are parsed by
+`text::parse`, which knows the names of matplotlib's `mathtext`, and set by `text::formula` with the rules and the numbers of TeX
+that are in the `MATH` table of the font. Letters are of Inter, so that they go with the words beside them, and signs are of Noto
+Sans Math. There is no way around it: who writes words gets formulas.
+
+Words that look for a place ask every artist for its `obstacles`, and take the first of some places about their point that covers
+least. They are placed one after another, each as an obstacle to the next.
+
 ## Styles
 
 A `Style` is a struct of colours, sizes and a cycle of looks. The simple ones are in `style.rs`. A designed style is another

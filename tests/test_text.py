@@ -172,10 +172,10 @@ def test_points_keep_their_labels_apart():
             d = "".join(v if v in "0123456789.-" else " " for v in e.get("d"))
             n = np.array([float(v) for v in d.split()][: len(d.split()) // 2 * 2])
             boxes.append((n[0::2].min(), n[0::2].max(), n[1::2].min(), n[1::2].max()))
-    if len(boxes) == 12:  # absolute paths, which can be measured
-        for i, a in enumerate(boxes):
-            for b in boxes[:i]:
-                assert a[1] <= b[0] or b[1] <= a[0] or a[3] <= b[2] or b[3] <= a[2]
+    assert len(boxes) == 12
+    for i, a in enumerate(boxes):
+        for b in boxes[:i]:
+            assert a[1] <= b[0] or b[1] <= a[0] or a[3] <= b[2] or b[3] <= a[2]
 
 
 def test_titles_and_words_can_be_changed():

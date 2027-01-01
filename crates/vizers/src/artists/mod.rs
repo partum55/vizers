@@ -38,7 +38,7 @@ pub use bars3::Bars3;
 pub use boxes::{Boxes, LineLook};
 pub use contours::{Contours, Levels, LineLabels};
 pub use error_bars::ErrorBars;
-pub(crate) use group::on;
+pub(crate) use group::{ink_on, on};
 pub use guides::{Endless, Guide, Toward};
 pub use heat::{Blend, Heat};
 pub use line::Line;

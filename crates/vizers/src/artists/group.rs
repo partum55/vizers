@@ -6,6 +6,7 @@ use crate::error::{Error, Result};
 use crate::geom::Point;
 use crate::layout::{Chart, Extent, Place};
 use crate::scene::Stroke;
+use crate::style::Style;
 
 /// Marks that each stand for a group, side by side: `at` are their places, on `y` if they lie.
 pub(super) struct Row<'a> {
@@ -90,21 +91,36 @@ fn contrast(a: Color, b: Color) -> f64 {
     a.max(b) / a.min(b)
 }
 
-/// The colour for what is drawn on an area of this colour: that of the slide where it can be seen, else the ink.
-pub(crate) fn on(chart: &Chart, area: Color) -> Color {
-    let paper = chart.style.paper;
-    let a = f64::from(area.a) / 255.0;
+/// A colour as it looks on the slide.
+fn seen(area: Color, style: &Style) -> Color {
+    let (paper, a) = (style.paper, f64::from(area.a) / 255.0);
     let mix = |c: u8, p: u8| (f64::from(c) * a + f64::from(p) * (1.0 - a)).round() as u8;
-    let seen = Color {
+    Color {
         r: mix(area.r, paper.r),
         g: mix(area.g, paper.g),
         b: mix(area.b, paper.b),
         a: 255,
-    };
-    if contrast(seen, paper) >= 2.7 {
-        paper
+    }
+}
+
+/// The colour for what is drawn on an area of this colour: that of the slide where it can be seen, else the ink.
+pub(crate) fn on(chart: &Chart, area: Color) -> Color {
+    let style = chart.style;
+    if contrast(seen(area, style), style.paper) >= 2.7 {
+        style.paper
     } else {
-        chart.style.ink
+        style.ink
+    }
+}
+
+/// The colour for words on a ground that they brought themselves: the ink, unless it can't be read there.
+pub(crate) fn ink_on(ground: Color, style: &Style) -> Color {
+    let ground = seen(ground, style);
+    let (ink, paper) = (contrast(ground, style.ink), contrast(ground, style.paper));
+    if ink >= 3.0 || ink >= paper {
+        style.ink
+    } else {
+        style.paper
     }
 }
 
