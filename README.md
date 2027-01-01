@@ -15,7 +15,7 @@
   &nbsp;|&nbsp; <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-vizers draws lines, points, bars and histograms to PNG and SVG. It is the third of a family, after
+vizers draws lines, points, bars, histograms, heat maps, contours and arrows to PNG and SVG. It is the third of a family, after
 [numers](https://github.com/partum55/numers) (NumPy) and [sciers](https://github.com/partum55/sciers) (SciPy). It is young:
 [COMPATIBILITY.md](COMPATIBILITY.md) says what is there and what is not.
 
@@ -83,6 +83,9 @@ figure.save("chart.png")?;
 
 ![A histogram of two groups](docs/assets/hist.png)
 
+![A correlation matrix, filled contours and a field of arrows](docs/assets/fields.png)
+
 ## License
 
-[MIT](LICENSE). The built-in font is under the [SIL Open Font License](crates/vizers/fonts/OFL.txt).
+[MIT](LICENSE). The built-in font is under the [SIL Open Font License](crates/vizers/fonts/OFL.txt), and some colour
+maps are by [others](crates/vizers/THIRD_PARTY.md).
