@@ -529,7 +529,7 @@ class Layout:
         return self.__dict__.get("_said", {}).get("ylabel", "")
 
     def legend(self, *args, loc=None, handles=None, labels=None, **rest):
-        """Names the series of all charts once, above them, or under them if `loc` is a lower place.
+        """Names the series of all charts once: above them, or at the side that `loc` says, such as `"lower center"`.
 
         `ncols`, `ncol`, `frameon` and `bbox_to_anchor` change nothing: the names take the room that there is.
         """
@@ -538,17 +538,14 @@ class Layout:
             handles, labels = args
         elif len(args) == 1:
             labels = args[0]
-        place = {None: "upper", 0: "upper", "best": "upper"}.get(loc, str(loc).removeprefix("outside "))
-        if not place.startswith(("upper", "lower")):
-            raise NotImplementedError(f"vizers has no place {loc!r} for the legend of a figure: take 'upper center' or 'lower center'")
-        names = []
         if handles is None and labels is not None:
             handles = [a for ax in self.axes for a in ax._artists if a._label and not a._label.startswith("_")]
-        for i, artist in enumerate(handles or ()):
-            name = labels[i] if labels is not None and i < len(labels) else artist._label
-            if labels is None or i < len(labels):
-                names.append((artist.axes._index, artist._index, str(name)))
-        self._core.set_panel(self._panel, "legend", (place.startswith("lower"), names))
+        names = None
+        if handles is not None:
+            labels = [a._label for a in handles] if labels is None else labels
+            names = [(a.axes._index, a._index, str(label)) for a, label in zip(handles, labels)]
+        place = "best" if loc in (None, 0) else str(loc).removeprefix("outside ")
+        self._core.set_panel(self._panel, "legend", (place, names))
 
     def set_facecolor(self, color):
         """The colour behind all charts; `None` or `"none"` is transparent."""

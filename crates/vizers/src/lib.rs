@@ -15,9 +15,11 @@ mod data;
 mod easing;
 mod error;
 mod figure;
+mod font;
 mod geom;
 mod grid;
 mod layout;
+mod legend;
 mod matrix;
 mod norm;
 mod order;
@@ -36,7 +38,7 @@ pub use artists::{
     Length, Levels, Line, LineLabels, Object, Pie, PieLabels, Pivot, Scatter, Scope, Shaded,
     Shades, Sheet, Side, Stems, Surface, Violins, Wedge, Wires,
 };
-pub use axes::{Align, Axes, Cell, Corner, Inset, Legend, Places, Spot};
+pub use axes::{Align, Axes, Cell, Corner, Inset, Places, Spot};
 pub use axis::{Axis, Ticks};
 pub use backend::{About, FileFormat, Format, Image, pdf};
 pub use color::{Color, Paint};
@@ -46,9 +48,11 @@ pub use data::{Bins, Data, Histogram, histogram};
 pub use easing::Easing;
 pub use error::{Error, Result};
 pub use figure::{Background, Figure, Output, Share};
+pub use font::{Font, FontSize};
 pub use geom::{Path, Point, Rect, Step};
-pub use grid::{GridSpec, Heading, Panel, Shared, Spacing, Tile, tiles};
+pub use grid::{Gaps, GridSpec, Panel, Tile, tiles};
 pub use layout::{Chart, Extent, FaceLook, Limits, MarkerLook, Marks, Place};
+pub use legend::{Handle, Legend, Sample, Spacing};
 pub use matrix::Matrix;
 pub use norm::{FittedNorm, Norm, Spread};
 pub use scene::{Picture, Scene, Shape, Stroke};
@@ -57,4 +61,4 @@ pub use stat::{
     Bandwidth, Baseline, BoxStats, Steps, ViolinStats, Whiskers, box_stats, violin_stats,
 };
 pub use style::{Dash, LineFormat, Look, Marker, Style};
-pub use text::{Glyph, Letters, Weight};
+pub use text::{Cut, Glyph, Letters, Spelled, Weight, check as check_words};

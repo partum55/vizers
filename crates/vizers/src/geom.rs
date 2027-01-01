@@ -163,6 +163,15 @@ impl Path {
         self.map(|p| Point::new(p.x + dx, p.y + dy))
     }
 
+    /// Made larger about the origin, then turned about it against the clock, then moved by `to`.
+    pub fn moved(&self, scale: f64, degrees: f64, to: Point) -> Self {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        self.map(|p| {
+            let (x, y) = (p.x * scale, p.y * scale);
+            Point::new(to.x + x * cos + y * sin, to.y - x * sin + y * cos)
+        })
+    }
+
     /// The box around all points, control points included.
     pub fn bounds(&self) -> Option<Rect> {
         let mut corners: Option<(Point, Point)> = None;

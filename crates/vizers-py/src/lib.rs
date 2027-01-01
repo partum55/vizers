@@ -103,7 +103,9 @@ impl Figure {
     fn clear(&mut self) {
         self.0.axes.clear();
         self.0.panels.clear();
-        self.0.heading = Default::default();
+        self.0.title.clear();
+        self.0.labels = Default::default();
+        self.0.legend = None;
         self.0.spacing = Default::default();
     }
 

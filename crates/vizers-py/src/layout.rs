@@ -2,7 +2,7 @@
 
 use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
-use vizers::{Color, GridSpec, Heading, Inset, Panel, Rect, Shared, Spacing, Spot, tiles};
+use vizers::{Color, Gaps, GridSpec, Handle, Inset, Legend, Panel, Rect, Sample, Spot, tiles};
 
 use crate::Figure;
 use crate::convert::{fixed, wrong};
@@ -10,8 +10,8 @@ use crate::convert::{fixed, wrong};
 /// Heights of the rows, widths of the columns, and the rows and columns of a cell.
 type Cell = (Vec<f64>, Vec<f64>, (usize, usize), (usize, usize));
 
-/// Whether a legend is under the charts, and its series by chart, artist and name.
-type Names = (bool, Vec<(usize, usize, String)>);
+/// Series by their chart and artist, with their names.
+type Names = Option<Vec<(usize, usize, String)>>;
 
 fn cell((heights, widths, rows, columns): Cell) -> PyResult<vizers::Cell> {
     GridSpec { heights, widths }
@@ -42,14 +42,7 @@ impl Figure {
             .ok_or_else(|| PyIndexError::new_err("the figure has no such panel"))
     }
 
-    fn heading(&mut self, panel: Option<usize>) -> PyResult<&mut Heading> {
-        Ok(match panel {
-            Some(i) => &mut self.panel(i)?.heading,
-            None => &mut self.0.heading,
-        })
-    }
-
-    fn spacing(&mut self, panel: Option<usize>) -> PyResult<&mut Spacing> {
+    fn spacing(&mut self, panel: Option<usize>) -> PyResult<&mut Gaps> {
         Ok(match panel {
             Some(i) => &mut self.panel(i)?.spacing,
             None => &mut self.0.spacing,
@@ -144,13 +137,34 @@ impl Figure {
         value: &Bound<'_, PyAny>,
     ) -> PyResult<()> {
         match key {
-            "title" => self.heading(panel)?.title = value.extract()?,
-            "xlabel" => self.heading(panel)?.labels[0] = value.extract()?,
-            "ylabel" => self.heading(panel)?.labels[1] = value.extract()?,
+            "title" => {
+                let words = value.extract()?;
+                match panel {
+                    Some(i) => self.panel(i)?.title = words,
+                    None => self.0.title = words,
+                }
+            }
+            "xlabel" | "ylabel" => {
+                let (words, axis) = (value.extract()?, usize::from(key == "ylabel"));
+                match panel {
+                    Some(i) => self.panel(i)?.labels[axis] = words,
+                    None => self.0.labels[axis] = words,
+                }
+            }
             "legend" => {
-                let shared: Option<Names> = value.extract()?;
-                self.heading(panel)?.legend =
-                    shared.map(|(below, entries)| Shared { below, entries });
+                let (place, names): (String, Names) = value.extract()?;
+                let named = |(chart, artist, label)| Handle {
+                    label,
+                    sample: Sample::Of(chart, artist),
+                };
+                let legend = Legend {
+                    handles: names.map(|n| n.into_iter().map(named).collect()),
+                    ..Legend::named(&place).map_err(wrong)?
+                };
+                match panel {
+                    Some(i) => self.panel(i)?.legend = Some(legend),
+                    None => self.0.legend = Some(legend),
+                }
             }
             "between" => {
                 let between: [Option<f64>; 2] = value.extract()?;
@@ -188,40 +202,6 @@ impl Figure {
             _ => return Err(PyValueError::new_err(format!("a panel has no {key:?}"))),
         }
         Ok(())
-    }
-
-    /// What was set of an axes, or `None`.
-    fn get_axes<'py>(
-        &mut self,
-        py: Python<'py>,
-        ax: usize,
-        key: &str,
-    ) -> PyResult<Bound<'py, PyAny>> {
-        let ax = self.axes(ax)?;
-        Ok(match key {
-            "title" => ax.title.clone().into_pyobject(py)?.into_any(),
-            "aspect" => ax.aspect.into_pyobject(py)?.into_any(),
-            "hide_axes" => ax.hide_axes.into_pyobject(py)?.to_owned().into_any(),
-            "hidden" => ax.hidden.into_pyobject(py)?.to_owned().into_any(),
-            "face" => ax.face.map(parts).into_pyobject(py)?.into_any(),
-            _ => return Err(PyValueError::new_err(format!("an axes has no {key:?}"))),
-        })
-    }
-
-    /// The label of an axis.
-    fn get_label(&mut self, ax: usize, axis: usize) -> PyResult<String> {
-        Ok(self.axis(ax, axis)?.label.clone())
-    }
-
-    /// The numbers along an axis and what is written at them, as it is drawn.
-    fn get_ticks(&self, ax: usize, axis: usize) -> PyResult<(Vec<f64>, Vec<String>)> {
-        let all = self.0.ticks();
-        let all = all
-            .into_iter()
-            .nth(ax)
-            .ok_or_else(|| PyIndexError::new_err("the figure has no such axes"))?;
-        let [x, y, z] = all;
-        Ok([x, y, z][axis.min(2)].iter().cloned().unzip())
     }
 
     /// The colour behind all charts.

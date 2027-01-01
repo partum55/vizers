@@ -6,7 +6,7 @@ use std::io::Write as _;
 use flate2::Compression;
 use flate2::write::ZlibEncoder;
 use pdf_writer::types::{
-    CidFontType, FontFlags, LineCapStyle, LineJoinStyle, SystemInfo, UnicodeCmap,
+    CidFontType, FontFlags, LineCapStyle, LineJoinStyle, SystemInfo, TextRenderingMode, UnicodeCmap,
 };
 use pdf_writer::{Content, Filter, Finish, Name, Pdf, Rect, Ref, Str, TextStr};
 use skrifa::instance::{LocationRef, Size};
@@ -17,7 +17,7 @@ use crate::color::Color;
 use crate::error::{Error, Result};
 use crate::geom::{Path, Point, Step};
 use crate::scene::{Picture, Scene, Shape, Stroke};
-use crate::text::{CAP, Letters, Weight};
+use crate::text::{CAP, Cut, Letters, Weight};
 
 /// From how many copies on a path is written once and placed many times.
 const MANY: usize = 4;
@@ -35,11 +35,21 @@ struct Used {
     words: BTreeMap<u16, String>,
 }
 
+impl Used {
+    /// A letter that nobody writes, from the end of the font, to mean something that the font lacks.
+    fn stand_in(&mut self, words: &str, count: u32) -> u16 {
+        let last = count.saturating_sub(1) as u16;
+        let ids = (0..=last).rev();
+        let mut free = ids.filter(|id| self.words.get(id).is_none_or(|w| w == words));
+        free.next().unwrap_or(0)
+    }
+}
+
 /// A file while it is written. Its pages share what they have in common.
 struct Book {
     pdf: Pdf,
     last: i32,
-    fonts: BTreeMap<Weight, (Ref, Used)>,
+    fonts: BTreeMap<Cut, (Ref, Used)>,
     /// The transparencies of fills and strokes.
     fades: BTreeMap<(u8, u8), Ref>,
     /// Pictures, and paths that stand at many places.
@@ -82,6 +92,10 @@ fn trace(path: &Path, by: Point, out: &mut Content) {
             }
         }
     }
+}
+
+fn font_name(cut: Cut) -> String {
+    format!("F{}{}", cut.weight as u8, u8::from(cut.italic))
 }
 
 fn rgb(c: Color) -> (f32, f32, f32) {
@@ -137,23 +151,25 @@ impl Book {
     }
 
     fn write(&mut self, letters: &Letters, out: &mut Content) {
-        let id = match self.fonts.get(&letters.weight) {
+        let id = match self.fonts.get(&letters.cut) {
             Some(font) => font.0,
             None => self.id(),
         };
         let used = &mut self
             .fonts
-            .entry(letters.weight)
+            .entry(letters.cut)
             .or_insert_with(|| (id, Used::default()))
             .1;
-        let font = FontRef::new(letters.weight.font()).expect("the built-in font");
+        let font = FontRef::new(letters.cut.font()).expect("the built-in font");
         let metrics = font.glyph_metrics(Size::new(1.0), LocationRef::default());
         let (sin, cos) = letters.turn.to_radians().sin_cos();
         out.begin_text();
-        out.set_font(
-            Name(format!("F{}", letters.weight as u8).as_bytes()),
-            n(letters.size),
-        );
+        out.set_font(Name(font_name(letters.cut).as_bytes()), n(letters.size));
+        out.set_text_rendering_mode(if letters.hidden {
+            TextRenderingMode::Invisible
+        } else {
+            TextRenderingMode::Fill
+        });
         // Letters at one height are one line. Kerning is what lies between them beyond their own widths.
         let mut lines = letters
             .glyphs
@@ -184,12 +200,16 @@ impl Book {
                     }
                     items.adjust(-gap.round() as f32);
                 }
-                codes.extend(used.glyphs.remap(glyph.id).to_be_bytes());
                 let words = letters.words.get(glyph.of.clone()).unwrap_or_default();
+                // What the font lacks has no letter that could mean it. One that is not seen can have any.
+                let id = if letters.hidden && glyph.id == 0 {
+                    used.stand_in(words, metrics.glyph_count())
+                } else {
+                    glyph.id
+                };
+                codes.extend(used.glyphs.remap(id).to_be_bytes());
                 if !words.is_empty() {
-                    used.words
-                        .entry(glyph.id)
-                        .or_insert_with(|| words.to_string());
+                    used.words.entry(id).or_insert_with(|| words.to_string());
                 }
                 let wide = metrics
                     .advance_width(GlyphId::new(glyph.id.into()))
@@ -297,8 +317,12 @@ impl Book {
         if let Some(stroke) = stroke {
             pen(stroke, out);
         }
-        if let (false, None, [at]) = (shape.letters.is_empty(), stroke, &shape.at[..]) {
-            for letters in &shape.letters {
+        if let (false, None, [at]) = (shape.spelled.is_empty(), stroke, &shape.at[..]) {
+            if !shape.spelled.rest.is_empty() {
+                trace(&shape.spelled.rest, *at, out);
+                out.fill_nonzero();
+            }
+            for letters in &shape.spelled.letters {
                 self.write(&letters.moved(1.0, 0.0, *at), out);
             }
         } else if shape.at.len() > MANY {
@@ -353,11 +377,11 @@ impl Book {
     }
 
     /// Embeds the letters that were used of a font.
-    fn font(&mut self, weight: Weight, id: Ref, used: &Used) -> Result<()> {
+    fn font(&mut self, cut: Cut, id: Ref, used: &Used) -> Result<()> {
         let wrong = |what: &str| Error::value(format!("the font can't be embedded: {what}"));
-        let font = FontRef::new(weight.font()).map_err(|e| wrong(&e.to_string()))?;
+        let font = FontRef::new(cut.font()).map_err(|e| wrong(&e.to_string()))?;
         let small =
-            subsetter::subset(weight.font(), 0, &used.glyphs).map_err(|e| wrong(&e.to_string()))?;
+            subsetter::subset(cut.font(), 0, &used.glyphs).map_err(|e| wrong(&e.to_string()))?;
         let outlines = FontRef::new(&small)
             .ok()
             .and_then(|f| f.table_data(Tag::new(b"CFF ")))
@@ -369,10 +393,7 @@ impl Book {
         let tag: String = (0..6)
             .map(|i| char::from(b'A' + (sum / 26_u32.pow(i) % 26) as u8))
             .collect();
-        let name = match weight {
-            Weight::Regular => format!("{tag}+Inter-Regular"),
-            Weight::SemiBold => format!("{tag}+Inter-SemiBold"),
-        };
+        let name = format!("{tag}+{}", cut.name());
         let full = format!("{name}-Identity-H");
         let [cid, descriptor, words, file] = [(); 4].map(|()| self.id());
 
@@ -410,11 +431,11 @@ impl Book {
                 reach.x_max,
                 reach.y_max,
             ))
-            .italic_angle(0.0)
+            .italic_angle(if cut.italic { -9.4 } else { 0.0 })
             .ascent(all.ascent)
             .descent(all.descent)
             .cap_height((CAP * 1000.0) as f32)
-            .stem_v(if weight == Weight::Regular {
+            .stem_v(if cut.weight == Weight::Regular {
                 90.0
             } else {
                 130.0
@@ -455,8 +476,8 @@ pub fn pdf(pages: &[Scene], info: &[(String, String)]) -> Result<Vec<u8>> {
     let [catalog, tree, about] = [(); 3].map(|()| book.id());
     let contents: Vec<Ref> = pages.iter().map(|scene| book.page(scene)).collect();
     let fonts = std::mem::take(&mut book.fonts);
-    for (weight, (id, used)) in &fonts {
-        book.font(*weight, *id, used)?;
+    for (cut, (id, used)) in &fonts {
+        book.font(*cut, *id, used)?;
     }
     let ids: Vec<Ref> = pages.iter().map(|_| book.id()).collect();
     book.pdf.catalog(catalog).pages(tree);
@@ -477,8 +498,8 @@ pub fn pdf(pages: &[Scene], info: &[(String, String)]) -> Result<Vec<u8>> {
             .device_rgb();
         let mut resources = page.resources();
         let mut list = resources.fonts();
-        for (weight, (id, _)) in &fonts {
-            list.pair(Name(format!("F{}", *weight as u8).as_bytes()), *id);
+        for (cut, (id, _)) in &fonts {
+            list.pair(Name(font_name(*cut).as_bytes()), *id);
         }
         list.finish();
         let mut list = resources.ext_g_states();

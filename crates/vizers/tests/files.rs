@@ -64,6 +64,15 @@ fn a_pdf_keeps_its_words_as_text() {
 }
 
 #[test]
+fn a_formula_in_a_pdf_can_be_copied_as_it_was_written() {
+    let mut f = figure();
+    f.ax(0).set_xlabel(r"час $t^2$, с");
+    let file = pdf(&[f.scene()], &[]).unwrap();
+    // Unseen letters over its outlines.
+    assert!(streams(&file).iter().any(|s| has(s, "3 Tr")));
+}
+
+#[test]
 fn every_format_begins_as_it_should() {
     let scene = figure().scene();
     let starts: [(&str, &[u8]); 11] = [

@@ -89,6 +89,7 @@ fn hard_cases() -> Vec<Figure> {
                 .label("точки");
             *ax.legend() = Legend {
                 inside: Some((Align::Right, Align::Right)),
+                ..Legend::default()
             };
         },
         |ax| {

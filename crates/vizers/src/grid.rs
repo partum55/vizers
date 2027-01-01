@@ -2,9 +2,11 @@
 
 use std::ops::Range;
 
-use crate::axes::Cell;
+use crate::axes::{Align, Cell};
 use crate::color::Color;
 use crate::error::{Error, Result};
+use crate::font::Font;
+use crate::legend::Legend;
 
 /// Rows and columns, each with its share of the page.
 #[derive(Clone, Debug, PartialEq)]
@@ -110,7 +112,7 @@ pub fn tiles<T: PartialEq + Clone + std::fmt::Debug>(
 
 /// How charts stand beside each other in a figure or in a [`Panel`].
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Spacing {
+pub struct Gaps {
     /// Between two rows and between two columns, as a part of the height or width of a chart. `None` is the usual distance. What
     /// is written between two charts always has its room.
     pub between: [Option<f64>; 2],
@@ -118,34 +120,22 @@ pub struct Spacing {
     pub around: [Option<f64>; 4],
 }
 
-/// Words around the charts of a figure or of a [`Panel`].
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Heading {
-    /// Over all charts.
-    pub title: String,
-    /// Under all charts, and left of them.
-    pub labels: [String; 2],
-    /// The names of the series of all charts, once.
-    pub legend: Option<Shared>,
-}
-
-/// One legend for several charts.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Shared {
-    /// Under the charts, in place of above them.
-    pub below: bool,
-    /// The series by the numbers of their chart and artist, with their names; empty for all that have one.
-    pub entries: Vec<(usize, usize, String)>,
-}
-
 /// A part of a figure that divides its own room: a grid within a cell, or a figure within a figure.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default)]
 pub struct Panel {
     /// The panel that this one is in, or `None` for the figure itself.
     pub parent: Option<usize>,
     pub cell: Cell,
-    pub heading: Heading,
-    pub spacing: Spacing,
+    /// The title over its charts.
+    pub title: String,
+    pub title_font: Font,
+    pub title_align: Align,
+    /// Under its charts, and left of them.
+    pub labels: [String; 2],
+    pub label_fonts: [Font; 2],
+    /// The names in its charts, together over them or beside them.
+    pub legend: Option<Legend>,
+    pub spacing: Gaps,
     pub face: Option<Color>,
 }
 

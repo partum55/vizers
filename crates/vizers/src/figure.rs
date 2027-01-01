@@ -1,12 +1,14 @@
 use std::path::Path as FilePath;
 
-use crate::axes::{Axes, Cell, Inset, Places, Spot};
+use crate::axes::{Align, Axes, Cell, Inset, Places, Spot};
 use crate::backend::{About, FileFormat};
 use crate::color::Color;
 use crate::error::{Error, Result};
+use crate::font::Font;
 use crate::geom::Rect;
-use crate::grid::{GridSpec, Heading, Panel, Spacing, tiles};
+use crate::grid::{Gaps, GridSpec, Panel, tiles};
 use crate::layout::{self, Limits};
+use crate::legend::Legend;
 use crate::scene::Scene;
 use crate::space::View;
 use crate::style::Style;
@@ -90,10 +92,17 @@ pub struct Figure {
     /// Pixels per inch in a PNG.
     pub dpi: f64,
     pub style: Style,
-    /// The words around all charts.
-    pub heading: Heading,
+    /// The title over all charts.
+    pub title: String,
+    pub title_font: Font,
+    pub title_align: Align,
+    /// Under all charts, and left of them.
+    pub labels: [String; 2],
+    pub label_fonts: [Font; 2],
+    /// The names in all charts, together over them or beside them.
+    pub legend: Option<Legend>,
     /// How the charts stand beside each other.
-    pub spacing: Spacing,
+    pub spacing: Gaps,
     /// The colour behind all charts; `None` is transparent.
     pub face: Option<Color>,
     pub axes: Vec<Axes>,
@@ -107,8 +116,13 @@ impl Default for Figure {
             size: (6.4, 4.0),
             dpi: 200.0,
             style: Style::default(),
-            heading: Heading::default(),
-            spacing: Spacing::default(),
+            title: String::new(),
+            title_font: Font::default(),
+            title_align: Align::Left,
+            labels: Default::default(),
+            label_fonts: Default::default(),
+            legend: None,
+            spacing: Gaps::default(),
             face: None,
             axes: Vec::new(),
             panels: Vec::new(),
@@ -305,7 +319,7 @@ impl Figure {
 
     /// The title over all charts.
     pub fn suptitle(&mut self, title: impl Into<String>) -> &mut Self {
-        self.heading.title = title.into();
+        self.title = title.into();
         self
     }
 
@@ -349,11 +363,6 @@ impl Figure {
     /// Where the data of each chart is on the page, in points.
     pub fn places(&self) -> Vec<Rect> {
         layout::places(self, &self.limits(&self.style), &self.style)
-    }
-
-    /// The numbers along the `x`, `y` and `z` axes of each chart, and what is written at them.
-    pub fn ticks(&self) -> Vec<[Vec<(f64, String)>; 3]> {
-        layout::ticks(self, &self.limits(&self.style), &self.style)
     }
 
     /// The figure as shapes, as a file with this has it.
