@@ -15,6 +15,7 @@ categories = ["visualization", "graphics", "science"]
 mp4 = ["dep:openh264"]
 
 [dependencies]
+delaunator = "1"
 gif = { version = "0.14", default-features = false, features = ["std"] }
 harfrust = "0.16"
 numers = { version = "2.3", optional = true }

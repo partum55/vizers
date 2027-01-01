@@ -5,7 +5,9 @@ mod boxes;
 mod fill;
 mod lines;
 mod pie;
+mod spectrum;
 mod stack;
+mod stream;
 mod violin;
 
 pub use bins::{
@@ -16,7 +18,11 @@ pub use boxes::{BoxStats, Whiskers, box_stats};
 pub use fill::between;
 pub use lines::{Steps, error_ends};
 pub use pie::{arc, wedges};
+pub use spectrum::{
+    Detrend, Lags, Mode, Spectra, Spectral, coherence, correlate, cross_spectrum, spectra,
+};
 pub use stack::{Baseline, stack};
+pub use stream::{Lattice, Streaming, stream_lines};
 pub use violin::{Bandwidth, ViolinStats, violin_stats};
 
 /// The finite values of `data`, in order.

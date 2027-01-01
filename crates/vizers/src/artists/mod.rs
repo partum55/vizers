@@ -18,11 +18,13 @@ mod heat;
 mod hexes;
 mod histograms;
 mod line;
+mod mesh;
 mod pie;
 mod scale;
 mod scatter;
 mod stairs;
 mod stems;
+mod streams;
 mod surface;
 mod violins;
 
@@ -42,11 +44,13 @@ pub use heat::{Blend, Heat};
 pub use hexes::{Hexes, Reduce};
 pub use histograms::{HistKind, HistLook};
 pub use line::Line;
+pub use mesh::Mesh;
 pub use pie::{Pie, PieLabels, Wedge};
 pub use scale::{ColorBar, Shaded, Shades};
 pub use scatter::Scatter;
 pub use stairs::Stairs;
 pub use stems::Stems;
+pub use streams::Streams;
 pub use surface::{Sheet, Surface, Wires};
 pub use violins::{Side, Violins};
 

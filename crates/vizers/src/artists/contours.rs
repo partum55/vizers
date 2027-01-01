@@ -1,8 +1,8 @@
 use super::scale::{Filling, Shaded, Shades, turned};
-use super::{Artist, Common, Scope, common_setters, pick};
+use super::{Artist, Common, Scope, common_setters, pick, same_length};
 use crate::axes::Axes;
 use crate::color::{Color, Paint};
-use crate::contour::{Curve, Grid, log_levels, round_levels};
+use crate::contour::{Curve, Field, Grid, log_levels, round_levels};
 use crate::error::{Error, Result};
 use crate::geom::{Path, Point, Rect};
 use crate::layout::{Chart, Extent, Marks};
@@ -12,6 +12,7 @@ use crate::scene::{Shape, Stroke};
 use crate::style::{Dash, Style};
 use crate::text::CAP;
 use crate::ticks;
+use crate::triangles::{Sloped, Triangles};
 
 /// Lines along which numbers on a grid are equal, or the bands between them.
 #[derive(Clone, Debug)]
@@ -19,6 +20,8 @@ pub struct Contours {
     x: Vec<f64>,
     y: Vec<f64>,
     z: Matrix,
+    /// Between the points, if they are not a grid.
+    triangles: Option<Triangles>,
     filled: bool,
     wanted: Levels,
     levels: Vec<f64>,
@@ -119,8 +122,12 @@ impl Contours {
         Ok(())
     }
 
-    fn grid(&self) -> Option<Grid<'_>> {
-        Grid::new(&self.x, &self.y, &self.z).ok()
+    fn field(&self) -> Option<Box<dyn Field + '_>> {
+        if let Some(triangles) = &self.triangles {
+            return Some(Box::new(Sloped::new(triangles, &self.z.values)));
+        }
+        let grid = Grid::new(&self.x, &self.y, &self.z).ok()?;
+        Some(Box::new(grid))
     }
 
     fn shade(&self, v: f64, chart: &Chart) -> Color {
@@ -201,7 +208,7 @@ impl Contours {
         curve.points.iter().filter_map(place).collect()
     }
 
-    fn draw_bands(&self, grid: &Grid, chart: &Chart, key: f64, marks: &mut Marks) {
+    fn draw_bands(&self, field: &dyn Field, chart: &Chart, key: f64, marks: &mut Marks) {
         let bands = self.bands(chart);
         let Some(&(_, top, _)) = bands.last() else {
             return;
@@ -221,7 +228,7 @@ impl Contours {
                 low = f64::NEG_INFINITY;
             }
             let mut path = Path::new();
-            for curve in grid.band(low, if covering { top } else { high }) {
+            for curve in field.band(low, if covering { top } else { high }) {
                 path.extend(Path::polygon(&self.page(&curve, chart)));
             }
             let shape = Shape {
@@ -232,7 +239,7 @@ impl Contours {
         }
     }
 
-    fn draw_lines(&self, grid: &Grid, chart: &Chart, key: f64, marks: &mut Marks) {
+    fn draw_lines(&self, field: &dyn Field, chart: &Chart, key: f64, marks: &mut Marks) {
         let size = self
             .labels
             .as_ref()
@@ -244,7 +251,7 @@ impl Contours {
             .levels
             .iter()
             .map(|level| {
-                let curves = grid.lines(*level);
+                let curves = field.lines(*level);
                 curves
                     .iter()
                     .map(|c| (c.closed, self.page(c, chart)))
@@ -468,7 +475,7 @@ impl Axes {
         for axis in [&mut self.x, &mut self.y] {
             axis.grid = axis.grid.or(Some(false));
         }
-        self.add_contours(x, y, z.into(), false)
+        self.add_contours(x, y, z.into(), None, false)
     }
 
     /// The bands between contour lines, in colours.
@@ -478,7 +485,29 @@ impl Axes {
         y: &[f64],
         z: impl Into<Matrix>,
     ) -> Result<&mut Contours> {
-        self.add_contours(x, y, z.into(), true)
+        self.add_contours(x, y, z.into(), None, true)
+    }
+
+    /// Lines along which values at the points of triangles are equal.
+    pub fn tricontour(&mut self, triangles: Triangles, z: Vec<f64>) -> Result<&mut Contours> {
+        self.add_sloped(triangles, z, false)
+    }
+
+    /// The bands between them.
+    pub fn tricontourf(&mut self, triangles: Triangles, z: Vec<f64>) -> Result<&mut Contours> {
+        self.add_sloped(triangles, z, true)
+    }
+
+    fn add_sloped(
+        &mut self,
+        triangles: Triangles,
+        z: Vec<f64>,
+        filled: bool,
+    ) -> Result<&mut Contours> {
+        same_length(("the points", triangles.points()), ("z", z.len()))?;
+        let (x, y) = (triangles.x.clone(), triangles.y.clone());
+        let z = Matrix::new(1, z.len(), z)?;
+        self.add_contours(&x, &y, z, Some(triangles), filled)
     }
 
     fn add_contours(
@@ -486,9 +515,12 @@ impl Axes {
         x: &[f64],
         y: &[f64],
         z: Matrix,
+        triangles: Option<Triangles>,
         filled: bool,
     ) -> Result<&mut Contours> {
-        Grid::new(x, y, &z)?;
+        if triangles.is_none() {
+            Grid::new(x, y, &z)?;
+        }
         let mut contours = Contours {
             x: x.to_vec(),
             y: y.to_vec(),
@@ -498,6 +530,7 @@ impl Axes {
                 Shades::for_marks(&z.values)?
             },
             z,
+            triangles,
             filled,
             wanted: Levels::About(7),
             levels: Vec::new(),
@@ -553,14 +586,14 @@ impl Artist for Contours {
     }
 
     fn draw(&self, chart: &Chart, marks: &mut Marks) {
-        let Some(grid) = self.grid() else { return };
+        let Some(field) = self.field() else { return };
         let first = [self.x[0], self.y[0], 0.0];
         let zorder = self.common.zorder;
         let key = chart.place(first, zorder).map_or(zorder, |p| p.1);
         if self.filled {
-            self.draw_bands(&grid, chart, key, marks);
+            self.draw_bands(&*field, chart, key, marks);
         } else {
-            self.draw_lines(&grid, chart, key, marks);
+            self.draw_lines(&*field, chart, key, marks);
         }
     }
 
