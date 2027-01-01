@@ -1,0 +1,18 @@
+[package]
+name = "vizers"
+description = "Charts for presentations behind matplotlib's names, in pure Rust"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT AND OFL-1.1"
+repository.workspace = true
+readme = "README.md"
+keywords = ["plot", "chart", "matplotlib", "svg", "visualization"]
+categories = ["visualization", "graphics", "science"]
+
+[dependencies]
+harfrust = "0.16"
+numers = { version = "2.3", optional = true }
+png = "0.18"
+skrifa = "0.50"
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }

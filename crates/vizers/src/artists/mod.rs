@@ -1,0 +1,210 @@
+//! The things in a chart. They hold data and what was asked of their look; what was not asked stays `None` and comes from
+//! the style when the chart is drawn.
+//!
+//! A new kind of chart is a file here: a struct that implements [`Artist`], its setters, and an `impl Axes` with the function
+//! that adds it. Nothing else in the core knows what kinds there are.
+
+mod bars;
+mod line;
+mod scatter;
+
+use std::any::Any;
+use std::fmt::Debug;
+
+pub use bars::Bars;
+pub use line::Line;
+pub use scatter::Scatter;
+
+use crate::axes::Axes;
+use crate::error::{Error, Result};
+use crate::geom::Rect;
+use crate::layout::{Chart, Extent, Marks};
+use crate::scene::Shape;
+use crate::style::Style;
+
+/// Something that can be in a chart.
+pub trait Artist: Object + Debug + Send + Sync {
+    fn common(&self) -> &Common;
+
+    fn common_mut(&mut self) -> &mut Common;
+
+    /// Tells how far the data goes along an axis: 0, 1 or 2. In a flat chart nobody asks for 2.
+    fn extent(&self, axis: usize, scope: Scope, extent: &mut Extent);
+
+    /// Draws it. [`Chart::place`] says where the data is, in a flat chart and in space.
+    fn draw(&self, chart: &Chart, marks: &mut Marks);
+
+    /// Draws a sample of it for a legend into `area`, which is as high as a capital letter.
+    fn sample(&self, chart: &Chart, area: Rect, out: &mut Vec<Shape>);
+
+    /// How wide the sample is, for text of this size.
+    fn sample_width(&self, text_size: f64) -> f64 {
+        0.75 * text_size
+    }
+
+    /// Whether the grid should have lines up as well as across.
+    fn wants_full_grid(&self) -> bool {
+        false
+    }
+
+    /// Whether it stands on zero, so that the line under the chart belongs there.
+    fn stands_on_zero(&self) -> bool {
+        false
+    }
+
+    /// The room that it needs beside the chart, such as for a colour bar.
+    fn side(&self, _style: &Style) -> f64 {
+        0.0
+    }
+
+    /// Draws into that room.
+    fn draw_side(&self, _chart: &Chart, _area: Rect, _out: &mut Vec<Shape>) {}
+}
+
+/// What an artist may ask about where it is before anything has a place.
+#[derive(Clone, Copy, Debug)]
+pub struct Scope<'a> {
+    pub style: &'a Style,
+    /// Whether the chart is flat, and not in space.
+    pub flat: bool,
+}
+
+/// What every type that can be copied gets by itself.
+pub trait Object {
+    fn boxed(&self) -> Box<dyn Artist>;
+    fn any(&self) -> &dyn Any;
+    fn any_mut(&mut self) -> &mut dyn Any;
+}
+
+impl<T: Artist + Clone + 'static> Object for T {
+    fn boxed(&self) -> Box<dyn Artist> {
+        Box::new(self.clone())
+    }
+
+    fn any(&self) -> &dyn Any {
+        self
+    }
+
+    fn any_mut(&mut self) -> &mut dyn Any {
+        self
+    }
+}
+
+impl Clone for Box<dyn Artist> {
+    fn clone(&self) -> Self {
+        (**self).boxed()
+    }
+}
+
+impl dyn Artist {
+    /// This artist as the kind that it is, if it is of that kind.
+    pub fn get<T: 'static>(&self) -> Option<&T> {
+        self.any().downcast_ref()
+    }
+
+    pub fn get_mut<T: 'static>(&mut self) -> Option<&mut T> {
+        self.any_mut().downcast_mut()
+    }
+}
+
+/// What all artists have.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Common {
+    /// The name in the legend. Empty for none, and none is shown of those that start with `_`.
+    pub label: String,
+    pub alpha: f64,
+    /// What is greater is drawn later. Bars are at 1, lines at 2, points at 3.
+    pub zorder: f64,
+    pub visible: bool,
+    /// The place in the style's cycle.
+    pub series: usize,
+}
+
+impl Common {
+    pub fn is_named(&self) -> bool {
+        self.visible && !self.label.is_empty() && !self.label.starts_with('_')
+    }
+}
+
+impl Axes {
+    /// What a new artist starts with. It takes the next look of the style's cycle.
+    pub fn common(&mut self, zorder: f64) -> Common {
+        self.next_series += 1;
+        Common {
+            label: String::new(),
+            alpha: 1.0,
+            zorder,
+            visible: true,
+            series: self.next_series - 1,
+        }
+    }
+
+    /// Puts an artist into the chart.
+    pub fn add<T: Artist + Clone + 'static>(&mut self, artist: T) -> &mut T {
+        self.artists.push(Box::new(artist));
+        self.artists
+            .last_mut()
+            .and_then(|a| a.get_mut())
+            .expect("it was just added")
+    }
+
+    /// The artist with this number, if it is of this kind.
+    pub fn artist<T: Artist + 'static>(&mut self, i: usize) -> Option<&mut T> {
+        self.artists.get_mut(i)?.get_mut()
+    }
+}
+
+/// The value for the `i`th of many where there is one for all or one for each.
+pub(crate) fn pick<T: Copy>(values: &[T], i: usize) -> Option<T> {
+    if values.len() == 1 {
+        values.first().copied()
+    } else {
+        values.get(i).copied()
+    }
+}
+
+/// Checks that there is one for all or one for each of `n`.
+pub(crate) fn one_or_each(what: &str, len: usize, n: usize) -> Result<()> {
+    if len <= 1 || len == n {
+        return Ok(());
+    }
+    Err(Error::value(format!(
+        "{len} {what} for {n} marks: give one for all or one for each"
+    )))
+}
+
+pub(crate) fn same_length(a: (&str, usize), b: (&str, usize)) -> Result<()> {
+    if a.1 == b.1 {
+        return Ok(());
+    }
+    Err(Error::value(format!(
+        "{} has {} values and {} has {}",
+        a.0, a.1, b.0, b.1
+    )))
+}
+
+/// Setters for what all artists have: `common_setters!(Line)`.
+macro_rules! common_setters {
+    ($t:ty) => {
+        impl $t {
+            /// The name in the legend.
+            pub fn label(&mut self, label: impl Into<String>) -> &mut Self {
+                self.common.label = label.into();
+                self
+            }
+
+            /// How opaque it is, from 0 to 1.
+            pub fn alpha(&mut self, alpha: f64) -> &mut Self {
+                self.common.alpha = alpha;
+                self
+            }
+
+            /// What is greater is drawn later.
+            pub fn zorder(&mut self, zorder: f64) -> &mut Self {
+                self.common.zorder = zorder;
+                self
+            }
+        }
+    };
+}
+pub(crate) use common_setters;

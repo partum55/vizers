@@ -1,0 +1,162 @@
+use super::{Artist, Common, Scope, common_setters, one_or_each, pick};
+use crate::axes::Axes;
+use crate::color::{Color, Paint};
+use crate::data::Data;
+use crate::error::Result;
+use crate::geom::{Point, Rect};
+use crate::layout::{Chart, Extent, MarkerLook, Marks, Place};
+use crate::scene::{Shape, Stroke};
+use crate::style::Marker;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Scatter {
+    pub x: Vec<f64>,
+    pub y: Vec<f64>,
+    pub z: Option<Vec<f64>>,
+    /// One for all points, or one for each.
+    pub colors: Vec<Paint>,
+    pub edge: Option<Color>,
+    pub edge_width: Option<f64>,
+    /// Diameters in points: one for all, or one for each.
+    pub sizes: Vec<f64>,
+    pub marker: Option<Marker>,
+    pub common: Common,
+}
+
+common_setters!(Scatter);
+
+impl Scatter {
+    pub fn color(&mut self, color: impl Into<Paint>) -> &mut Self {
+        self.colors = vec![color.into()];
+        self
+    }
+
+    /// A colour for each point.
+    pub fn colors(&mut self, colors: Vec<Paint>) -> Result<&mut Self> {
+        one_or_each("colours", colors.len(), self.x.len())?;
+        self.colors = colors;
+        Ok(self)
+    }
+
+    /// The diameter in points.
+    pub fn size(&mut self, size: f64) -> &mut Self {
+        self.sizes = vec![size];
+        self
+    }
+
+    /// A diameter for each point.
+    pub fn sizes(&mut self, sizes: Vec<f64>) -> Result<&mut Self> {
+        one_or_each("sizes", sizes.len(), self.x.len())?;
+        self.sizes = sizes;
+        Ok(self)
+    }
+
+    pub fn marker(&mut self, marker: Marker) -> &mut Self {
+        self.marker = Some(marker);
+        self
+    }
+}
+
+impl Axes {
+    /// Points on their own.
+    pub fn scatter(&mut self, x: impl Into<Data>, y: impl Into<Data>) -> Result<&mut Scatter> {
+        let (x, y) = self.numbers(x.into(), y.into())?;
+        Ok(self.add_scatter(x, y, None))
+    }
+
+    /// Points in space. The axes become a 3D chart if they were flat.
+    pub fn scatter3(
+        &mut self,
+        x: impl Into<Data>,
+        y: impl Into<Data>,
+        z: impl Into<Data>,
+    ) -> Result<&mut Scatter> {
+        let (x, y) = self.numbers(x.into(), y.into())?;
+        let z = self.heights(z.into(), x.len())?;
+        Ok(self.add_scatter(x, y, Some(z)))
+    }
+
+    fn add_scatter(&mut self, x: Vec<f64>, y: Vec<f64>, z: Option<Vec<f64>>) -> &mut Scatter {
+        let common = self.common(3.0);
+        let (colors, sizes, edge, edge_width, marker) = Default::default();
+        self.add(Scatter {
+            x,
+            y,
+            z,
+            colors,
+            edge,
+            edge_width,
+            sizes,
+            marker,
+            common,
+        })
+    }
+}
+
+impl Scatter {
+    fn look(&self, chart: &Chart, size: f64, color: Color) -> MarkerLook {
+        let look = chart.style.look(self.common.series);
+        let mut marker = chart.marker(self.marker.unwrap_or(look.marker), size, color);
+        let width = self.edge_width.unwrap_or(1.2);
+        if let Some(edge) = self.edge {
+            marker.stroke = Some(Stroke::solid(edge.fade(self.common.alpha), width));
+        } else if look.hollow && self.marker.is_none() {
+            marker.fill = None;
+            marker.stroke = Some(Stroke::solid(color, width));
+        }
+        marker
+    }
+}
+
+impl Artist for Scatter {
+    fn common(&self) -> &Common {
+        &self.common
+    }
+
+    fn common_mut(&mut self) -> &mut Common {
+        &mut self.common
+    }
+
+    fn extent(&self, axis: usize, _: Scope, extent: &mut Extent) {
+        match [Some(&self.x), Some(&self.y), self.z.as_ref()][axis] {
+            Some(values) => values.iter().for_each(|&v| extent.add(v)),
+            None => extent.add(0.0),
+        }
+        extent.margin(0.05);
+        extent.to_zero();
+        extent.room_for_names();
+    }
+
+    fn draw(&self, chart: &Chart, marks: &mut Marks) {
+        // All points of one look are one shape.
+        let mut groups: Vec<((f64, Color), Vec<Place>)> = Vec::new();
+        for i in (0..self.x.len()).filter(|&i| chart.shown(self.x[i], self.y[i])) {
+            let z = self.z.as_ref().map_or(0.0, |z| z[i]);
+            let Some(place) = chart.place([self.x[i], self.y[i], z], self.common.zorder) else {
+                continue;
+            };
+            let size = pick(&self.sizes, i).unwrap_or(chart.style.marker_size);
+            let color = chart.color(pick(&self.colors, i), &self.common);
+            match groups.last_mut() {
+                Some(g) if g.0 == (size, color) => g.1.push(place),
+                _ => groups.push(((size, color), vec![place])),
+            }
+        }
+        for ((size, color), places) in groups {
+            chart.markers(&self.look(chart, size, color), places, marks);
+        }
+    }
+
+    fn sample(&self, chart: &Chart, area: Rect, out: &mut Vec<Shape>) {
+        let size = pick(&self.sizes, 0)
+            .unwrap_or(chart.style.marker_size)
+            .clamp(4.0, chart.style.text_size);
+        let color = chart.color(self.colors.first().copied(), &self.common);
+        let middle = Point::new(area.x + area.w / 2.0, area.y + area.h / 2.0);
+        out.push(self.look(chart, size, color).at(vec![middle]));
+    }
+
+    fn wants_full_grid(&self) -> bool {
+        true
+    }
+}

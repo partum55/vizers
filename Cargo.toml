@@ -1,0 +1,19 @@
+[workspace]
+members = ["crates/vizers", "crates/vizers-py"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "MIT"
+repository = "https://github.com/partum55/vizers"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+
+# Rasterizing and deflate are many times slower without it.
+[profile.dev.package."*"]
+opt-level = 2
+debug = false

@@ -1,0 +1,88 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
+    <img src="docs/assets/logo-light.svg" alt="vizers" width="420">
+  </picture>
+</p>
+
+<p align="center">
+  <b>Charts for presentations, written in Rust.</b><br>
+  matplotlib's names, a look that needs no tuning, and a transparent background for your slide.
+</p>
+
+<p align="center">
+  <b>Docs</b>: <a href="docs/ARCHITECTURE.md">Architecture</a> · <a href="COMPATIBILITY.md">Compatibility</a> · <a href="EXTENDING.md">Extending</a>
+  &nbsp;|&nbsp; <a href="CHANGELOG.md">Changelog</a>
+</p>
+
+vizers draws lines, points, bars and histograms to PNG and SVG. It is the third of a family, after
+[numers](https://github.com/partum55/numers) (NumPy) and [sciers](https://github.com/partum55/sciers) (SciPy). It is young:
+[COMPATIBILITY.md](COMPATIBILITY.md) says what is there and what is not.
+
+vizers is an independent project, not affiliated with or endorsed by matplotlib or its developers.
+
+## Styles
+
+A chart is simple unless you ask for something else: `plt.subplots(style="dark")`, or `plt.savefig("chart.png", style="mono")`
+for one file.
+
+**`simple`**, the default:
+
+![Three charts in the style simple](docs/assets/simple.png)
+
+**`dark`**, for dark slides:
+
+![Three charts in the style dark](docs/assets/dark.png)
+
+**`mono`**, for print: lines differ by their dashes, points by their shapes, bars by their greys.
+
+![Three charts in the style mono](docs/assets/mono.png)
+
+**`minimal`**, with the numbers on the chart in place of the axes:
+
+![Three charts in the style minimal](docs/assets/minimal.png)
+
+## Quick start
+
+vizers is not on PyPI or crates.io yet, so it is built from source. That needs Rust 1.89+ and [uv](https://docs.astral.sh/uv/).
+
+```bash
+uv add git+https://github.com/partum55/vizers
+```
+
+```python
+import vizers.pyplot as plt
+
+fig, ax = plt.subplots()
+ax.plot([1, 2, 3, 4], [12, 18, 27, 64], label="Дохід")
+ax.plot([1, 2, 3, 4], [20, 24, 29, 41], label="Витрати")
+ax.set_title("Дохід обігнав витрати")
+ax.set_xlabel("Квартал")
+ax.legend()
+fig.savefig("chart.png")                     # transparent, 200 pixels per inch
+fig.savefig("chart.svg")                     # needs no fonts
+fig.savefig("dark.png", style="dark")        # the same chart for a dark slide
+```
+
+In Rust, `cargo add --git https://github.com/partum55/vizers vizers`:
+
+```rust
+use vizers::Figure;
+
+let mut figure = Figure::subplots(1, 1);
+let ax = figure.ax(0);
+ax.plot([1, 2, 3, 4], [12, 18, 27, 64])?.label("Дохід");
+ax.legend();
+figure.save("chart.png")?;
+```
+
+- **Layout is automatic.** Titles wrap, long names turn, legends stand above the chart, and nothing is cut off.
+- **Cyrillic works everywhere.** [Inter](https://github.com/rsms/inter) is built in, so a chart looks the same on every computer.
+- **Styles are data.** `{"base": "simple", "colors": ["#0057b7", "#ffd700"], "bar_width": 0.7}` is a style too.
+- **Ready for 3D and animation.** The core has a camera, depth and time. They work in Rust today and not yet in Python.
+
+![A histogram of two groups](docs/assets/hist.png)
+
+## License
+
+[MIT](LICENSE). The built-in font is under the [SIL Open Font License](crates/vizers/fonts/OFL.txt).

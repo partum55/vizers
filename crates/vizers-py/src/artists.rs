@@ -1,0 +1,163 @@
+//! Lines, points and bars. Another kind of artist is a file like this: functions of `Figure` that add it, and a setter that is
+//! listed in [`SETTERS`].
+
+use pyo3::exceptions::PyIndexError;
+use pyo3::prelude::*;
+use vizers::{Artist, Bars, Histogram, Line, Marker, Scatter};
+
+use crate::convert::{Floats, Painted, Values, dash, fixed, paints, size, wrong};
+use crate::{Figure, added};
+
+/// Sets one thing of an artist. Gives `false` if it has no such thing, or is of another kind.
+pub type Setter = fn(&mut (dyn Artist + 'static), &str, &Bound<'_, PyAny>) -> PyResult<bool>;
+
+pub const SETTERS: &[Setter] = &[common, line, scatter, bars];
+
+fn marker(value: &Bound<'_, PyAny>) -> PyResult<Marker> {
+    Marker::parse(&value.extract::<String>()?).map_err(wrong)
+}
+
+fn common(
+    artist: &mut (dyn Artist + 'static),
+    key: &str,
+    value: &Bound<'_, PyAny>,
+) -> PyResult<bool> {
+    let a = artist.common_mut();
+    match key {
+        "label" => a.label = value.extract()?,
+        "alpha" => a.alpha = value.extract()?,
+        "zorder" => a.zorder = value.extract()?,
+        "visible" => a.visible = value.extract()?,
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+fn line(
+    artist: &mut (dyn Artist + 'static),
+    key: &str,
+    value: &Bound<'_, PyAny>,
+) -> PyResult<bool> {
+    let Some(a) = artist.get_mut::<Line>() else {
+        return Ok(false);
+    };
+    match key {
+        "color" => a.color = Some(value.extract::<Painted>()?.0),
+        "width" => a.width = Some(size(value)?),
+        "dash" => a.dash = Some(dash(value)?),
+        "marker" => a.marker = Some(marker(value)?),
+        "size" => a.marker_size = Some(size(value)?),
+        "data" => {
+            let (x, y): (Floats, Floats) = value.extract()?;
+            a.set_data(x.0, y.0).map_err(wrong)?;
+        }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+fn scatter(
+    artist: &mut (dyn Artist + 'static),
+    key: &str,
+    value: &Bound<'_, PyAny>,
+) -> PyResult<bool> {
+    let Some(a) = artist.get_mut::<Scatter>() else {
+        return Ok(false);
+    };
+    match key {
+        "color" => a.colors = vec![value.extract::<Painted>()?.0],
+        "colors" => drop_ref(a.colors(paints(value)?).map_err(wrong)?),
+        "sizes" => drop_ref(a.sizes(value.extract::<Floats>()?.0).map_err(wrong)?),
+        "marker" => a.marker = Some(marker(value)?),
+        "edge" => a.edge = Some(fixed(value)?),
+        "edge_width" => a.edge_width = Some(size(value)?),
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+fn bars(
+    artist: &mut (dyn Artist + 'static),
+    key: &str,
+    value: &Bound<'_, PyAny>,
+) -> PyResult<bool> {
+    let Some(a) = artist.get_mut::<Bars>() else {
+        return Ok(false);
+    };
+    match key {
+        "color" => a.colors = vec![value.extract::<Painted>()?.0],
+        "colors" => drop_ref(a.colors(paints(value)?).map_err(wrong)?),
+        "bottom" => drop_ref(a.bottom(value.extract::<Floats>()?.0).map_err(wrong)?),
+        "widths" => drop_ref(a.widths(value.extract::<Floats>()?.0).map_err(wrong)?),
+        "from_edge" => a.from_edge = value.extract()?,
+        "edge" => a.edge = Some((fixed(value)?, a.edge.map_or(1.0, |e| e.1))).filter(|e| e.0.a > 0),
+        "edge_width" => {
+            let width = size(value)?;
+            if let Some(edge) = &mut a.edge {
+                edge.1 = width;
+            }
+        }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+fn drop_ref<T>(_: &mut T) {}
+
+#[pymethods]
+impl Figure {
+    fn line(&mut self, ax: usize, x: Values, y: Values, own_color: bool) -> PyResult<usize> {
+        let ax = self.axes(ax)?;
+        ax.plot(x.0, y.0).map_err(wrong)?;
+        Ok(added(ax, own_color))
+    }
+
+    fn scatter(&mut self, ax: usize, x: Values, y: Values, own_color: bool) -> PyResult<usize> {
+        let ax = self.axes(ax)?;
+        ax.scatter(x.0, y.0).map_err(wrong)?;
+        Ok(added(ax, own_color))
+    }
+
+    fn bars(&mut self, ax: usize, x: Values, height: Values, own_color: bool) -> PyResult<usize> {
+        let ax = self.axes(ax)?;
+        ax.bar(x.0, height.0).map_err(wrong)?;
+        Ok(added(ax, own_color))
+    }
+
+    fn histogram(
+        &mut self,
+        ax: usize,
+        counts: Floats,
+        edges: Floats,
+        own_color: bool,
+    ) -> PyResult<usize> {
+        let ax = self.axes(ax)?;
+        ax.hist_bars(&Histogram {
+            counts: counts.0,
+            edges: edges.0,
+        });
+        Ok(added(ax, own_color))
+    }
+
+    /// Sets one thing of an artist.
+    fn set_artist(
+        &mut self,
+        ax: usize,
+        artist: usize,
+        key: &str,
+        value: &Bound<'_, PyAny>,
+    ) -> PyResult<()> {
+        let artists = &mut self.axes(ax)?.artists;
+        let artist = artists
+            .get_mut(artist)
+            .ok_or_else(|| PyIndexError::new_err("this was removed from the chart"))?;
+        for setter in SETTERS {
+            if setter(&mut **artist, key, value)? {
+                return Ok(());
+            }
+        }
+        Err(pyo3::exceptions::PyValueError::new_err(format!(
+            "this has no {key:?}"
+        )))
+    }
+}

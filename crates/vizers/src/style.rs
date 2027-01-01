@@ -1,0 +1,344 @@
+//! How a chart looks, apart from what it shows: plain data that is read while drawing.
+
+use crate::color::Color;
+use crate::error::{Error, Result};
+use crate::geom::{Path, Point};
+
+/// The look of all charts in a figure.
+///
+/// A style of your own starts from a built-in one: `Style { bar_width: 0.8, ..Style::simple() }`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Style {
+    pub name: String,
+    /// The colour of the slide that the style is for. Charts are transparent unless asked; this is what parts marks from each
+    /// other, and the background where there has to be one.
+    pub paper: Color,
+    /// Titles, legends and values.
+    pub ink: Color,
+    /// Axes and their labels.
+    pub muted: Color,
+    /// Lines behind the marks, or none.
+    pub grid: Option<Color>,
+    /// Whether the line under the chart is drawn.
+    pub axis_line: bool,
+    /// Writes values at bars and at the ends of lines where they fit, in place of an axis.
+    pub values: bool,
+    /// The looks of the first series, the second, ...; then from the start again.
+    pub cycle: Vec<Look>,
+    /// Sizes in points.
+    pub text_size: f64,
+    pub title_size: f64,
+    pub line_width: f64,
+    pub marker_size: f64,
+    /// The width of the edge in the colour of the paper around points.
+    pub halo: f64,
+    /// Of the distance between two bars.
+    pub bar_width: f64,
+}
+
+/// What tells one series from another.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Look {
+    pub color: Color,
+    /// The colour of areas, such as bars.
+    pub area: Color,
+    pub dash: Dash,
+    pub marker: Marker,
+    /// Whether markers are outlines.
+    pub hollow: bool,
+}
+
+/// How a line is broken.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Dash {
+    #[default]
+    Solid,
+    Dashed,
+    Dotted,
+    DashDot,
+    /// Lengths of dashes and gaps in turn, per width of the line.
+    Custom(Vec<f64>),
+    /// No line.
+    None,
+}
+
+impl Dash {
+    /// `"-"`, `"--"`, `":"`, `"-."`, `"none"`, or their names, as in matplotlib.
+    pub fn parse(text: &str) -> Result<Self> {
+        Ok(match text {
+            "-" | "solid" => Self::Solid,
+            "--" | "dashed" => Self::Dashed,
+            ":" | "dotted" => Self::Dotted,
+            "-." | "dashdot" => Self::DashDot,
+            "" | " " | "none" | "None" => Self::None,
+            _ => {
+                return Err(Error::value(format!(
+                    "{text:?} is not a line style: take '-', '--', ':', '-.' or 'none'"
+                )));
+            }
+        })
+    }
+
+    /// In points for a line of this width; empty for a solid one.
+    pub(crate) fn lengths(&self, width: f64) -> Vec<f64> {
+        let per_width: &[f64] = match self {
+            Self::Solid | Self::None => &[],
+            Self::Dashed => &[4.0, 2.2],
+            Self::Dotted => &[1.0, 1.8],
+            Self::DashDot => &[5.0, 2.0, 1.0, 2.0],
+            Self::Custom(lengths) => lengths,
+        };
+        per_width.iter().map(|d| d * width).collect()
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Marker {
+    #[default]
+    Circle,
+    Dot,
+    Square,
+    Diamond,
+    TriangleUp,
+    TriangleDown,
+    Plus,
+    Cross,
+    Star,
+}
+
+impl Marker {
+    /// One of `o . s D d ^ v + x *`, as in matplotlib.
+    pub fn parse(text: &str) -> Result<Self> {
+        Ok(match text {
+            "o" => Self::Circle,
+            "." | "," => Self::Dot,
+            "s" => Self::Square,
+            "D" | "d" => Self::Diamond,
+            "^" => Self::TriangleUp,
+            "v" => Self::TriangleDown,
+            "+" => Self::Plus,
+            "x" | "X" => Self::Cross,
+            "*" => Self::Star,
+            _ => {
+                return Err(Error::value(format!(
+                    "{text:?} is not a marker of vizers: take one of o . s D ^ v + x *"
+                )));
+            }
+        })
+    }
+
+    /// Whether it is only strokes, with no inside.
+    pub(crate) fn is_lines(self) -> bool {
+        matches!(self, Self::Plus | Self::Cross)
+    }
+
+    /// Its outline about the origin, as large to the eye as a circle of this diameter.
+    pub(crate) fn path(self, size: f64) -> Path {
+        let r = size / 2.0;
+        let p = Point::new;
+        match self {
+            Self::Circle => Path::circle(r),
+            Self::Dot => Path::circle(r * 0.5),
+            Self::Square => {
+                let a = r * 0.89;
+                Path::polygon(&[p(-a, -a), p(a, -a), p(a, a), p(-a, a)])
+            }
+            Self::Diamond => {
+                let a = r * 1.25;
+                Path::polygon(&[p(0.0, -a), p(a, 0.0), p(0.0, a), p(-a, 0.0)])
+            }
+            Self::TriangleUp => Path::polygon(&[
+                p(0.0, -r * 1.1),
+                p(r * 1.1, r * 0.85),
+                p(-r * 1.1, r * 0.85),
+            ]),
+            Self::TriangleDown => Path::polygon(&[
+                p(0.0, r * 1.1),
+                p(r * 1.1, -r * 0.85),
+                p(-r * 1.1, -r * 0.85),
+            ]),
+            Self::Plus | Self::Cross => {
+                let (a, b) = if self == Self::Plus {
+                    (p(r, 0.0), p(0.0, r))
+                } else {
+                    (p(r, r), p(-r, r))
+                };
+                let mut path = Path::segment(p(-a.x, -a.y), a);
+                path.extend(Path::segment(p(-b.x, -b.y), b));
+                path
+            }
+            Self::Star => {
+                let points: Vec<Point> = (0..10)
+                    .map(|i| {
+                        let (r, turn) = (
+                            if i % 2 == 0 { r * 1.3 } else { r * 0.55 },
+                            f64::from(i) / 10.0,
+                        );
+                        let (sin, cos) = (turn * std::f64::consts::TAU).sin_cos();
+                        p(r * sin, -r * cos)
+                    })
+                    .collect();
+                Path::polygon(&points)
+            }
+        }
+    }
+}
+
+// The first three are the ones the style was chosen with. In this order neighbours stay apart for the colour-blind too.
+const LIGHT: [u32; 8] = [
+    0x2a78d6, 0xeb6834, 0x1baf7a, 0xf2a600, 0xee7fac, 0x008a17, 0x6a4ce2, 0xec4647,
+];
+const DARK: [u32; 8] = [
+    0x3987e5, 0xd95926, 0x199e70, 0xd28e05, 0xe24d8b, 0x0aac23, 0x9887ef, 0xeb6263,
+];
+
+fn colors(colors: [u32; 8]) -> Vec<Look> {
+    colors
+        .into_iter()
+        .map(Color::hex)
+        .map(|color| Look {
+            color,
+            area: color,
+            dash: Dash::Solid,
+            marker: Marker::Circle,
+            hollow: false,
+        })
+        .collect()
+}
+
+impl Style {
+    /// The names of the built-in styles.
+    pub const NAMES: [&str; 4] = ["simple", "dark", "mono", "minimal"];
+
+    /// A thin grid and one line under the chart. The default.
+    pub fn simple() -> Self {
+        Self {
+            name: "simple".into(),
+            paper: Color::hex(0xffffff),
+            ink: Color::hex(0x191919),
+            muted: Color::hex(0x666666),
+            grid: Some(Color::hex(0xe6e6e6)),
+            axis_line: true,
+            values: false,
+            cycle: colors(LIGHT),
+            text_size: 13.0,
+            title_size: 17.0,
+            line_width: 2.4,
+            marker_size: 7.2,
+            halo: 0.9,
+            bar_width: 0.5,
+        }
+    }
+
+    /// `simple` for dark slides.
+    pub fn dark() -> Self {
+        Self {
+            name: "dark".into(),
+            paper: Color::hex(0x16181d),
+            ink: Color::hex(0xefefef),
+            muted: Color::hex(0x9c9c9c),
+            grid: Some(Color::hex(0x2c2f36)),
+            cycle: colors(DARK),
+            ..Self::simple()
+        }
+    }
+
+    /// Black and grey for print: lines differ by their dashes, points by their shapes.
+    pub fn mono() -> Self {
+        let look = |color, area, dash, marker, hollow| Look {
+            color: Color::hex(color),
+            area: Color::hex(area),
+            dash,
+            marker,
+            hollow,
+        };
+        Self {
+            name: "mono".into(),
+            cycle: vec![
+                look(0x191919, 0x191919, Dash::Solid, Marker::Circle, false),
+                look(0x777777, 0x8c8c8c, Dash::Solid, Marker::Square, false),
+                look(0x191919, 0xcfcfcf, Dash::Dashed, Marker::TriangleUp, true),
+                look(0x777777, 0x595959, Dash::Dashed, Marker::Diamond, false),
+                look(0x191919, 0xb0b0b0, Dash::Dotted, Marker::Circle, true),
+                look(0x777777, 0x404040, Dash::DashDot, Marker::Square, true),
+            ],
+            ..Self::simple()
+        }
+    }
+
+    /// No grid and next to no axes: the numbers are on the chart.
+    pub fn minimal() -> Self {
+        Self {
+            name: "minimal".into(),
+            grid: None,
+            axis_line: false,
+            values: true,
+            ..Self::simple()
+        }
+    }
+
+    pub fn named(name: &str) -> Result<Self> {
+        match name {
+            "simple" | "default" => Ok(Self::simple()),
+            "dark" => Ok(Self::dark()),
+            "mono" => Ok(Self::mono()),
+            "minimal" => Ok(Self::minimal()),
+            _ => Err(Error::value(format!(
+                "no style {name:?}: there are {}",
+                Self::NAMES.join(", ")
+            ))),
+        }
+    }
+
+    pub(crate) fn look(&self, i: usize) -> Look {
+        let fallback = || Look {
+            color: self.ink,
+            area: self.ink,
+            dash: Dash::Solid,
+            marker: Marker::Circle,
+            hollow: false,
+        };
+        self.cycle
+            .get(i % self.cycle.len().max(1))
+            .cloned()
+            .unwrap_or_else(fallback)
+    }
+}
+
+impl Default for Style {
+    fn default() -> Self {
+        Self::simple()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn styles_are_found_by_name() {
+        for name in Style::NAMES {
+            assert_eq!(Style::named(name).unwrap().name, name);
+        }
+        assert_eq!(Style::default().name, "simple");
+        assert!(
+            Style::named("gothic")
+                .unwrap_err()
+                .to_string()
+                .contains("minimal")
+        );
+    }
+
+    #[test]
+    fn a_style_without_looks_still_draws() {
+        assert_eq!(
+            Style {
+                cycle: vec![],
+                ..Style::simple()
+            }
+            .look(3)
+            .color,
+            Style::simple().ink
+        );
+    }
+}

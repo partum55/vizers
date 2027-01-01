@@ -1,0 +1,211 @@
+/// The values of an axis: numbers, or names that stand at 0, 1, 2, ...
+///
+/// Made from vectors, slices and arrays of numbers or text, and with the feature `numers` from a `numers::Array`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Data {
+    Numbers(Vec<f64>),
+    Names(Vec<String>),
+}
+
+impl Data {
+    pub fn len(&self) -> usize {
+        match self {
+            Self::Numbers(x) => x.len(),
+            Self::Names(x) => x.len(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+macro_rules! numbers {
+    ($($t:ty),*) => {$(
+        impl From<Vec<$t>> for Data {
+            fn from(x: Vec<$t>) -> Self {
+                Self::Numbers(x.into_iter().map(|v| v as f64).collect())
+            }
+        }
+
+        impl From<&[$t]> for Data {
+            fn from(x: &[$t]) -> Self {
+                Self::Numbers(x.iter().map(|&v| v as f64).collect())
+            }
+        }
+
+        impl From<&Vec<$t>> for Data {
+            fn from(x: &Vec<$t>) -> Self {
+                x.as_slice().into()
+            }
+        }
+
+        impl<const N: usize> From<[$t; N]> for Data {
+            fn from(x: [$t; N]) -> Self {
+                x.as_slice().into()
+            }
+        }
+
+        impl<const N: usize> From<&[$t; N]> for Data {
+            fn from(x: &[$t; N]) -> Self {
+                x.as_slice().into()
+            }
+        }
+    )*};
+}
+numbers!(f64, f32, i32, i64, u32, u64, usize);
+
+impl From<Vec<String>> for Data {
+    fn from(x: Vec<String>) -> Self {
+        Self::Names(x)
+    }
+}
+
+impl From<&[&str]> for Data {
+    fn from(x: &[&str]) -> Self {
+        Self::Names(x.iter().map(|s| (*s).into()).collect())
+    }
+}
+
+impl From<Vec<&str>> for Data {
+    fn from(x: Vec<&str>) -> Self {
+        x.as_slice().into()
+    }
+}
+
+impl<const N: usize> From<[&str; N]> for Data {
+    fn from(x: [&str; N]) -> Self {
+        x.as_slice().into()
+    }
+}
+
+/// All elements, row by row. Complex numbers have no place on an axis and become gaps.
+#[cfg(feature = "numers")]
+impl From<&numers::Array> for Data {
+    fn from(x: &numers::Array) -> Self {
+        Self::Numbers(x.to_vec().unwrap_or_else(|| vec![f64::NAN; x.size()]))
+    }
+}
+
+/// What a histogram of some data is.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Histogram {
+    pub counts: Vec<f64>,
+    /// One more than `counts`.
+    pub edges: Vec<f64>,
+}
+
+/// The bins of a histogram: how many, or where they begin and the last one ends.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Bins {
+    Count(usize),
+    Edges(Vec<f64>),
+}
+
+/// Counts as `numpy.histogram` does: every bin has its left edge, and the last one both. What is not finite is left out.
+pub fn histogram(
+    data: &[f64],
+    bins: &Bins,
+    range: Option<(f64, f64)>,
+    density: bool,
+) -> crate::Result<Histogram> {
+    let edges = match bins {
+        Bins::Count(0) => return Err(crate::Error::value("a histogram needs at least one bin")),
+        Bins::Count(n) => {
+            let finite = || data.iter().copied().filter(|v| v.is_finite());
+            let (mut lo, mut hi) = range.unwrap_or_else(|| match finite().next() {
+                Some(_) => (
+                    finite().fold(f64::INFINITY, f64::min),
+                    finite().fold(f64::NEG_INFINITY, f64::max),
+                ),
+                None => (0.0, 1.0),
+            });
+            if !(lo <= hi && lo.is_finite() && hi.is_finite()) {
+                return Err(crate::Error::value(
+                    "the range of a histogram must be finite and not end before it begins",
+                ));
+            }
+            if lo == hi {
+                (lo, hi) = (lo - 0.5, hi + 0.5);
+            }
+            (0..=*n)
+                .map(|i| {
+                    if i == *n {
+                        hi
+                    } else {
+                        lo + (hi - lo) * i as f64 / *n as f64
+                    }
+                })
+                .collect()
+        }
+        Bins::Edges(edges) => {
+            if edges.len() < 2 || !edges.iter().all(|e| e.is_finite()) || !edges.is_sorted() {
+                return Err(crate::Error::value(
+                    "the edges of bins must be at least two finite numbers in rising order",
+                ));
+            }
+            edges.clone()
+        }
+    };
+    let last = edges.len() - 1;
+    let mut counts = vec![0.0; last];
+    for &v in data {
+        if v >= edges[0] && v <= edges[last] {
+            counts[(edges.partition_point(|&e| e <= v) - 1).min(last - 1)] += 1.0;
+        }
+    }
+    if density {
+        let total: f64 = counts.iter().sum();
+        for (c, e) in counts.iter_mut().zip(edges.windows(2)) {
+            *c = if total > 0.0 && e[1] > e[0] {
+                *c / total / (e[1] - e[0])
+            } else {
+                0.0
+            };
+        }
+    }
+    Ok(Histogram { counts, edges })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_histogram_counts_each_value_once() {
+        let h = histogram(
+            &[0.0, 1.0, 1.0, 2.0, 4.0, f64::NAN],
+            &Bins::Count(4),
+            None,
+            false,
+        )
+        .unwrap();
+        assert_eq!(h.edges, [0.0, 1.0, 2.0, 3.0, 4.0]);
+        assert_eq!(h.counts, [1.0, 2.0, 1.0, 1.0]);
+        let h = histogram(
+            &[0.5, 1.5, 1.6, 9.0],
+            &Bins::Edges(vec![0.0, 1.0, 3.0]),
+            None,
+            true,
+        )
+        .unwrap();
+        assert!((h.counts[0] - 1.0 / 3.0).abs() < 1e-12 && (h.counts[1] - 1.0 / 3.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn histograms_of_odd_data() {
+        assert_eq!(
+            histogram(&[], &Bins::Count(2), None, false).unwrap().edges,
+            [0.0, 0.5, 1.0]
+        );
+        assert_eq!(
+            histogram(&[3.0], &Bins::Count(1), None, false)
+                .unwrap()
+                .edges,
+            [2.5, 3.5]
+        );
+        assert!(histogram(&[1.0], &Bins::Count(0), None, false).is_err());
+        assert!(histogram(&[1.0], &Bins::Edges(vec![1.0, 0.0]), None, false).is_err());
+        assert!(histogram(&[1.0], &Bins::Count(2), Some((2.0, 1.0)), false).is_err());
+    }
+}

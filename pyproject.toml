@@ -1,0 +1,41 @@
+[build-system]
+requires = ["maturin>=1.16,<2"]
+build-backend = "maturin"
+
+[project]
+name = "vizers"
+version = "0.1.0"
+description = "Charts for presentations behind matplotlib's names, written in Rust"
+readme = "README.md"
+license = "MIT AND OFL-1.1"
+license-files = ["LICENSE", "crates/vizers/fonts/OFL.txt"]
+requires-python = ">=3.12"
+dependencies = ["numers>=2.3"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Rust",
+    "Topic :: Scientific/Engineering :: Visualization",
+]
+
+[project.urls]
+Repository = "https://github.com/partum55/vizers"
+
+[tool.maturin]
+manifest-path = "crates/vizers-py/Cargo.toml"
+python-source = "python"
+module-name = "vizers._vizers"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[dependency-groups]
+dev = ["matplotlib", "pillow", "pytest", "ruff>=0.17.8"]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+ignore = ["RUF012"] # the tables of names in classes are never changed

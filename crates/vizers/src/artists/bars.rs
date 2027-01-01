@@ -1,0 +1,212 @@
+use super::{Artist, Common, Scope, common_setters, one_or_each, pick};
+use crate::axes::Axes;
+use crate::color::{Color, Paint};
+use crate::data::{Bins, Data, Histogram, histogram};
+use crate::error::Result;
+use crate::geom::{Path, Point, Rect};
+use crate::layout::{Chart, Extent, Marks, Place};
+use crate::scene::{Shape, Stroke};
+
+/// Upright bars, each from `bottom` by `height`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Bars {
+    /// The middles.
+    pub x: Vec<f64>,
+    pub height: Vec<f64>,
+    pub bottom: Vec<f64>,
+    /// One for all bars or one for each; empty for the width of the style.
+    pub width: Vec<f64>,
+    /// Whether `x` is the left edges.
+    pub from_edge: bool,
+    /// One for all bars, or one for each.
+    pub colors: Vec<Paint>,
+    /// The colour of a line around each bar, and its width in points.
+    pub edge: Option<(Color, f64)>,
+    /// Whether the bars touch, as in a histogram.
+    pub touching: bool,
+    pub common: Common,
+}
+
+common_setters!(Bars);
+
+impl Bars {
+    pub fn color(&mut self, color: impl Into<Paint>) -> &mut Self {
+        self.colors = vec![color.into()];
+        self
+    }
+
+    /// A colour for each bar.
+    pub fn colors(&mut self, colors: Vec<Paint>) -> Result<&mut Self> {
+        one_or_each("colours", colors.len(), self.x.len())?;
+        self.colors = colors;
+        Ok(self)
+    }
+
+    /// The width of all bars, in units of the axis.
+    pub fn width(&mut self, width: f64) -> &mut Self {
+        self.width = vec![width];
+        self
+    }
+
+    /// A width for each bar.
+    pub fn widths(&mut self, widths: Vec<f64>) -> Result<&mut Self> {
+        one_or_each("widths", widths.len(), self.x.len())?;
+        self.width = widths;
+        Ok(self)
+    }
+
+    /// Where the bars start: the tops of the ones they are stacked on.
+    pub fn bottom(&mut self, bottom: Vec<f64>) -> Result<&mut Self> {
+        one_or_each("bottoms", bottom.len(), self.x.len())?;
+        self.bottom = bottom;
+        Ok(self)
+    }
+
+    /// Left edge, right edge, bottom and top of a bar.
+    pub(crate) fn bar(&self, i: usize, default_width: f64) -> [f64; 4] {
+        let width = pick(&self.width, i).unwrap_or(default_width);
+        let left = if self.from_edge {
+            self.x[i]
+        } else {
+            self.x[i] - width / 2.0
+        };
+        let bottom = pick(&self.bottom, i).unwrap_or(0.0);
+        [left, left + width, bottom, bottom + self.height[i]]
+    }
+}
+
+impl Axes {
+    /// Bars of these heights, in the middle over `x`.
+    pub fn bar(&mut self, x: impl Into<Data>, height: impl Into<Data>) -> Result<&mut Bars> {
+        let (x, height) = self.numbers(x.into(), height.into())?;
+        Ok(self.add_bars(x, height))
+    }
+
+    /// How often values fall into each bin, as bars. Gives the counts too.
+    pub fn hist(&mut self, data: impl Into<Data>, bins: Bins) -> Result<(Histogram, &mut Bars)> {
+        let data = match data.into() {
+            Data::Numbers(data) => data,
+            Data::Names(names) => names.iter().map(|n| self.x.place_of(n)).collect(),
+        };
+        let histogram = histogram(&data, &bins, None, false)?;
+        let bars = self.hist_bars(&histogram);
+        Ok((histogram, bars))
+    }
+
+    /// The bars of a histogram that is counted already.
+    pub fn hist_bars(&mut self, histogram: &Histogram) -> &mut Bars {
+        let edges = histogram.edges.windows(2);
+        let (middles, widths) = edges.map(|e| ((e[0] + e[1]) / 2.0, e[1] - e[0])).unzip();
+        let bars = self.add_bars(middles, histogram.counts.clone());
+        bars.width = widths;
+        bars.touching = true;
+        bars
+    }
+
+    fn add_bars(&mut self, x: Vec<f64>, height: Vec<f64>) -> &mut Bars {
+        let common = self.common(1.0);
+        let (bottom, width, colors, edge) = Default::default();
+        self.add(Bars {
+            x,
+            height,
+            bottom,
+            width,
+            from_edge: false,
+            colors,
+            edge,
+            touching: false,
+            common,
+        })
+    }
+}
+
+impl Artist for Bars {
+    fn common(&self) -> &Common {
+        &self.common
+    }
+
+    fn common_mut(&mut self) -> &mut Common {
+        &mut self.common
+    }
+
+    fn extent(&self, axis: usize, scope: Scope, extent: &mut Extent) {
+        // Whole numbers are judged by what was given, not by the edges.
+        let given = [&self.x, &self.height][axis.min(1)];
+        given.iter().for_each(|&v| extent.add_whole(v));
+        for i in 0..self.x.len() {
+            let [left, right, bottom, top] = self.bar(i, scope.style.bar_width);
+            match axis {
+                0 => [left, right].into_iter().for_each(|v| extent.reach(v)),
+                1 => [bottom, top].into_iter().for_each(|v| extent.reach(v)),
+                _ => extent.reach(0.0),
+            }
+        }
+        if axis == 0 && !self.touching && !self.from_edge {
+            // Half a step beside the first and the last bar.
+            let steps = self.x.windows(2).map(|w| (w[1] - w[0]).abs());
+            let step = steps.filter(|d| *d > 0.0).fold(1.0, f64::min);
+            self.x.iter().for_each(|x| {
+                [x - step / 2.0, x + step / 2.0]
+                    .into_iter()
+                    .for_each(|v| extent.reach(v))
+            });
+        }
+        if axis > 0 {
+            extent.to_zero();
+            extent.margin(0.05);
+        }
+        extent.room_for_names();
+    }
+
+    fn draw(&self, chart: &Chart, marks: &mut Marks) {
+        for i in 0..self.x.len() {
+            let b = self.bar(i, chart.style.bar_width);
+            let corners = [
+                [b[0], b[2], 0.0],
+                [b[1], b[2], 0.0],
+                [b[1], b[3], 0.0],
+                [b[0], b[3], 0.0],
+            ];
+            let places: Vec<Place> = corners
+                .iter()
+                .filter_map(|&c| chart.place(c, self.common.zorder))
+                .collect();
+            if places.len() < 4 || b[2] == b[3] {
+                continue;
+            }
+            let mut points: Vec<Point> = places.iter().map(|p| p.0).collect();
+            let width = (points[1].x - points[0].x).abs();
+            if self.touching && chart.space.is_flat() && width > 3.0 {
+                // A sliver of the slide between neighbours.
+                let inset = if points[0].x < points[1].x { 0.5 } else { -0.5 };
+                for (k, p) in points.iter_mut().enumerate() {
+                    p.x += if k == 0 || k == 3 { inset } else { -inset };
+                }
+            }
+            let color = chart.area_color(pick(&self.colors, i), &self.common);
+            let edge = self
+                .edge
+                .map(|(color, width)| Stroke::solid(color.fade(self.common.alpha), width));
+            let clip = chart.clip([[b[0], b[2]], [b[1], b[3]]].into_iter());
+            let key = places.iter().map(|p| p.1).sum::<f64>() / 4.0;
+            marks.push(
+                key,
+                Shape {
+                    clip,
+                    stroke: edge,
+                    ..Shape::filled(Path::polygon(&points), color)
+                },
+            );
+        }
+    }
+
+    fn sample(&self, chart: &Chart, area: Rect, out: &mut Vec<Shape>) {
+        let color = chart.area_color(self.colors.first().copied(), &self.common);
+        let square = Rect::new(area.x + (area.w - area.h) / 2.0, area.y, area.h, area.h);
+        out.push(Shape::filled(Path::rect(square), color));
+    }
+
+    fn stands_on_zero(&self) -> bool {
+        true
+    }
+}
