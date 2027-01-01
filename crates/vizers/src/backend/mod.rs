@@ -18,7 +18,7 @@ mod svg;
 
 use std::path::Path as FilePath;
 
-pub use file::{FileFormat, Output};
+pub use file::{About, FileFormat};
 pub use film::Format;
 pub use pdf::pdf;
 pub use raster::Image;
@@ -45,15 +45,10 @@ impl Scene {
         svg::draw(self, &[]).unwrap_or_default()
     }
 
-    /// Writes a file of the kind that its name ends in: see [`FileFormat`]. What needs a background gets a white one; for
-    /// another, set [`Scene::background`], or write what [`to_bytes`](Self::to_bytes) gives.
+    /// Writes a file of the kind that its name ends in: see [`FileFormat`].
     pub fn save(&self, path: impl AsRef<FilePath>, dpi: f64) -> Result<()> {
         let path = path.as_ref();
-        let output = Output {
-            dpi,
-            ..Output::default()
-        };
-        let bytes = self.to_bytes(FileFormat::of(path)?, &output)?;
+        let bytes = self.to_bytes(FileFormat::of(path)?, dpi, &About::default())?;
         Ok(std::fs::write(path, bytes)?)
     }
 }

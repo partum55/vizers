@@ -43,29 +43,17 @@ pub enum FileFormat {
     Raw,
 }
 
-/// What a file says besides the picture.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Output {
-    /// Pixels per inch.
-    pub dpi: f64,
-    /// The colour of the slide, for files that have to have a background or to mix colours with one.
-    pub paper: Color,
+/// What a file has besides the picture.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct About {
     /// Of a JPEG, from 1 to 100.
-    pub quality: u8,
+    pub quality: Option<u8>,
     /// What the file says of itself, such as its `Title`: PDF, PNG and SVG can.
     pub info: Vec<(String, String)>,
 }
 
-impl Default for Output {
-    fn default() -> Self {
-        Self {
-            dpi: 200.0,
-            paper: Color::hex(0xffffff),
-            quality: 92,
-            info: Vec::new(),
-        }
-    }
-}
+/// Of a JPEG: good enough for letters.
+const QUALITY: u8 = 92;
 
 impl FileFormat {
     /// The names of all formats, as files end in them.
@@ -108,9 +96,9 @@ impl FileFormat {
 }
 
 impl Scene {
-    /// The page as the bytes of a file.
-    pub fn to_bytes(&self, format: FileFormat, output: &Output) -> Result<Vec<u8>> {
-        let info = &output.info;
+    /// The page as the bytes of a file, with so many pixels per inch if it has any.
+    pub fn to_bytes(&self, format: FileFormat, dpi: f64, about: &About) -> Result<Vec<u8>> {
+        let info = &about.info;
         let silent = !matches!(
             format,
             FileFormat::Pdf | FileFormat::Png | FileFormat::Svg | FileFormat::Svgz
@@ -120,9 +108,9 @@ impl Scene {
                 "only PDF, PNG and SVG files can say something of themselves",
             ));
         }
-        let image = || self.to_image(output.dpi);
+        let image = || self.to_image(dpi);
         match format {
-            FileFormat::Png => write_png_about(&image()?, output.dpi, info),
+            FileFormat::Png => write_png_about(&image()?, dpi, info),
             FileFormat::Svg => Ok(svg::draw(self, info)?.into_bytes()),
             FileFormat::Svgz => {
                 let mut out = GzEncoder::new(Vec::new(), Compression::default());
@@ -130,19 +118,19 @@ impl Scene {
                 Ok(out.finish()?)
             }
             FileFormat::Pdf => pdf::pdf(std::slice::from_ref(self), info),
-            FileFormat::Eps => Ok(postscript::draw(self, true, output.paper).into_bytes()),
-            FileFormat::Ps => Ok(postscript::draw(self, false, output.paper).into_bytes()),
-            FileFormat::Jpeg => jpeg(&image()?, output),
-            FileFormat::Tiff => tiff(&image()?, output.dpi),
+            FileFormat::Eps => Ok(postscript::draw(self, true).into_bytes()),
+            FileFormat::Ps => Ok(postscript::draw(self, false).into_bytes()),
+            FileFormat::Jpeg => jpeg(&image()?, dpi, self.paper, about.quality.unwrap_or(QUALITY)),
+            FileFormat::Tiff => tiff(&image()?, dpi),
             FileFormat::Webp => webp(&image()?),
             FileFormat::Gif => {
                 let image = image()?;
                 let setup = Setup {
                     size: (image.width, image.height),
-                    dpi: output.dpi,
+                    dpi,
                     fps: 1.0,
                     repeat: false,
-                    paper: output.paper,
+                    paper: self.paper,
                 };
                 let mut film = super::Format::Gif.writer(setup)?;
                 film.push(&image, 1.0)?;
@@ -153,7 +141,7 @@ impl Scene {
     }
 }
 
-fn jpeg(image: &Image, output: &Output) -> Result<Vec<u8>> {
+fn jpeg(image: &Image, dpi: f64, paper: Color, quality: u8) -> Result<Vec<u8>> {
     let wrong =
         |e: jpeg_encoder::EncodingError| Error::value(format!("the JPEG can't be written: {e}"));
     let side = |v: u32| {
@@ -162,13 +150,13 @@ fn jpeg(image: &Image, output: &Output) -> Result<Vec<u8>> {
     let (width, height) = (side(image.width)?, side(image.height)?);
     let solid = image.pixels.as_chunks::<4>().0.iter().flat_map(|p| {
         let [r, g, b, a] = *p;
-        let c = Color { r, g, b, a }.over(output.paper);
+        let c = Color { r, g, b, a }.over(paper);
         [c.r, c.g, c.b]
     });
     let solid: Vec<u8> = solid.collect();
     let mut out = Vec::new();
-    let mut encoder = Encoder::new(&mut out, output.quality.clamp(1, 100));
-    let dots = output.dpi.round().clamp(1.0, 65535.0) as u16;
+    let mut encoder = Encoder::new(&mut out, quality.clamp(1, 100));
+    let dots = dpi.round().clamp(1.0, 65535.0) as u16;
     encoder.set_density(PixelDensity {
         density: (dots, dots),
         unit: PixelDensityUnit::Inches,

@@ -42,8 +42,11 @@ impl GridSpec {
             Ok((to(of.start), to(of.end)))
         };
         Ok(Cell {
-            rows: part(&self.heights, rows)?,
-            columns: part(&self.widths, columns)?,
+            rows: part(&self.heights, rows.clone())?,
+            columns: part(&self.widths, columns.clone())?,
+            grid: [self.heights.len(), self.widths.len()],
+            at: [rows.start, columns.start],
+            span: [rows.len(), columns.len()],
         })
     }
 }

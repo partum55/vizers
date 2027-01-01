@@ -224,8 +224,15 @@ fn ends(figure: &Figure, extents: &[[Extent; 3]]) -> Vec<Limits> {
                     own.0.or(shared.0).unwrap_or(lo),
                     own.1.or(shared.1).unwrap_or(hi),
                 );
-                if lo == hi {
+                let (lo, hi) = if lo == hi {
                     (lo - 0.5, hi + 0.5)
+                } else {
+                    (lo, hi)
+                };
+                if figure.axes[i].axis(axis).inverted
+                    || figure.axes[leader(i, axis)].axis(axis).inverted
+                {
+                    (hi, lo)
                 } else {
                     (lo, hi)
                 }

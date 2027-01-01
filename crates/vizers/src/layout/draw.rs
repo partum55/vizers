@@ -103,6 +103,7 @@ pub fn scenes(pages: &[Page], style: &Style) -> Vec<Scene> {
                 width: page.w,
                 height: page.h,
                 background: figure.face,
+                paper: style.paper,
                 shapes,
             }
         })

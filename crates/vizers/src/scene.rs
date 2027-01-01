@@ -9,14 +9,28 @@ use crate::geom::{Path, Point, Rect};
 use crate::text::Letters;
 
 /// A page full of shapes, in points.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Scene {
     pub width: f64,
     pub height: f64,
     /// `None` leaves the page transparent.
     pub background: Option<Color>,
+    /// The colour of the slide that it is for, which is behind what can't be transparent.
+    pub paper: Color,
     /// Painted in this order.
     pub shapes: Vec<Shape>,
+}
+
+impl Default for Scene {
+    fn default() -> Self {
+        Self {
+            width: 0.0,
+            height: 0.0,
+            background: None,
+            paper: Color::hex(0xffffff),
+            shapes: Vec::new(),
+        }
+    }
 }
 
 /// One path in one look, at one place or at many.

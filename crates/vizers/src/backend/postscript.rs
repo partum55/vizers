@@ -140,7 +140,7 @@ fn write(shape: &Shape, paper: Color, out: &mut String) {
 }
 
 /// The page as an EPS, which goes into another document, or as a PostScript file with a page of its own.
-pub fn draw(scene: &Scene, embedded: bool, paper: Color) -> String {
+pub fn draw(scene: &Scene, embedded: bool) -> String {
     let (w, h) = (scene.width, scene.height);
     let mut out = String::from(if embedded {
         "%!PS-Adobe-3.0 EPSF-3.0\n"
@@ -167,11 +167,11 @@ pub fn draw(scene: &Scene, embedded: bool, paper: Color) -> String {
     );
     let paper = match scene.background.filter(|c| c.a > 0) {
         Some(c) => {
-            color(c, paper, &mut out);
+            color(c, scene.paper, &mut out);
             let _ = writeln!(out, "0 0 {} {} rectfill", N(w), N(h));
-            c.over(paper)
+            c.over(scene.paper)
         }
-        None => paper,
+        None => scene.paper,
     };
     for shape in &scene.shapes {
         write(shape, paper, &mut out);

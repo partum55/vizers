@@ -1,7 +1,7 @@
 use std::path::Path as FilePath;
 
-use crate::axes::{Axes, Cell, Inset, Spot};
-use crate::backend::{FileFormat, Output};
+use crate::axes::{Axes, Cell, Inset, Places, Spot};
+use crate::backend::{About, FileFormat};
 use crate::color::Color;
 use crate::error::{Error, Result};
 use crate::geom::Rect;
@@ -10,6 +10,77 @@ use crate::layout::{self, Limits};
 use crate::scene::Scene;
 use crate::space::View;
 use crate::style::Style;
+
+/// Which charts of a grid have an axis together.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Share {
+    #[default]
+    None,
+    All,
+    Rows,
+    Columns,
+}
+
+/// What a file has that the figure does not say itself. Made step by step:
+/// `Output::new().style(Style::dark()).paper()`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Output {
+    /// Pixels per inch, in place of those of the figure.
+    pub dpi: Option<f64>,
+    /// Another style for this file.
+    pub style: Option<Style>,
+    pub background: Background,
+    /// Of a JPEG, from 1 to 100.
+    pub quality: Option<u8>,
+    /// What the file says of itself, such as its `Title`: PDF, PNG and SVG can.
+    pub info: Vec<(String, String)>,
+}
+
+/// What is behind the charts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Background {
+    /// What the figure has: nothing, unless its [`face`](Figure::face) was set.
+    #[default]
+    Own,
+    /// Nothing: the slide shows through.
+    Clear,
+    /// The colour of a slide that the style is made for.
+    Paper,
+    Color(Color),
+}
+
+impl Output {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn dpi(mut self, dpi: f64) -> Self {
+        self.dpi = Some(dpi);
+        self
+    }
+
+    pub fn style(mut self, style: Style) -> Self {
+        self.style = Some(style);
+        self
+    }
+
+    /// Puts the colour of a slide behind the charts.
+    pub fn paper(mut self) -> Self {
+        self.background = Background::Paper;
+        self
+    }
+
+    pub fn background(mut self, color: Color) -> Self {
+        self.background = Background::Color(color);
+        self
+    }
+
+    /// What the file says of itself: `Output::new().info("Title", "Sales")`.
+    pub fn info(mut self, key: impl Into<String>, words: impl Into<String>) -> Self {
+        self.info.push((key.into(), words.into()));
+        self
+    }
+}
 
 /// A page with one or more charts.
 #[derive(Clone, Debug)]
@@ -167,6 +238,85 @@ impl Figure {
         (w, h)
     }
 
+    /// Another chart at a place of a grid, counted from 1 row by row, as in matplotlib's `add_subplot(2, 3, 1)`. A chart from one
+    /// place to another is `add_subplot(2, 3, 1..=2)`.
+    pub fn add_subplot(
+        &mut self,
+        rows: usize,
+        columns: usize,
+        place: impl Into<Places>,
+    ) -> Result<&mut Axes> {
+        Ok(self.add_axes(Cell::numbered(rows, columns, place)?))
+    }
+
+    /// Gives charts of the grid of [`subplots`](Self::subplots) their `x` axes together, and the numbers only to the lowest.
+    pub fn sharex(&mut self, share: Share) -> &mut Self {
+        self.share_grid(0, 0, share)
+    }
+
+    /// The same for `y`, where the numbers are only at the left.
+    pub fn sharey(&mut self, share: Share) -> &mut Self {
+        self.share_grid(0, 1, share)
+    }
+
+    /// The same for the grid that begins with chart `first`, along `x` (0) or `y` (1).
+    pub fn share_grid(&mut self, first: usize, axis: usize, share: Share) -> &mut Self {
+        let Some([rows, columns]) = self
+            .axes
+            .get(first)
+            .and_then(|ax| ax.cell())
+            .map(|c| c.grid)
+        else {
+            return self;
+        };
+        if share == Share::None || axis > 1 {
+            return self;
+        }
+        for i in first..self.axes.len().min(first + rows * columns) {
+            let Some(cell) = self.axes[i].cell() else {
+                continue;
+            };
+            let of = match share {
+                Share::Rows => cell.at[0] * columns,
+                Share::Columns => cell.at[1],
+                _ => 0,
+            };
+            self.share(i, first + of, axis);
+            // The numbers once for each column or row that they hold for.
+            let along = [Share::Columns, Share::Rows][axis];
+            if !cell.is_outer(axis) && (share == Share::All || share == along) {
+                self.axes[i].axis_mut(axis).hide_labels = true;
+            }
+        }
+        self
+    }
+
+    /// Gives these charts one axis, along `x` (0) or `y` (1), with the numbers only at the edges of their grids.
+    pub fn share_all(&mut self, charts: &[usize], axis: usize) -> &mut Self {
+        for &i in charts {
+            self.share(i, charts[0], axis);
+            let ax = self.axes.get_mut(i);
+            if let Some(ax) = ax.filter(|ax| ax.cell().is_some_and(|c| !c.is_outer(axis))) {
+                ax.axis_mut(axis).hide_labels = true;
+            }
+        }
+        self
+    }
+
+    /// The title over all charts.
+    pub fn suptitle(&mut self, title: impl Into<String>) -> &mut Self {
+        self.heading.title = title.into();
+        self
+    }
+
+    /// Gives a unit the same length along all three axes of a chart in space, as they are now.
+    pub fn set_equal_box(&mut self, i: usize) -> Result<&mut Self> {
+        let sides = self.ends().get(i).copied().unwrap_or([(0.0, 1.0); 3]);
+        self.ax(i)
+            .set_box_aspect(sides.map(|(a, b)| (b - a).abs()))?;
+        Ok(self)
+    }
+
     /// The chart with this number, from 0.
     ///
     /// # Panics
@@ -206,6 +356,37 @@ impl Figure {
         layout::ticks(self, &self.limits(&self.style), &self.style)
     }
 
+    /// The figure as shapes, as a file with this has it.
+    pub fn render(&self, output: &Output) -> Scene {
+        let style = output.style.as_ref().unwrap_or(&self.style);
+        let mut scene = self.scene_in(style);
+        scene.background = match output.background {
+            Background::Own => scene.background,
+            Background::Clear => None,
+            Background::Paper => scene.background.or(Some(style.paper)),
+            Background::Color(color) => Some(color).filter(|c| c.a > 0),
+        };
+        scene
+    }
+
+    /// The bytes of a file.
+    pub fn to_bytes(&self, format: FileFormat, output: &Output) -> Result<Vec<u8>> {
+        let about = About {
+            quality: output.quality,
+            info: output.info.clone(),
+        };
+        self.render(output)
+            .to_bytes(format, output.dpi.unwrap_or(self.dpi), &about)
+    }
+
+    /// Writes a file like [`save`](Self::save), in another style, on a background or with other pixels:
+    /// `figure.save_as("slide.png", &Output::new().style(Style::dark()).paper())`.
+    pub fn save_as(&self, path: impl AsRef<FilePath>, output: &Output) -> Result<()> {
+        let path = path.as_ref();
+        let bytes = self.to_bytes(FileFormat::of(path)?, output)?;
+        Ok(std::fs::write(path, bytes)?)
+    }
+
     /// Where the `x`, `y` and `z` axes of each chart end.
     pub fn ends(&self) -> Vec<[(f64, f64); 3]> {
         self.limits(&self.style).iter().map(|l| l.ends).collect()
@@ -216,15 +397,8 @@ impl Figure {
     }
 
     /// Writes a file of the kind that its name ends in: see [`FileFormat`]. The background is transparent where the format can
-    /// be; for another, set [`Scene::background`] and write that.
+    /// be; for another, see [`save_as`](Self::save_as).
     pub fn save(&self, path: impl AsRef<FilePath>) -> Result<()> {
-        let path = path.as_ref();
-        let output = Output {
-            dpi: self.dpi,
-            paper: self.style.paper,
-            ..Output::default()
-        };
-        let bytes = self.scene().to_bytes(FileFormat::of(path)?, &output)?;
-        Ok(std::fs::write(path, bytes)?)
+        self.save_as(path, &Output::new())
     }
 }

@@ -18,10 +18,31 @@ impl Data {
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
+
+    /// One value as many times as needed; more than one stay as they are.
+    pub(crate) fn for_all(self, n: usize) -> Self {
+        match self {
+            Self::Numbers(v) if v.len() == 1 => Self::Numbers(vec![v[0]; n]),
+            Self::Names(v) if v.len() == 1 => Self::Names(vec![v[0].clone(); n]),
+            _ => self,
+        }
+    }
+}
+
+/// Rows of one length, where one value of a row does for all.
+pub(crate) fn alike<const N: usize>(rows: [Data; N]) -> [Data; N] {
+    let longest = rows.iter().map(Data::len).max().unwrap_or(0);
+    rows.map(|row| row.for_all(longest))
 }
 
 macro_rules! numbers {
     ($($t:ty),*) => {$(
+        impl From<$t> for Data {
+            fn from(x: $t) -> Self {
+                Self::Numbers(vec![x as f64])
+            }
+        }
+
         impl From<Vec<$t>> for Data {
             fn from(x: Vec<$t>) -> Self {
                 Self::Numbers(x.into_iter().map(|v| v as f64).collect())
@@ -54,6 +75,12 @@ macro_rules! numbers {
     )*};
 }
 numbers!(f64, f32, i32, i64, u32, u64, usize);
+
+impl From<&str> for Data {
+    fn from(x: &str) -> Self {
+        Self::Names(vec![x.into()])
+    }
+}
 
 impl From<Vec<String>> for Data {
     fn from(x: Vec<String>) -> Self {

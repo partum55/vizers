@@ -310,29 +310,11 @@ def _array(rows, squeeze):
     return charts.__array__() if sys.modules.get("numpy") else charts
 
 
-def _shared(share, name):
-    share = {True: "all", False: "none", 1: "all", 0: "none"}.get(share, share)
-    if share not in ("all", "none", "row", "col"):
-        raise ValueError(f"{name} is True, False, 'all', 'none', 'row' or 'col'")
-    return share
-
-
 def _grid_of_charts(figure, grid, sharex, sharey, squeeze, subplot_kw):
-    shares = _shared(sharex, "sharex"), _shared(sharey, "sharey")
     kind = dict(subplot_kw or {})
-    nrows, ncols = grid.nrows, grid.ncols
-    rows = [[figure.add_subplot(grid[r, c], **kind) for c in range(ncols)] for r in range(nrows)]
-    for r in range(nrows):
-        for c in range(ncols):
-            for axis, share in enumerate(shares):
-                if share == "none":
-                    continue
-                of = rows[0][0] if share == "all" else rows[r][0] if share == "row" else rows[0][c]
-                figure._core.share(rows[r][c]._index, of._index, axis)
-                # Numbers once for each column or row that they hold for.
-                inner = r < nrows - 1 if axis == 0 else c > 0
-                if inner and share in ("all", ("col", "row")[axis]):
-                    rows[r][c]._axis(axis, "hide_labels", True)
+    rows = [[figure.add_subplot(grid[r, c], **kind) for c in range(grid.ncols)] for r in range(grid.nrows)]
+    for axis, share in enumerate((sharex, sharey)):
+        figure._core.share_grid(rows[0][0]._index, axis, {True: "all", False: "none"}.get(share, share))
     return _array(rows, squeeze)
 
 
@@ -447,14 +429,9 @@ class Layout:
         unknown = [name for name in each if name not in charts]
         if unknown:
             raise ValueError(f"the pattern has no {', '.join(map(repr, unknown))}")
-        first = next(iter(charts.values()), None)
-        for ax in charts.values():
-            for axis, share in enumerate((sharex, sharey)):
-                if share:
-                    self._core.share(ax._index, first._index, axis)
-                    spec = ax.get_subplotspec()
-                    if not (spec.is_last_row() if axis == 0 else spec.is_first_col()):
-                        ax._axis(axis, "hide_labels", True)
+        for axis, share in enumerate((sharex, sharey)):
+            if share:
+                self._core.share_all([ax._index for ax in charts.values()], axis)
         return charts
 
     def _fill(self, mosaic, grid, empty, common, each, charts):
@@ -652,13 +629,7 @@ class Placed:
 
     def label_outer(self, remove_inner_ticks=False):
         """Leaves the labels to the charts at the edges of the grid."""
-        spec = self._spec
-        if spec is None:
-            return
-        for axis, outer in enumerate((spec.is_last_row(), spec.is_first_col())):
-            if not outer:
-                self._axis(axis, "hide_labels", True)
-                self._axis(axis, "label", "")
+        self.figure._core.label_outer(self._index)
 
     def sharex(self, other):
         self.figure._core.share(self._index, other._index, 0)

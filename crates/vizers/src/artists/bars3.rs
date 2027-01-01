@@ -1,7 +1,7 @@
 use super::{Artist, Common, Scope, common_setters, one_or_each, pick, same_length};
 use crate::axes::Axes;
 use crate::color::{Color, Paint};
-use crate::data::Data;
+use crate::data::{Data, alike};
 use crate::error::{Error, Result};
 use crate::geom::{Path, Point, Rect};
 use crate::layout::{Chart, Extent, FaceLook, Marks};
@@ -65,7 +65,8 @@ impl Bars3 {
 }
 
 impl Axes {
-    /// Boxes with a corner at `x`, `y`, `z`, and sizes of which there is one for all or one for each. The axes become a 3D
+    /// Boxes with a corner at `x`, `y`, `z`, and sizes of which there is one for all or one for each, and so for the
+    /// corners. The axes become a 3D
     /// chart if they were flat.
     pub fn bar3d(
         &mut self,
@@ -74,7 +75,12 @@ impl Axes {
         z: impl Into<Data>,
         sizes: [Vec<f64>; 3],
     ) -> Result<&mut Bars3> {
-        let (x, y, z) = (x.into(), y.into(), z.into());
+        let mut corner = alike([x.into(), y.into(), z.into()]);
+        if corner[0].len() == 1 {
+            let most = sizes.iter().map(Vec::len).max().unwrap_or(1).max(1);
+            corner = corner.map(|row| row.for_all(most));
+        }
+        let [x, y, z] = corner;
         same_length(("x", x.len()), ("y", y.len()))?;
         same_length(("x", x.len()), ("z", z.len()))?;
         for (name, size) in ["dx", "dy", "dz"].iter().zip(&sizes) {
@@ -132,6 +138,10 @@ impl Artist for Bars3 {
 
     fn common_mut(&mut self) -> &mut Common {
         &mut self.common
+    }
+
+    fn has_own_color(&self) -> bool {
+        !self.colors.is_empty()
     }
 
     fn extent(&self, axis: usize, _: Scope, extent: &mut Extent) {

@@ -6,6 +6,7 @@ use crate::data::Data;
 use crate::error::{Error, Result};
 use crate::geom::{Path, Point, Rect};
 use crate::layout::{Chart, Extent, Marks};
+use crate::matrix::Matrix;
 use crate::norm::Norm;
 use crate::scene::Shape;
 use crate::style::Style;
@@ -149,6 +150,21 @@ fn arrow(tail: Point, by: Point, width: f64) -> Path {
 }
 
 impl Axes {
+    /// An arrow at each crossing of a grid, with an `x` for each column and a `y` for each row.
+    pub fn quiver_grid(
+        &mut self,
+        x: &[f64],
+        y: &[f64],
+        u: Matrix,
+        v: Matrix,
+    ) -> Result<&mut Arrows> {
+        same_length(("x", x.len()), ("a row of U", u.cols()))?;
+        same_length(("y", y.len()), ("a column of U", u.rows()))?;
+        let xs: Vec<f64> = y.iter().flat_map(|_| x).copied().collect();
+        let ys: Vec<f64> = (y.iter().flat_map(|y| x.iter().map(|_| *y))).collect();
+        self.quiver(xs, ys, u.values, v.values)
+    }
+
     /// An arrow at each place, `u` across and `v` up.
     pub fn quiver(
         &mut self,
@@ -213,6 +229,10 @@ impl Artist for Arrows {
 
     fn end_shades(&mut self, ends: (f64, f64)) {
         self.shades.end_at(ends);
+    }
+
+    fn has_own_color(&self) -> bool {
+        self.color.is_some() || self.numbers.is_some()
     }
 
     fn extent(&self, axis: usize, _: Scope, extent: &mut Extent) {

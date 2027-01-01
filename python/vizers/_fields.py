@@ -273,20 +273,17 @@ class Fields:
         args = list(args)
         look = take("quiver", given, {k: v for k, v in Quiver._keys.items() if k != "numbers"})
         shade = args.pop() if len(args) in (3, 5) else None
-        u, v = (values(a) for a in args[-2:])
-        if len(args) == 4:
-            x, y = (values(a) for a in args[:2])
-        else:
-            x, y = range(u.shape[-1]), range(u.shape[0] if u.ndim == 2 else 1)
-        if getattr(u, "ndim", 1) == 2 and (len(x), len(y)) == u.shape[::-1] and getattr(x, "ndim", 1) == 1:
-            rows, cols = u.shape
-            x, y = [a for _ in range(rows) for a in x], [b for b in y for _ in range(cols)]
         if angles not in ("uv", "xy"):
             raise NotImplementedError("vizers has angles='uv' and angles='xy'")
-        u, v = numbers(u), numbers(v)
-        index = self.figure._core.arrows(
-            self._index, numbers(x), numbers(y), u, v, "color" in look or shade is not None
-        )
+        u, v = (values(a) for a in args[-2:])
+        rows, cols = u.shape if u.ndim == 2 else (1, u.shape[0])
+        x, y = (values(a) for a in args[:2]) if len(args) == 4 else (range(cols), range(rows))
+        if getattr(x, "ndim", 1) == 1 and u.ndim == 2 or len(args) == 2:
+            index = self.figure._core.arrows_grid(
+                self._index, numbers(x), numbers(y), rows, cols, numbers(u), numbers(v)
+            )
+        else:
+            index = self.figure._core.arrows(self._index, numbers(x), numbers(y), numbers(u), numbers(v))
         first = {} if shade is None else {"numbers": numbers(shade)}
         first["along_axes"] = angles == "xy"
         if scale is not None:

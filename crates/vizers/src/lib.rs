@@ -22,6 +22,7 @@ mod matrix;
 mod norm;
 mod order;
 mod scene;
+mod setters;
 mod space;
 mod stat;
 mod style;
@@ -35,16 +36,16 @@ pub use artists::{
     Length, Levels, Line, LineLabels, Object, Pie, PieLabels, Pivot, Scatter, Scope, Shaded,
     Shades, Sheet, Side, Stems, Surface, Violins, Wedge, Wires,
 };
-pub use axes::{Align, Axes, Cell, Corner, Inset, Legend, Spot};
+pub use axes::{Align, Axes, Cell, Corner, Inset, Legend, Places, Spot};
 pub use axis::{Axis, Ticks};
-pub use backend::{FileFormat, Format, Image, Output, pdf};
+pub use backend::{About, FileFormat, Format, Image, pdf};
 pub use color::{Color, Paint};
 pub use colormap::Colormap;
 pub use contour::{Curve, Grid};
 pub use data::{Bins, Data, Histogram, histogram};
 pub use easing::Easing;
 pub use error::{Error, Result};
-pub use figure::Figure;
+pub use figure::{Background, Figure, Output, Share};
 pub use geom::{Path, Point, Rect, Step};
 pub use grid::{GridSpec, Heading, Panel, Shared, Spacing, Tile, tiles};
 pub use layout::{Chart, Extent, FaceLook, Limits, MarkerLook, Marks, Place};
@@ -55,5 +56,5 @@ pub use space::{Camera, Placed, Space, View};
 pub use stat::{
     Bandwidth, Baseline, BoxStats, Steps, ViolinStats, Whiskers, box_stats, violin_stats,
 };
-pub use style::{Dash, Look, Marker, Style};
+pub use style::{Dash, LineFormat, Look, Marker, Style};
 pub use text::{Glyph, Letters, Weight};

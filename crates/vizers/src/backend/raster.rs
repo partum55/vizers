@@ -287,8 +287,8 @@ mod tests {
         let page = |shapes| Scene {
             width: 200.0,
             height: 200.0,
-            background: None,
             shapes,
+            ..Scene::default()
         };
         let look = Shape {
             stroke: Some(Stroke::solid(Color::hex(0xffffff), 1.0)),

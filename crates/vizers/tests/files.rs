@@ -2,7 +2,7 @@
 
 use std::io::Read;
 
-use vizers::{Color, Figure, FileFormat, Matrix, Output, pdf};
+use vizers::{About, Figure, FileFormat, Matrix, Output, Style, pdf};
 
 fn figure() -> Figure {
     let mut figure = Figure::subplots(1, 2);
@@ -65,10 +65,6 @@ fn a_pdf_keeps_its_words_as_text() {
 
 #[test]
 fn every_format_begins_as_it_should() {
-    let output = Output {
-        dpi: 50.0,
-        ..Output::default()
-    };
     let scene = figure().scene();
     let starts: [(&str, &[u8]); 11] = [
         ("png", b"\x89PNG"),
@@ -85,7 +81,7 @@ fn every_format_begins_as_it_should() {
     ];
     for (name, start) in starts {
         let format = FileFormat::named(name).unwrap();
-        let file = scene.to_bytes(format, &output).unwrap();
+        let file = scene.to_bytes(format, 50.0, &About::default()).unwrap();
         assert!(file.starts_with(start), "{name}");
     }
     for name in FileFormat::NAMES {
@@ -97,26 +93,13 @@ fn every_format_begins_as_it_should() {
 
 #[test]
 fn what_can_not_be_transparent_is_on_paper() {
-    let output = Output {
-        dpi: 10.0,
-        paper: Color::hex(0x16181d),
-        info: vec![("Title".into(), "Звіт".into())],
-        ..Output::default()
-    };
-    let scene = figure().scene();
+    let dark = Output::new().style(Style::dark()).dpi(10.0);
     // Half of the blue of the points on dark paper.
-    let eps = Output {
-        info: Vec::new(),
-        ..output.clone()
-    };
-    let eps = scene.to_bytes(FileFormat::Eps, &eps).unwrap();
-    assert!(
-        has(&eps, "0.125 0.282 0.478 rg"),
-        "{}",
-        String::from_utf8_lossy(&eps)
-    );
-    assert!(scene.to_bytes(FileFormat::Jpeg, &output).is_err());
+    let eps = figure().to_bytes(FileFormat::Eps, &dark).unwrap();
+    assert!(has(&eps, "0.157 0.314 0.506 rg"));
+    let titled = dark.info("Title", "Звіт");
+    assert!(figure().to_bytes(FileFormat::Jpeg, &titled).is_err());
     for format in [FileFormat::Svg, FileFormat::Png] {
-        assert!(has(&scene.to_bytes(format, &output).unwrap(), "Звіт"));
+        assert!(has(&figure().to_bytes(format, &titled).unwrap(), "Звіт"));
     }
 }
