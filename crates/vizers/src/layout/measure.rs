@@ -1,5 +1,7 @@
 //! How much room words need, and where that leaves the charts.
 
+use rayon::prelude::*;
+
 use super::around;
 use super::limits::Limits;
 use crate::artists::{Artist, Bars, Line};
@@ -44,6 +46,8 @@ pub struct Measure {
     pub ticks: [Vec<Tick>; 3],
     /// Degrees that the words along `x` are turned by.
     pub rotation: f64,
+    /// How much smaller they would have to be to stand side by side, from 0 to 1.
+    pub scale: f64,
     pub direct: Direct,
     pub title: Vec<text::Line>,
     pub label: [Option<text::Line>; 3],
@@ -58,6 +62,8 @@ pub struct Measure {
     pub title_top: f64,
     /// Room that is needed left, above, right and below.
     pub margin: [f64; 4],
+    /// What of the room on the right is there already, since the chart does not fill its place.
+    free: f64,
 }
 
 /// A series in a legend.
@@ -186,7 +192,7 @@ pub fn line_ends(line: &Line, limits: &Limits) -> Option<[(f64, f64); 2]> {
 }
 
 pub fn end_label(line: &Line, y: f64, ax: &Axes, limits: &Limits, size: f64) -> text::Line {
-    let value = ticks::value(y, limits.ends[1].1 - limits.ends[1].0);
+    let value = written(y, limits, 1);
     let named =
         ax.legend.is_some() && !line.common.label.is_empty() && !line.common.label.starts_with('_');
     let words = if named {
@@ -198,12 +204,18 @@ pub fn end_label(line: &Line, y: f64, ax: &Axes, limits: &Limits, size: f64) -> 
 }
 
 pub fn bar_label(bars: &Bars, i: usize, limits: &Limits, size: f64) -> text::Line {
-    let (from, to) = limits.ends[usize::from(!bars.sideways)];
+    let value_axis = usize::from(!bars.sideways);
     text::line(
-        &ticks::value(bars.height[i], to - from),
+        &written(bars.height[i], limits, value_axis),
         size,
         Weight::SemiBold,
     )
+}
+
+/// A value as it stands on the chart. Between two whole numbers, as in a transition, it stays whole.
+pub fn written(v: f64, limits: &Limits, axis: usize) -> String {
+    let v = if limits.whole[axis] { v.round() } else { v };
+    ticks::value(v, limits.ends[axis].1 - limits.ends[axis].0)
 }
 
 /// Whether the values can stand on the chart in place of an axis.
@@ -281,10 +293,20 @@ fn turned(width: f64, degrees: f64, size: f64) -> (f64, f64) {
     )
 }
 
-fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64) -> Measure {
+/// What charts that follow each other have to agree on, where they do not by themselves.
+#[derive(Clone, Copy)]
+struct Agreed {
+    direct: Option<Direct>,
+    rotation: Option<f64>,
+    scale: f64,
+}
+
+fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64, agreed: Agreed) -> Measure {
     let size = style.text_size;
     let flat = ax.view == View::Flat;
-    let direct = direct(ax, limits, (w, h), style);
+    let direct = agreed
+        .direct
+        .unwrap_or_else(|| direct(ax, limits, (w, h), style));
     let sideways = ax.is_sideways();
     let mut ticks: [Vec<Tick>; 3] = if ax.hide_axes {
         Default::default()
@@ -313,7 +335,10 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64) -> Measure
                     .for_each(|p| (lo, hi) = (lo.min(p.0), hi.max(p.0)));
             }
         }
-        let at = if lo < hi { vec![lo, hi] } else { vec![lo] };
+        let at = match lo < hi {
+            true => vec![lo, hi],
+            false => lo.is_finite().then_some(lo).into_iter().collect(),
+        };
         let words = at.iter().map(|&v| ticks::value(v, hi - lo));
         ticks[0] = at
             .iter()
@@ -326,7 +351,7 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64) -> Measure
     }
 
     // Names that would touch are written a little smaller, and turned if that is not enough.
-    let scale = ticks[0].windows(2).fold(1.0, |scale: f64, t| {
+    let scale = ticks[0].windows(2).fold(agreed.scale, |scale: f64, t| {
         let step = (t[1].unit - t[0].unit).abs() * w;
         scale.min(step / ((t[0].line.width + t[1].line.width) / 2.0 + 0.4 * size))
     });
@@ -337,6 +362,7 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64) -> Measure
     }
     let rotation =
         ax.x.rotation
+            .or(agreed.rotation)
             .unwrap_or(if crowded && flat { 35.0 } else { 0.0 });
 
     let label = [0, 1, 2].map(|i| {
@@ -410,11 +436,7 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64) -> Measure
                     let label = end_label(line, last.1, ax, limits, size);
                     margin[2] =
                         margin[2].max(label.width + size - (1.0 - limits.unit(0, last.0)) * w);
-                    let start = text::line(
-                        &ticks::value(first.1, limits.ends[1].1 - limits.ends[1].0),
-                        size,
-                        Weight::Regular,
-                    );
+                    let start = text::line(&written(first.1, limits, 1), size, Weight::Regular);
                     margin[0] = margin[0].max(start.width + TICK_GAP - limits.unit(0, first.0) * w);
                     beside = margin[0] + (LINE + 0.2) * size;
                 }
@@ -476,6 +498,7 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64) -> Measure
     Measure {
         ticks,
         rotation,
+        scale,
         direct,
         title,
         label,
@@ -485,6 +508,7 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64) -> Measure
         sides,
         title_top: 0.0,
         margin,
+        free: 0.0,
     }
 }
 
@@ -541,7 +565,8 @@ impl Tracks {
         for (ax, m) in figure.axes.iter().zip(measures) {
             let [first, last] = Self::ends(ax.cell, direction).map(|l| Self::find(&lines, l));
             before[first] = before[first].max(m.margin[sides[0]]);
-            after[last] = after[last].max(m.margin[sides[1]]);
+            let free = if direction == 1 { m.free } else { 0.0 };
+            after[last] = after[last].max(m.margin[sides[1]] - free);
         }
         let gaps = GAP * (lines.len() - 2) as f64;
         let words: f64 = before.iter().chain(&after).sum();
@@ -579,62 +604,135 @@ impl Tracks {
     }
 }
 
-/// Where the charts go, and how much they can write there.
-pub fn arrange(
-    figure: &Figure,
-    style: &Style,
-    limits: &[Limits],
-    area: Rect,
-) -> Vec<(Rect, Measure)> {
+/// As large as fits into the room of a chart with the aspect that it has to have.
+fn shape(room: &Rect, ax: &Axes, limits: &Limits) -> (f64, f64) {
+    let Some(aspect) = ax.aspect.filter(|a| *a > 0.0 && ax.view == View::Flat) else {
+        return (room.w, room.h);
+    };
+    let [(x0, x1), (y0, y1), _] = limits.ends;
+    let wanted = (y1 - y0).abs() * aspect / (x1 - x0).abs();
+    (room.w.min(room.h / wanted), room.h.min(room.w * wanted))
+}
+
+/// A figure and where its axes end.
+pub type Page<'a> = (&'a Figure, &'a [Limits]);
+
+/// Measures chart `i` of every page, so that what stands still can: all get the same margins, and write their values in the
+/// same way.
+fn measure_alike(pages: &[Page], i: usize, style: &Style, rects: &[Vec<Rect>]) -> Vec<Measure> {
+    let of_all = |agreed: Agreed| -> Vec<Option<Measure>> {
+        let pages = pages.par_iter().zip(rects);
+        pages
+            .map(|((figure, limits), rects)| {
+                let ax = figure.axes.get(i)?;
+                let (w, h) = shape(&rects[i], ax, &limits[i]);
+                let mut m = measure(ax, &limits[i], style, w, h, agreed);
+                m.free = rects[i].w - w;
+                Some(m)
+            })
+            .collect()
+    };
+    let mut all = of_all(Agreed {
+        direct: None,
+        rotation: None,
+        scale: 1.0,
+    });
+
+    // A chart with nothing in it yet goes along with the others.
+    let speaks = |&(figure, limits): &Page| {
+        figure.axes.get(i).is_some_and(|ax| {
+            let empty = |a: &(dyn Artist + 'static)| {
+                a.get().is_some_and(|l| line_ends(l, &limits[i]).is_none())
+                    || a.get::<Bars>().is_some_and(|b| b.x.is_empty())
+            };
+            ax.artists
+                .iter()
+                .any(|a| a.common().visible && !empty(&**a))
+        })
+    };
+    let (mut direct, mut rotation, mut scale) = (None, 0.0_f64, 1.0_f64);
+    let mut differ = false;
+    for (page, m) in pages.iter().zip(&all) {
+        let Some(m) = m else { continue };
+        if m.rotation.abs() > rotation.abs() {
+            rotation = m.rotation;
+        }
+        scale = scale.min(m.scale);
+        if speaks(page) {
+            differ |= direct.is_some_and(|d| d != m.direct);
+            direct = Some(m.direct);
+        }
+    }
+    let agreed = Agreed {
+        direct: if differ { Some(Direct::No) } else { direct },
+        rotation: Some(rotation),
+        scale,
+    };
+    let alike =
+        |m: &Measure| Some(m.direct) == agreed.direct && m.rotation == rotation && m.scale == scale;
+    if agreed.direct.is_some() && !all.iter().flatten().all(alike) {
+        all = of_all(agreed);
+    }
+
+    let (mut margin, mut beside, mut drop) = ([0.0_f64; 4], 0.0_f64, 0.0_f64);
+    let free = all.iter().flatten().map(|m| m.free);
+    let free = free.fold(f64::INFINITY, f64::min);
+    for m in all.iter().flatten() {
+        (0..4).for_each(|k| margin[k] = margin[k].max(m.margin[k]));
+        (beside, drop) = (beside.max(m.beside), drop.max(m.drop));
+    }
+    let mut all: Vec<Measure> = all.into_iter().flatten().collect();
+    for m in &mut all {
+        (m.margin, m.beside, m.drop, m.free) = (margin, beside, drop, free);
+    }
+    all
+}
+
+/// Where the charts go, and how much they can write there. Pages that follow each other have their charts in the same place.
+pub fn arrange(pages: &[Page], style: &Style, area: Rect) -> Vec<Vec<(Rect, Measure)>> {
     let full = |ax: &Axes, i: usize| {
         (if i == 0 { area.h } else { area.w }) * ax.cell.span[i] as f64 / ax.cell.grid[i] as f64
     };
-    let mut rects: Vec<Rect> = figure
-        .axes
-        .iter()
-        .map(|ax| Rect::new(0.0, 0.0, 0.8 * full(ax, 1), 0.75 * full(ax, 0)))
-        .collect();
-    // As large as fits with this aspect.
-    let shape = |rect: &Rect, ax: &Axes, limits: &Limits| {
-        let Some(aspect) = ax.aspect.filter(|a| *a > 0.0 && ax.view == View::Flat) else {
-            return (rect.w, rect.h);
-        };
-        let [(x0, x1), (y0, y1), _] = limits.ends;
-        let wanted = (y1 - y0).abs() * aspect / (x1 - x0).abs();
-        (rect.w.min(rect.h / wanted), rect.h.min(rect.w * wanted))
+    let first = |(figure, _): &Page| -> Vec<Rect> {
+        let charts = figure.axes.iter();
+        charts
+            .map(|ax| Rect::new(0.0, 0.0, 0.8 * full(ax, 1), 0.75 * full(ax, 0)))
+            .collect()
     };
-    let mut measures = Vec::new();
+    let mut rects: Vec<Vec<Rect>> = pages.iter().map(first).collect();
+    let most = rects.iter().map(Vec::len).max().unwrap_or(0);
+    let mut measures: Vec<Vec<Measure>> = Vec::new();
     // What fits depends on the size, and the size on what is written. Three rounds settle it.
     for _ in 0..3 {
-        measures = figure
-            .axes
-            .iter()
-            .zip(limits)
-            .zip(&rects)
-            .map(|((ax, limits), r)| {
-                let (w, h) = shape(r, ax, limits);
-                measure(ax, limits, style, w, h)
-            })
-            .collect();
-        let rows = Tracks::new(figure, &measures, 0, [1, 3], area.y, area.h);
-        let columns = Tracks::new(figure, &measures, 1, [0, 2], area.x, area.w);
-        for ((rect, ax), m) in rects.iter_mut().zip(&figure.axes).zip(&mut measures) {
-            let ((y, h), (x, w)) = (rows.span(ax.cell), columns.span(ax.cell));
-            m.title_top = y - rows.before[Tracks::find(&rows.lines, Tracks::ends(ax.cell, 0)[0])];
-            *rect = Rect::new(x, y, w, h);
+        measures = pages.iter().map(|_| Vec::new()).collect();
+        for i in 0..most {
+            let with_chart = measures.iter_mut().zip(pages);
+            let with_chart = with_chart.filter(|(_, page)| page.0.axes.len() > i);
+            with_chart
+                .zip(measure_alike(pages, i, style, &rects))
+                .for_each(|((page, _), m)| page.push(m));
+        }
+        for ((rects, (figure, _)), measures) in rects.iter_mut().zip(pages).zip(&mut measures) {
+            let rows = Tracks::new(figure, measures, 0, [1, 3], area.y, area.h);
+            let columns = Tracks::new(figure, measures, 1, [0, 2], area.x, area.w);
+            for ((rect, ax), m) in rects.iter_mut().zip(&figure.axes).zip(measures) {
+                let ((y, h), (x, w)) = (rows.span(ax.cell), columns.span(ax.cell));
+                m.title_top =
+                    y - rows.before[Tracks::find(&rows.lines, Tracks::ends(ax.cell, 0)[0])];
+                *rect = Rect::new(x, y, w, h);
+            }
         }
     }
-    for (((rect, ax), limits), m) in rects
-        .iter_mut()
-        .zip(&figure.axes)
-        .zip(limits)
-        .zip(&mut measures)
-    {
-        // At the left, where the title is.
-        let (w, h) = shape(rect, ax, limits);
-        let down = (rect.h - h) / 2.0;
-        *rect = Rect::new(rect.x, rect.y + down, w, h);
-        m.title_top += down;
+    for ((rects, (figure, limits)), measures) in rects.iter_mut().zip(pages).zip(&mut measures) {
+        let charts = rects.iter_mut().zip(&figure.axes).zip(*limits);
+        for (((rect, ax), limits), m) in charts.zip(measures) {
+            // At the left, where the title is.
+            let (w, h) = shape(rect, ax, limits);
+            let down = (rect.h - h) / 2.0;
+            *rect = Rect::new(rect.x, rect.y + down, w, h);
+            m.title_top += down;
+        }
     }
-    rects.into_iter().zip(measures).collect()
+    let pages = rects.into_iter().zip(measures);
+    pages.map(|(r, m)| r.into_iter().zip(m).collect()).collect()
 }

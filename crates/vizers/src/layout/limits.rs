@@ -157,27 +157,53 @@ impl Extent {
 
 /// The ends of all axes of all charts.
 pub fn limits(figure: &Figure, style: &Style) -> Vec<Limits> {
+    ends(figure, &extents(figure, style))
+}
+
+/// The same for figures that follow each other. What follows the data holds the data of all of them, so that it is the same in
+/// each; limits that were set are each figure's own, so that a window over the data can move.
+pub fn limits_of_all(figures: &[Figure], style: &Style) -> Vec<Vec<Limits>> {
+    let mut all: Vec<[Extent; 3]> = Vec::new();
+    for figure in figures {
+        for (i, extent) in extents(figure, style).iter().enumerate() {
+            match all.get_mut(i) {
+                Some(so_far) => (0..3).for_each(|axis| so_far[axis].merge(&extent[axis])),
+                None => all.push(*extent),
+            }
+        }
+    }
+    figures.iter().map(|figure| ends(figure, &all)).collect()
+}
+
+/// The chart whose limits along `axis` chart `i` has. It may share with one that shares in turn.
+fn leader(figure: &Figure, mut i: usize, axis: usize) -> usize {
+    for _ in 0..figure.axes.len() {
+        match figure.axes[i].share.get(axis).copied().flatten() {
+            Some(of) => i = of,
+            None => break,
+        }
+    }
+    i
+}
+
+/// How far the data of each chart goes, and with it that of the charts that share its axes.
+fn extents(figure: &Figure, style: &Style) -> Vec<[Extent; 3]> {
     let mut extents: Vec<[Extent; 3]> = figure
         .axes
         .iter()
         .map(|ax| [0, 1, 2].map(|i| Extent::of(ax, i, style)))
         .collect();
-    let leader = |mut i: usize, axis: usize| {
-        // A chart may share with one that shares in turn.
-        for _ in 0..figure.axes.len() {
-            match figure.axes[i].share.get(axis).copied().flatten() {
-                Some(of) => i = of,
-                None => break,
-            }
-        }
-        i
-    };
     for axis in 0..2 {
         for i in 0..extents.len() {
             let own = extents[i][axis];
-            extents[leader(i, axis)][axis].merge(&own);
+            extents[leader(figure, i, axis)][axis].merge(&own);
         }
     }
+    extents
+}
+
+fn ends(figure: &Figure, extents: &[[Extent; 3]]) -> Vec<Limits> {
+    let leader = |i, axis| leader(figure, i, axis);
     (0..figure.axes.len())
         .map(|i| {
             let whole = [0, 1, 2].map(|axis| extents[leader(i, axis)][axis].whole);
@@ -265,5 +291,29 @@ mod tests {
         let limits = f.limits(&Style::simple());
         assert_eq!(limits[0].ends[1], limits[1].ends[1]);
         assert_eq!(limits[1].ends[1], (-5.5, 5.5));
+    }
+
+    #[test]
+    fn figures_that_follow_each_other_hold_all_data() {
+        let figure = |y: &[f64], window: Option<f64>| {
+            let mut f = Figure::subplots(1, 1);
+            let x: Vec<f64> = (0..y.len()).map(|i| i as f64).collect();
+            f.ax(0).plot(&x, y).unwrap();
+            f.ax(0).x.limits = (None, window);
+            f
+        };
+        // A frame without data yet says nothing of where the axes end.
+        let all = [figure(&[], None), figure(&[1000.0, 1100.0], None)];
+        let limits = limits_of_all(&all, &Style::simple());
+        assert_eq!(limits[0][0].ends[1], (995.0, 1105.0));
+        assert_eq!(limits[0], limits[1]);
+        // Limits that were set are each figure's own: a window that moves.
+        let all = [
+            figure(&[0.0, 1.0], Some(3.0)),
+            figure(&[0.0, 9.0], Some(4.0)),
+        ];
+        let limits = limits_of_all(&all, &Style::simple());
+        assert_eq!((limits[0][0].ends[0].1, limits[1][0].ends[0].1), (3.0, 4.0));
+        assert_eq!(limits[0][0].ends[1], limits[1][0].ends[1]);
     }
 }

@@ -3,7 +3,7 @@
 One way from data to a file, in Rust. Python only converts arguments and calls it.
 
 ```text
-Figure ──layout──▶ Scene ──backend──▶ PNG, SVG
+Figure ──layout──▶ Scene ──backend──▶ PNG, SVG, GIF, MP4
   ▲                  ▲
   │ Animation        │ Space
   │ (which moment)   │ (where a point of the data is on the page)
@@ -17,7 +17,7 @@ Figure ──layout──▶ Scene ──backend──▶ PNG, SVG
 | Space | `space` | The only way from data to the page, in two dimensions and in three. |
 | Scene | `scene` | Paths with a fill and a stroke, in points of 1/72 inch, back to front. Text is outlines by now. |
 | Backend | `backend` | One function from a `Scene` to bytes. It knows nothing of charts. |
-| Animation | `animation` | A figure as a function of time. |
+| Animation | `animation`, `tween`, `easing` | A figure as a function of time, and what is between two states of one. |
 
 ## 3D
 
@@ -53,9 +53,20 @@ paint over the seams between them, so these can be seen as fine lines.
 - Limits are found over all frames before the first is drawn, so the axes stand still while the data moves.
 - A frame is an ordinary `Scene`, so every chart, style and backend works in an animation without knowing of it.
 - `zorder`, colours and data are fields of the artists, so anything can move: the camera too.
+- Margins, the way values are written, the turn and the size of names and the ends of colour maps are agreed on by all frames,
+  for the same reason.
+- `Transition` makes the figures between two states. Artists are matched by their order, and each knows its own way through
+  `Artist::between`. One that has none fades out, and the next state's fades in.
+- A `Film` is scenes with the time of each. `backend::film` gives its pictures to a writer one by one, a few at a time in
+  parallel, so that a long film does not fill the memory.
 
-Works today in Rust: `Animation::scenes`, and `save` to an animated PNG, which the `png` crate writes anyway. Not yet: GIF and
-MP4, and any of it from Python. Another format is one more function that takes the frames.
+| Format | Why it is there | How it stays small |
+| --- | --- | --- |
+| GIF | The one that PowerPoint, Google Slides and Keynote all play, and it can be transparent | One palette for all frames, in which the large areas are exact; each frame is only what changed |
+| MP4 | Smooth, small, all colours. H.264 by OpenH264 (BSD, compiled in), in a container that `backend/mux.rs` writes | Frames that repeat take a few bytes |
+| Animated PNG | Smooth transparency on web pages | Each frame is only what changed |
+
+Not there: WebP, which no presentation program takes as a moving picture, and animated SVG, which none of them plays.
 
 ## Styles
 

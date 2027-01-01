@@ -1,16 +1,27 @@
-//! From shapes to files. Each format is one function of a [`Scene`].
+//! From shapes to files. Each format of a picture is one function of a [`Scene`]; those of moving pictures take images one
+//! after another: see [`film`].
 
+mod apng;
+mod delta;
+pub(crate) mod film;
+mod gif;
+#[cfg(feature = "mp4")]
+mod mp4;
+#[cfg(feature = "mp4")]
+mod mux;
+mod palette;
 mod raster;
 mod svg;
 
 use std::path::Path as FilePath;
 
+pub use film::Format;
 pub use raster::Image;
 
 use crate::error::{Error, Result};
 use crate::scene::Scene;
 
-pub(crate) use raster::write_png;
+use raster::write_png;
 
 impl Scene {
     /// The page as pixels.
@@ -20,7 +31,7 @@ impl Scene {
 
     /// The page as the bytes of a PNG, which knows its size in inches.
     pub fn to_png(&self, dpi: f64) -> Result<Vec<u8>> {
-        write_png(&[self.to_image(dpi)?], dpi, None)
+        write_png(&self.to_image(dpi)?, dpi)
     }
 
     /// The page as an SVG. Its text is outlines, so it needs no fonts.

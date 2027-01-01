@@ -7,7 +7,8 @@ use crate::geom::{Path, Point, Rect, thin};
 use crate::layout::{Chart, Extent, MarkerLook, Marks, Place};
 use crate::scene::{Shape, Stroke};
 use crate::stat::Steps;
-use crate::style::{Dash, Marker};
+use crate::style::{Dash, Marker, Style};
+use crate::tween;
 
 /// Points joined in their order. What is not finite is a gap.
 #[derive(Clone, Debug, PartialEq)]
@@ -209,6 +210,15 @@ impl Artist for Line {
         if let Some(look) = self.marker_look(chart, chart.style.text_size) {
             out.push(look.at(vec![Point::new(area.x + area.w / 2.0, y)]));
         }
+    }
+
+    fn between(
+        &self,
+        to: &(dyn Artist + 'static),
+        t: f64,
+        style: &Style,
+    ) -> Option<Box<dyn Artist>> {
+        Some(Box::new(tween::lines(self, to.get()?, t, style)))
     }
 
     fn sample_width(&self, text_size: f64) -> f64 {

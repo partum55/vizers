@@ -12,6 +12,7 @@ mod color_names;
 mod colormap;
 mod contour;
 mod data;
+mod easing;
 mod error;
 mod figure;
 mod geom;
@@ -25,8 +26,9 @@ mod stat;
 mod style;
 mod text;
 mod ticks;
+mod tween;
 
-pub use animation::{Animation, Frame, frames};
+pub use animation::{Animation, Film, Frame, Transition, frames};
 pub use artists::{
     Area, Arrows, Artist, Bars, Bars3, Blend, Boxes, ColorBar, Common, Contours, ErrorBars, Heat,
     Length, Levels, Line, LineLabels, Object, Pie, PieLabels, Pivot, Scatter, Scope, Shaded,
@@ -34,11 +36,12 @@ pub use artists::{
 };
 pub use axes::{Align, Axes, Cell, Corner, Legend};
 pub use axis::{Axis, Ticks};
-pub use backend::Image;
+pub use backend::{Format, Image};
 pub use color::{Color, Paint};
 pub use colormap::Colormap;
 pub use contour::{Curve, Grid};
 pub use data::{Bins, Data, Histogram, histogram};
+pub use easing::Easing;
 pub use error::{Error, Result};
 pub use figure::Figure;
 pub use geom::{Path, Point, Rect, Step};

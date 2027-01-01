@@ -16,4 +16,6 @@ All notable changes to this project will be documented in this file.
 - Box plots, violins, error bars, bands, stacked areas, pies and rings, bars that lie, steps and stems.
 - Charts in space with `projection="3d"`: lines, points, surfaces, wireframes and boxes. What is in front hides what is behind,
   also where surfaces cross, in PNG and SVG alike.
-- In Rust, animated PNG.
+- `vizers.animation`: `FuncAnimation`, and `Transition` between states of a chart with easing.
+- Animations as transparent GIF, as MP4 and as animated PNG, with axes and colours that stand still and nothing to
+  install.

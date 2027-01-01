@@ -1,68 +1,81 @@
 //! Every line and letter of a figure.
 
+use rayon::prelude::*;
+
 use super::around;
 use super::bodies::Bodies;
 use super::limits::Limits;
 use super::measure::{
-    Direct, Entry, Measure, SIDE_GAP, TICK_GAP, arrange, bar_label, end_label, entries, line_ends,
-    wrap,
+    Direct, Entry, Measure, Page, SIDE_GAP, TICK_GAP, arrange, bar_label, end_label, entries,
+    line_ends, wrap, written,
 };
 use crate::artists::{Bars, Common, Line};
 use crate::axes::{Align, Axes, Legend};
 use crate::color::{Color, Paint};
-use crate::figure::Figure;
 use crate::geom::{Path, Point, Rect};
 use crate::scene::{Scene, Shape, Stroke};
 use crate::space::Space;
 use crate::style::{Marker, Style};
 use crate::text::{self, CAP, LINE, Weight};
-use crate::ticks;
 
 /// Around the figure, in points.
 const PAD: f64 = 8.0;
 
-/// The figure as shapes, within these limits.
-pub fn scene(figure: &Figure, style: &Style, limits: &[Limits]) -> Scene {
-    let (width, height) = (figure.size.0 * 72.0, figure.size.1 * 72.0);
-    let mut scene = Scene {
-        width,
-        height,
-        background: None,
-        shapes: Vec::new(),
+/// Figures as shapes, within these limits. Where there are several they follow each other, and what does not change stands
+/// still.
+pub fn scenes(pages: &[Page], style: &Style) -> Vec<Scene> {
+    let Some((width, height)) = pages.first().map(|(figure, _)| figure.size) else {
+        return Vec::new();
     };
+    let (width, height) = (width * 72.0, height * 72.0);
     let mut area = Rect::new(
         PAD,
         PAD,
         (width - 2.0 * PAD).max(1.0),
         (height - 2.0 * PAD).max(1.0),
     );
-    if !figure.title.is_empty() {
-        let size = style.title_size * 1.15;
-        let lines = wrap(&figure.title, size, Weight::SemiBold, area.w);
-        for (i, line) in lines.iter().enumerate() {
-            let at = Point::new(area.x, area.y + (i as f64 * LINE + CAP) * size);
-            write(&mut scene.shapes, line, at, 0.0, style.ink);
-        }
-        let used = (lines.len() as f64 * LINE + 0.4) * size;
+    let size = style.title_size * 1.15;
+    let titles: Vec<Vec<text::Line>> = pages
+        .iter()
+        .map(|(figure, _)| match figure.title.as_str() {
+            "" => Vec::new(),
+            title => wrap(title, size, Weight::SemiBold, area.w),
+        })
+        .collect();
+    let at = Point::new(area.x, area.y);
+    let lines = titles.iter().map(Vec::len).max().unwrap_or(0);
+    if lines > 0 {
+        let used = (lines as f64 * LINE + 0.4) * size;
         area = Rect::new(area.x, area.y + used, area.w, (area.h - used).max(1.0));
     }
-    for ((ax, limits), (rect, m)) in figure
-        .axes
-        .iter()
-        .zip(limits)
-        .zip(arrange(figure, style, limits, area))
-    {
-        Chart {
-            ax,
-            limits,
-            style,
-            rect,
-            space: Space::new(ax.view, rect),
-            m: &m,
-        }
-        .draw(&mut scene.shapes);
-    }
-    scene
+    let places = arrange(pages, style, area);
+    (pages, titles, places)
+        .into_par_iter()
+        .map(|((figure, limits), title, places)| {
+            let mut shapes = Vec::new();
+            for (i, line) in title.iter().enumerate() {
+                let at = Point::new(at.x, at.y + (i as f64 * LINE + CAP) * size);
+                write(&mut shapes, line, at, 0.0, style.ink);
+            }
+            for ((ax, limits), (rect, m)) in figure.axes.iter().zip(*limits).zip(places) {
+                Chart {
+                    ax,
+                    limits,
+                    style,
+                    rect,
+                    space: Space::new(ax.view, rect),
+                    m: &m,
+                }
+                .draw(&mut shapes);
+            }
+            Scene {
+                width,
+                height,
+                background: None,
+                shapes,
+            }
+        })
+        .collect()
 }
 
 /// Puts a line of text with the fraction `align` of its width left of `at`.
@@ -624,7 +637,6 @@ impl Chart<'_> {
         let (gap, lo, hi) = (1.15 * size, r.y, r.bottom() - 0.3 * size);
         let starts = spread(&ends.iter().map(|e| e.2.y).collect::<Vec<_>>(), gap, lo, hi);
         let stops = spread(&ends.iter().map(|e| e.4.y).collect::<Vec<_>>(), gap, lo, hi);
-        let span = self.limits.ends[1].1 - self.limits.ends[1].0;
         for (i, (line, first, a, last, b)) in ends.into_iter().enumerate() {
             let color = self.color(line.color, &line.common);
             out.push(Shape {
@@ -640,7 +652,7 @@ impl Chart<'_> {
                 0.0,
                 self.style.ink,
             );
-            let start = text::line(&ticks::value(first, span), size, Weight::Regular);
+            let start = text::line(&written(first, self.limits, 1), size, Weight::Regular);
             write(
                 out,
                 &start,

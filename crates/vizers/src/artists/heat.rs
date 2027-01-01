@@ -575,6 +575,14 @@ impl Artist for Heat {
         &mut self.common
     }
 
+    fn shades_end(&self) -> Option<(f64, f64)> {
+        self.shades.ends()
+    }
+
+    fn end_shades(&mut self, ends: (f64, f64)) {
+        self.shades.end_at(ends);
+    }
+
     fn extent(&self, axis: usize, _: Scope, extent: &mut Extent) {
         if axis > 1 {
             return extent.add(0.0);

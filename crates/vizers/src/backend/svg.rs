@@ -95,7 +95,7 @@ fn base64(bytes: &[u8]) -> String {
 
 fn image(picture: &Picture, more: &str) -> String {
     // A picture that can't be written is left out.
-    let Ok(png) = write_png(std::slice::from_ref(&*picture.image), 72.0, None) else {
+    let Ok(png) = write_png(&picture.image, 72.0) else {
         return String::new();
     };
     let Rect { x, y, w, h } = picture.area;

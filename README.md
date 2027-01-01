@@ -15,7 +15,8 @@
   &nbsp;|&nbsp; <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-vizers draws lines, points, bars, histograms, heat maps, contours and arrows to PNG and SVG. It is the third of a family, after
+vizers draws lines, points, bars and histograms, statistical charts, heat maps, contours and arrows, and charts in space, to PNG
+and SVG, and moves them in GIF and MP4. It is the third of a family, after
 [numers](https://github.com/partum55/numers) (NumPy) and [sciers](https://github.com/partum55/sciers) (SciPy). It is young:
 [COMPATIBILITY.md](COMPATIBILITY.md) says what is there and what is not.
 
@@ -42,6 +43,16 @@ for one file.
 
 ![Three charts in the style minimal](docs/assets/minimal.png)
 
+## More kinds
+
+Box plots, violins, error bars, bands, stacked areas, pies, steps and stems:
+
+![Nine statistical charts](docs/assets/stats-simple.png)
+
+Matrices, contours and arrows, with colour bars:
+
+![A correlation matrix, filled contours and a field of arrows](docs/assets/fields.png)
+
 ## In space
 
 `add_subplot(projection="3d")`. What is in front hides what is behind, also where surfaces cross, in PNG and in SVG:
@@ -52,7 +63,8 @@ for one file.
 
 ## Quick start
 
-vizers is not on PyPI or crates.io yet, so it is built from source. That needs Rust 1.89+ and [uv](https://docs.astral.sh/uv/).
+vizers is not on PyPI or crates.io yet, so it is built from source. That needs Rust 1.89+, a C++ compiler (for the video
+encoder) and [uv](https://docs.astral.sh/uv/).
 
 ```bash
 uv add git+https://github.com/partum55/vizers
@@ -88,13 +100,29 @@ figure.save("chart.png")?;
 - **Cyrillic works everywhere.** [Inter](https://github.com/rsms/inter) is built in, so a chart looks the same on every computer.
 - **Styles are data.** `{"base": "simple", "colors": ["#0057b7", "#ffd700"], "bar_width": 0.7}` is a style too.
 - **3D that is right.** Surfaces that cross are cut where they meet, in PNG and SVG alike: `add_subplot(projection="3d")`.
-- **Ready for animation.** The core has time. It works in Rust today and not yet in Python.
+- **Animations for slides.** See below.
 
 ![A histogram of two groups](docs/assets/hist.png)
 
-![A correlation matrix, filled contours and a field of arrows](docs/assets/fields.png)
+## Animations
+
+```python
+from vizers.animation import FuncAnimation, Transition
+
+fig, ax = plt.subplots()
+bars = ax.bar(["Київ", "Львів", "Одеса"], [21, 29, 37])
+
+Transition(fig, lambda: bars.set_heights([64, 52, 45])).save("growth.gif")
+```
+
+![Bars that grow from year to year](docs/assets/growth.gif)
+
+`FuncAnimation` is matplotlib's. Both write a `.gif`, which plays in PowerPoint, Google Slides and Keynote and is transparent
+like the rest, an `.mp4`, which is smoother and has a background, and an animated `.png` for web pages. There is no ffmpeg to
+install, and the axes stand still while the data moves. [More](docs/animations.py).
 
 ## License
 
-[MIT](LICENSE). The built-in font is under the [SIL Open Font License](crates/vizers/fonts/OFL.txt), and some colour
-maps are by [others](crates/vizers/THIRD_PARTY.md).
+[MIT](LICENSE). The built-in font is under the [SIL Open Font License](crates/vizers/fonts/OFL.txt), some colour maps are by
+[others](crates/vizers/THIRD_PARTY.md), and the video encoder in the Python package,
+[OpenH264](https://github.com/cisco/openh264), is under [BSD-2-Clause](crates/vizers-py/licenses/OpenH264.txt).
