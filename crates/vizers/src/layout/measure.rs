@@ -84,9 +84,17 @@ pub fn entries(ax: &Axes, style: &Style) -> Vec<Entry> {
         .collect()
 }
 
-fn axis_ticks(axis: &Axis, limits: &Limits, i: usize, length: f64, style: &Style) -> Vec<Tick> {
+/// `across` says that the words stand beside each other, and not over each other.
+fn axis_ticks(
+    axis: &Axis,
+    limits: &Limits,
+    i: usize,
+    length: f64,
+    across: bool,
+    style: &Style,
+) -> Vec<Tick> {
     let (lo, hi) = limits.ends[i];
-    let (size, across) = (style.text_size, i == 0);
+    let size = style.text_size;
     let tick = |v: f64, words: &str| Tick {
         unit: limits.unit(i, v),
         line: text::line(words, size, Weight::Regular),
@@ -265,13 +273,14 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64) -> Measure
         Default::default()
     } else if flat {
         [
-            axis_ticks(&ax.x, limits, 0, w, style),
-            axis_ticks(&ax.y, limits, 1, h, style),
+            axis_ticks(&ax.x, limits, 0, w, true, style),
+            axis_ticks(&ax.y, limits, 1, h, false, style),
             Vec::new(),
         ]
     } else {
-        // An edge of the box is about half as long as the chart.
-        [0, 1, 2].map(|i| axis_ticks(ax.axis(i), limits, i, w.min(h) * 0.5, style))
+        // About how long the edges of the box are. Those of the floor go across or down, as the camera turns.
+        let lengths = [0.85, 0.85, 0.6].map(|part| w.min(h) * part);
+        [0, 1, 2].map(|i| axis_ticks(ax.axis(i), limits, i, lengths[i], i < 2, style))
     };
     if direct != Direct::No {
         ticks[1].clear();
@@ -405,8 +414,13 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64) -> Measure
         }
     }
     if !flat {
-        // The box turns, and the numbers around it with it.
-        margin = [2.2 * size; 4];
+        // The box turns, and the words around it with it, so there is room for any of them on each side.
+        let widest = |i: usize| ticks[i].iter().map(|t| t.line.width).fold(0.0, f64::max);
+        let named = |i: usize| if label[i].is_some() { 1.5 * size } else { 0.0 };
+        let floor = widest(0).max(widest(1)) / 2.0 + 0.5 * size;
+        let side = floor.max(widest(2) + 0.6 * size + named(2));
+        let below = 1.6 * size + named(0).max(named(1)) / 2.0;
+        margin = [side, 0.6 * size, side, below];
     }
     let shown = ax
         .artists

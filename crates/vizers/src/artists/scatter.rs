@@ -130,9 +130,12 @@ impl Artist for Scatter {
     fn draw(&self, chart: &Chart, marks: &mut Marks) {
         // All points of one look are one shape.
         let mut groups: Vec<((f64, Color), Vec<Place>)> = Vec::new();
-        for i in (0..self.x.len()).filter(|&i| chart.shown(self.x[i], self.y[i])) {
-            let z = self.z.as_ref().map_or(0.0, |z| z[i]);
-            let Some(place) = chart.place([self.x[i], self.y[i], z], self.common.zorder) else {
+        for i in 0..self.x.len() {
+            let at = [self.x[i], self.y[i], self.z.as_ref().map_or(0.0, |z| z[i])];
+            let Some(place) = chart
+                .place(at, self.common.zorder)
+                .filter(|_| chart.holds(at))
+            else {
                 continue;
             };
             let size = pick(&self.sizes, i).unwrap_or(chart.style.marker_size);

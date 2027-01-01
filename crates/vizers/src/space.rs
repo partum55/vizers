@@ -21,6 +21,8 @@ pub struct Camera {
     pub elevation: f64,
     /// How far the camera is, in sizes of the data: near ones see more perspective. Infinity for none.
     pub distance: f64,
+    /// How long the sides of the box are beside each other, along `x`, `y` and `z`.
+    pub sides: [f64; 3],
 }
 
 impl Default for Camera {
@@ -29,6 +31,7 @@ impl Default for Camera {
             azimuth: -60.0,
             elevation: 30.0,
             distance: 5.0,
+            sides: [1.0, 1.0, 0.75],
         }
     }
 }
@@ -45,12 +48,75 @@ pub struct Placed {
 pub struct Space {
     pub view: View,
     pub rect: Rect,
+    /// Points on the page for one unit of the box, and how far the middle of the box is above that of the rectangle.
+    scale: f64,
+    rise: f64,
 }
 
-/// The sides of the box of a 3D chart.
-const BOX: [f64; 3] = [1.0, 1.0, 0.75];
+/// The sides of the box, made so long that the longest is 1, and the distance that the camera really has.
+fn measures(camera: &Camera) -> ([f64; 3], f64) {
+    let longest = camera.sides.iter().copied().fold(0.0, f64::max);
+    let sides = camera
+        .sides
+        .map(|s| if longest > 0.0 { s / longest } else { 1.0 });
+    let radius = sides.iter().map(|s| s * s).sum::<f64>().sqrt() / 2.0;
+    (sides, camera.distance.max(2.0 * radius))
+}
+
+impl Camera {
+    /// A point of the box, from 0 to 1 along each axis, as it is seen: to the right, up, and its depth.
+    ///
+    /// The depth of a perspective is the one that keeps planes flat: over a face it changes evenly along the page, as `x` and
+    /// `y` do. The plain distance to the camera does not.
+    fn see(&self, unit: [f64; 3]) -> [f64; 3] {
+        let (sides, distance) = measures(self);
+        let [x, y, z] = [0, 1, 2].map(|i| (unit[i] - 0.5) * sides[i]);
+        let (sa, ca) = self.azimuth.to_radians().sin_cos();
+        let (se, ce) = self.elevation.to_radians().sin_cos();
+        let right = ca * y - sa * x;
+        let out = ca * x + sa * y; // towards the camera, along the floor
+        let up = ce * z - se * out;
+        let near = ce * out + se * z;
+        let zoom = if distance.is_finite() {
+            distance / (distance - near)
+        } else {
+            1.0
+        };
+        [right * zoom, up * zoom, -near * zoom]
+    }
+}
 
 impl Space {
+    pub fn new(view: View, rect: Rect) -> Self {
+        let (mut scale, mut rise) = (1.0, 0.0);
+        if let View::Orbit(camera) = view {
+            // As large as fits from every side at this height, so the size stays while the chart turns.
+            let (mut wide, mut low, mut high) = (0.0_f64, f64::INFINITY, f64::NEG_INFINITY);
+            for turn in 0..48 {
+                let camera = Camera {
+                    azimuth: f64::from(turn) * 7.5,
+                    ..camera
+                };
+                for corner in 0..8 {
+                    let [x, y, _] = camera.see([0, 1, 2].map(|i| f64::from(corner >> i & 1)));
+                    wide = wide.max(x.abs());
+                    low = low.min(y);
+                    high = high.max(y);
+                }
+            }
+            // The widest turn can be between two of those.
+            wide *= 1.003;
+            scale = (rect.w / 2.0 / wide).min(rect.h / (high - low));
+            rise = -(high + low) / 2.0 * scale;
+        }
+        Self {
+            view,
+            rect,
+            scale,
+            rise,
+        }
+    }
+
     /// The place of a point whose coordinates run from 0 to 1 along each axis.
     pub fn place(&self, unit: [f64; 3]) -> Placed {
         let r = self.rect;
@@ -60,26 +126,13 @@ impl Space {
                 depth: 0.0,
             },
             View::Orbit(camera) => {
-                let [x, y, z] = [0, 1, 2].map(|i| (unit[i] - 0.5) * BOX[i]);
-                let (sa, ca) = camera.azimuth.to_radians().sin_cos();
-                let (se, ce) = camera.elevation.to_radians().sin_cos();
-                let right = ca * y - sa * x;
-                let out = ca * x + sa * y; // towards the camera, along the floor
-                let up = ce * z - se * out;
-                let near = ce * out + se * z;
-                // The ball around the box fills the rectangle, so the size stays while the camera turns.
-                let radius = BOX.iter().map(|s| s * s).sum::<f64>().sqrt() / 2.0;
-                let distance = camera.distance.max(2.0 * radius);
-                let scale = r.w.min(r.h) / 2.0 / radius;
-                let zoom = if distance.is_finite() {
-                    scale * distance / (distance - near)
-                } else {
-                    scale
-                };
-                let middle = Point::new(r.x + r.w / 2.0, r.y + r.h / 2.0);
+                let [right, up, depth] = camera.see(unit);
                 Placed {
-                    point: Point::new(middle.x + right * zoom, middle.y - up * zoom),
-                    depth: -near,
+                    point: Point::new(
+                        r.x + r.w / 2.0 + right * self.scale,
+                        r.y + r.h / 2.0 - up * self.scale - self.rise,
+                    ),
+                    depth: depth * self.scale,
                 }
             }
         }
@@ -111,22 +164,20 @@ mod tests {
     const RECT: Rect = Rect::new(10.0, 20.0, 200.0, 100.0);
 
     fn orbit(azimuth: f64, elevation: f64, distance: f64) -> Space {
-        Space {
-            view: View::Orbit(Camera {
+        Space::new(
+            View::Orbit(Camera {
                 azimuth,
                 elevation,
                 distance,
+                ..Camera::default()
             }),
-            rect: RECT,
-        }
+            RECT,
+        )
     }
 
     #[test]
     fn a_flat_view_fills_its_rectangle() {
-        let flat = Space {
-            view: View::Flat,
-            rect: RECT,
-        };
+        let flat = Space::new(View::Flat, RECT);
         assert_eq!(flat.place([0.0, 0.0, 0.7]).point, Point::new(10.0, 120.0));
         assert_eq!(flat.place([1.0, 1.0, 0.0]).point, Point::new(210.0, 20.0));
     }
@@ -161,11 +212,24 @@ mod tests {
                 for corner in 0..8 {
                     let p = s.place([0, 1, 2].map(|i| f64::from(corner >> i & 1))).point;
                     assert!(
-                        (59.9..=160.1).contains(&p.x) && (19.9..=120.1).contains(&p.y),
+                        (9.9..=210.1).contains(&p.x) && (19.9..=120.1).contains(&p.y),
                         "{p:?}"
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn depth_keeps_planes_flat() {
+        // The middle of two corners on the page is not their middle in space, but it has the middle of their depths.
+        let s = orbit(-50.0, 25.0, 2.0);
+        let at = |t: f64| s.place([t, 1.0 - t, t]);
+        let (a, b) = (at(0.0), at(1.0));
+        for t in [0.2, 0.5, 0.9] {
+            let p = at(t);
+            let part = (p.point.x - a.point.x) / (b.point.x - a.point.x);
+            assert!((a.depth + (b.depth - a.depth) * part - p.depth).abs() < 1e-9);
         }
     }
 }

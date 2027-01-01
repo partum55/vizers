@@ -163,18 +163,14 @@ impl Artist for Line {
                     },
                 );
             } else {
-                for pair in places.windows(2) {
-                    if let [Some(a), Some(b)] = pair {
-                        marks.push(
-                            (a.1 + b.1) / 2.0,
-                            Shape::stroked(Path::segment(a.0, b.0), stroke.clone()),
-                        );
-                    }
-                }
+                let points: Vec<[f64; 3]> = (0..self.x.len())
+                    .map(|i| [self.x[i], self.y[i], z(i)])
+                    .collect();
+                marks.line(chart, &points, &stroke);
             }
         }
         if let Some(look) = self.marker_look(chart, f64::INFINITY) {
-            let shown = (0..self.x.len()).filter(|&i| chart.shown(self.x[i], self.y[i]));
+            let shown = (0..self.x.len()).filter(|&i| chart.holds([self.x[i], self.y[i], z(i)]));
             chart.markers(&look, shown.filter_map(|i| places[i]).collect(), marks);
         }
     }

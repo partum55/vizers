@@ -1,5 +1,6 @@
 //! Every line and letter of a figure.
 
+use super::bodies::Bodies;
 use super::limits::Limits;
 use super::measure::{
     Direct, Entry, Measure, SIDE_GAP, TICK_GAP, arrange, bar_label, end_label, entries, line_ends,
@@ -55,10 +56,7 @@ pub fn scene(figure: &Figure, style: &Style, limits: &[Limits]) -> Scene {
             limits,
             style,
             rect,
-            space: Space {
-                view: ax.view,
-                rect,
-            },
+            space: Space::new(ax.view, rect),
             m: &m,
         }
         .draw(&mut scene.shapes);
@@ -146,15 +144,19 @@ pub struct Chart<'a> {
 /// Where something is on the page, and the key to draw it by.
 pub type Place = (Point, f64);
 
-/// Shapes with the order to draw them in: what has the greater key is later, so it covers the rest.
+/// Shapes with the order to draw them in: what has the greater key is later, so it covers the rest. In space what is nearer
+/// does, and [`face`](Self::face), [`line`](Self::line) and [`marker`](Self::marker) tell what is in front part by part.
 #[derive(Debug, Default)]
-pub struct Marks(Vec<(f64, Shape)>);
+pub struct Marks {
+    flat: Vec<(f64, Shape)>,
+    pub(super) bodies: Bodies,
+}
 
 impl Marks {
     /// The key is the one that [`Chart::place`] gives, or the `zorder` in a flat chart.
     pub fn push(&mut self, key: f64, shape: Shape) {
         if !shape.path.is_empty() || shape.picture.is_some() {
-            self.0.push((key, shape));
+            self.flat.push((key, shape));
         }
     }
 }
@@ -192,11 +194,28 @@ impl Chart<'_> {
             }
             self.axis_line(&mut marks);
         }
-        for artist in self.ax.artists.iter().filter(|a| a.common().visible) {
-            artist.draw(self, &mut marks);
+        let mut artists: Vec<_> = self
+            .ax
+            .artists
+            .iter()
+            .filter(|a| a.common().visible)
+            .collect();
+        if !self.space.is_flat() {
+            // There depth decides, and this only where nothing is in front.
+            artists.sort_by(|a, b| a.common().zorder.total_cmp(&b.common().zorder));
         }
-        marks.0.sort_by(|a, b| a.0.total_cmp(&b.0));
-        out.extend(marks.0.into_iter().map(|m| m.1));
+        for artist in artists {
+            marks.next_layer();
+            artist.draw(self, &mut marks);
+            if !self.space.is_flat() {
+                for (key, shape) in std::mem::take(&mut marks.flat) {
+                    marks.bodies.flat(key, shape);
+                }
+            }
+        }
+        marks.flat.sort_by(|a, b| a.0.total_cmp(&b.0));
+        out.extend(marks.flat.into_iter().map(|m| m.1));
+        marks.bodies.into_shapes(out);
         let mut x = self.rect.right() + (self.m.margin[2] - self.sides_width());
         for &(i, width) in &self.m.sides {
             self.ax.artists[i].draw_side(self, Rect::new(x, self.rect.y, width, self.rect.h), out);
@@ -211,19 +230,13 @@ impl Chart<'_> {
 
     /// Where a point of the data is, and the key to draw it by. `None` for what is not finite.
     pub fn place(&self, v: [f64; 3], zorder: f64) -> Option<Place> {
-        let unit = [0, 1, 2].map(|i| self.limits.unit(i, v[i]));
-        unit.iter().all(|u| u.is_finite()).then(|| {
-            let placed = self.space.place(unit);
-            (
-                placed.point,
-                // A point on a line is as deep as the line: what comes later in a flat chart is a little nearer.
-                if self.space.is_flat() {
-                    zorder
-                } else {
-                    0.02 * zorder - placed.depth
-                },
-            )
-        })
+        let placed = self.space.place(self.unit(v)?);
+        let key = if self.space.is_flat() {
+            zorder
+        } else {
+            -placed.depth
+        };
+        Some((placed.point, key))
     }
 
     fn grid(&self, out: &mut Vec<Shape>) {
@@ -285,25 +298,44 @@ impl Chart<'_> {
     fn walls(&self, out: &mut Vec<Shape>) {
         let back = self.space.back_walls();
         let at = |unit: [f64; 3]| self.space.place(unit).point;
-        let mut path = Path::new();
-        for wall in 0..3 {
-            for (i, along) in [
-                ((wall + 1) % 3, (wall + 2) % 3),
-                ((wall + 2) % 3, (wall + 1) % 3),
-            ] {
-                for u in self.m.ticks[i].iter().map(|t| t.unit).chain([0.0, 1.0]) {
-                    let mut ends = [[0.0; 3]; 2];
-                    for (k, end) in ends.iter_mut().enumerate() {
-                        end[wall] = back[wall];
-                        end[i] = u;
-                        end[along] = k as f64;
-                    }
-                    path.extend(Path::segment(at(ends[0]), at(ends[1])));
+        // A line along one axis, at a place on the two others.
+        let along = |axis: usize, mut from: [f64; 3]| {
+            from[axis] = 0.0;
+            let mut to = from;
+            to[axis] = 1.0;
+            Path::segment(at(from), at(to))
+        };
+        let forced = [0, 1, 2].map(|i| self.ax.axis(i).grid == Some(true));
+        let faint = self.style.muted.fade(0.2);
+        for i in 0..3 {
+            let wanted = self.ax.axis(i).grid.unwrap_or(true);
+            let Some(color) = self.style.grid.or(forced[i].then_some(faint)) else {
+                continue;
+            };
+            let mut path = Path::new();
+            for t in self.m.ticks[i].iter().filter(|_| wanted) {
+                // Across the two walls that this axis lies in.
+                for wall in [(i + 1) % 3, (i + 2) % 3] {
+                    let mut from = back;
+                    from[i] = t.unit;
+                    path.extend(along(3 - i - wall, from));
                 }
             }
+            if !path.is_empty() {
+                out.push(Shape::stroked(path, Stroke::solid(color, 1.0)));
+            }
         }
-        let color = self.style.grid.unwrap_or(self.style.muted.fade(0.2));
-        out.push(Shape::stroked(path, Stroke::solid(color, 1.0)));
+        // Where the walls meet, and around the floor.
+        let mut corners = Path::new();
+        for i in 0..3 {
+            corners.extend(along(i, back));
+        }
+        corners.extend(along(0, [0.0, 1.0 - back[1], back[2]]));
+        corners.extend(along(1, [1.0 - back[0], 0.0, back[2]]));
+        out.push(Shape::stroked(
+            corners,
+            Stroke::solid(self.style.grid.unwrap_or(faint), 1.0),
+        ));
 
         let size = self.style.text_size;
         let middle = at([0.5; 3]);
@@ -314,32 +346,61 @@ impl Chart<'_> {
                 let (a, b) = ([back[0], 1.0 - back[1], 0.5], [1.0 - back[0], back[1], 0.5]);
                 edge = if at(a).x < at(b).x { a } else { b };
             }
-            edge[i] = 0.5;
-            let center = at(edge);
-            let (dx, dy) = (center.x - middle.x, center.y - middle.y);
-            let far = dx.hypot(dy).max(1e-9);
-            let out_by = |p: Point, d: f64| {
-                Point::new(p.x + dx / far * d, p.y + dy / far * d + CAP * size / 2.0)
+            let on_edge = |u: f64| {
+                let mut p = edge;
+                p[i] = u;
+                at(p)
             };
+            let (a, b, center) = (on_edge(0.0), on_edge(1.0), on_edge(0.5));
+            let (dx, dy) = (b.x - a.x, b.y - a.y);
+            let long = dx.hypot(dy);
+            // An edge that is seen from its end has no room for numbers.
+            if long < 3.0 * size {
+                continue;
+            }
+            // Away from the edge, on the side where the box is not.
+            let (mut nx, mut ny) = (-dy / long, dx / long);
+            if nx * (center.x - middle.x) + ny * (center.y - middle.y) < 0.0 {
+                (nx, ny) = (-nx, -ny);
+            }
+            let out_by = |p: Point, d: f64| Point::new(p.x + nx * d, p.y + ny * d);
+            // A word goes with its near side to the edge, so that at a corner the numbers of two edges part.
+            let (across, down) = ((nx * 2.5).clamp(-1.0, 1.0), (ny * 2.5).clamp(-1.0, 1.0));
+            let gap = 0.5 * size;
             let mut widest: f64 = 0.0;
+            let mut last: Option<(Point, f64)> = None;
             for t in &self.m.ticks[i] {
-                edge[i] = t.unit;
-                widest = widest.max(t.line.width);
-                write(
-                    out,
-                    &t.line,
-                    out_by(at(edge), 0.6 * size + t.line.width / 2.0),
-                    0.5,
-                    self.style.muted,
-                );
+                let (width, height) = (t.line.width, CAP * size);
+                let near = out_by(on_edge(t.unit), gap);
+                let p = Point::new(near.x + across * width / 2.0, near.y + down * height / 2.0);
+                // Far ends of a perspective have room for fewer numbers.
+                let touches = last.is_some_and(|(q, w)| {
+                    (p.x - q.x).abs() < (width + w) / 2.0 + 0.35 * size
+                        && (p.y - q.y).abs() < 1.15 * size
+                });
+                if touches {
+                    continue;
+                }
+                last = Some((p, width));
+                widest = widest.max((nx * across * width) + (ny * down * height));
+                let base = Point::new(p.x, p.y + height / 2.0);
+                write(out, &t.line, base, 0.5, self.style.muted);
             }
             if let Some(label) = &self.m.label[i] {
-                let turn = if i == 2 { 90.0 } else { 0.0 };
-                let room = 1.6 * size + widest + if i == 2 { 0.0 } else { label.width / 4.0 };
+                // Along the edge: that of the heights reads up, and the others from left to right.
+                let (rx, ry) = if (i == 2 && dy > 0.0) || (i < 2 && dx < 0.0) {
+                    (-dx, -dy)
+                } else {
+                    (dx, dy)
+                };
+                let turn = (-ry).atan2(rx).to_degrees();
+                let (sin, cos) = turn.to_radians().sin_cos();
+                let p = out_by(center, gap + widest + gap + CAP * size / 2.0);
+                let half = CAP * size / 2.0;
                 write_turned(
                     out,
                     label,
-                    out_by(center, room),
+                    Point::new(p.x + half * sin, p.y + half * cos),
                     0.5,
                     self.style.muted,
                     turn,
@@ -368,7 +429,7 @@ impl Chart<'_> {
         .fade(common.alpha)
     }
 
-    /// Whether a point is inside the limits. Nothing is cut off a 3D chart.
+    /// Whether a point is inside the limits of a flat chart. In space, ask [`holds`](Self::holds).
     pub fn shown(&self, x: f64, y: f64) -> bool {
         !self.space.is_flat() || (self.limits.holds(0, x) && self.limits.holds(1, y))
     }
@@ -404,9 +465,7 @@ impl Chart<'_> {
     /// Markers at many places, as [`place`](Self::place) gives them.
     pub fn markers(&self, look: &MarkerLook, places: Vec<Place>, marks: &mut Marks) {
         if !self.space.is_flat() {
-            places
-                .into_iter()
-                .for_each(|(p, key)| marks.push(key, look.at(vec![p])));
+            places.into_iter().for_each(|p| marks.marker(p, look));
         } else if let Some(&(_, key)) = places.first() {
             marks.push(key, look.at(places.into_iter().map(|p| p.0).collect()));
         }
