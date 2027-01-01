@@ -250,6 +250,45 @@ def test_what_plot_says_of_a_table():
     assert line.get_label() == "size"
 
 
+KINDS = [
+    "bool",
+    "int8",
+    "int16",
+    "int32",
+    "int64",
+    "uint8",
+    "uint16",
+    "uint32",
+    "uint64",
+    "float16",
+    "float32",
+    "float64",
+]
+KINDS += ["datetime64[D]", "datetime64[s]", "datetime64[ns]", "timedelta64[h]"]
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_arrays_of_every_kind(kind):
+    """Of numers as of NumPy, and as the same numbers in a list."""
+    row = np.array([0, 1, 1, 0, 1, 0]).astype(kind)
+    ours = nm.asarray(row)
+    assert str(ours.dtype) == str(row.dtype)
+    charts = [lambda ax, y: ax.plot(y), lambda ax, y: ax.scatter(range(6), y)]
+    if row.dtype.kind not in "mM":
+        charts.append(lambda ax, y: ax.imshow(y.reshape(2, 3)))
+        assert plt.plot(ours)[0].get_ydata().tolist() == [0, 1, 1, 0, 1, 0]
+    if row.dtype.kind == "M":
+        charts.append(lambda ax, y: ax.bar(y[:2], [1, 2]))
+    else:
+        charts.append(lambda ax, y: ax.bar(range(6), y))
+    for draw in charts:
+        picture = drawn(lambda ax, draw=draw: draw(ax, ours))
+        assert picture == drawn(lambda ax, draw=draw: draw(ax, row))
+        masks = (nm.ma.array(ours, mask=False), np.ma.array(row, mask=False))
+        for masked in masks:  # a mask that hides nothing changes nothing
+            assert picture == drawn(lambda ax, draw=draw, masked=masked: draw(ax, masked))
+
+
 @pytest.mark.parametrize("module", [np.ma, nm.ma])
 def test_hidden_values_in_a_list(module):
     found = plt.plot([1, module.masked, 3])[0].get_ydata().tolist()

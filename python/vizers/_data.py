@@ -45,7 +45,7 @@ def values(data):
         data = [math.nan if v is None else float(v) for v in items]
     elif kind in ("M", "m"):
         return _moments.from_array(data)
-    elif kind == "b" and hasattr(data, "to_numpy"):  # of pandas, where some may be neither true nor false
+    elif kind == "b" and type(data).__module__.startswith("pandas"):  # some may be neither true nor false
         data = data.to_numpy("float64", na_value=math.nan)
     elif kind == "c":
         raise TypeError("complex numbers have no place on an axis")
