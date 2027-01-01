@@ -219,6 +219,13 @@ impl Figure {
         Ok(added(ax))
     }
 
+    fn data3(&mut self, ax: usize, artist: usize) -> PyResult<(Vec<f64>, Vec<f64>, Vec<f64>)> {
+        let line = self.axes(ax)?.artist::<Line>(artist);
+        let line = line.ok_or_else(|| PyValueError::new_err("this is no line"))?;
+        let z = line.z.clone().unwrap_or_else(|| vec![0.0; line.x.len()]);
+        Ok((line.x.clone(), line.y.clone(), z))
+    }
+
     fn scatter3(&mut self, ax: usize, x: Values, y: Values, z: Values) -> PyResult<usize> {
         let ax = self.axes(ax)?;
         ax.scatter3(x.0, y.0, z.0).map_err(wrong)?;

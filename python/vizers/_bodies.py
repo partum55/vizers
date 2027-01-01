@@ -162,6 +162,9 @@ class Line3D(Line2D):
         x, y, z = data[0] if len(data) == 1 else data
         self._put("data3", (numbers(x), numbers(y), numbers(z)))
 
+    def get_data_3d(self):
+        return tuple(numbers(row) for row in self.figure._core.data3(self.axes._index, self._index))
+
 
 class Path3DCollection(PathCollection):
     """The points of a scatter."""
