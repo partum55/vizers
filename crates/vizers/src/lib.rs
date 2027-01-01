@@ -43,13 +43,14 @@ mod written;
 pub use animation::{Animation, Film, Frame, Transition, frames};
 pub use arrow::{Arrow, Body, Tip, Way};
 pub use artists::{
-    Across, Area, ArrowKey, Arrows, Artist, BarLabels, BarOf, BarPlace, Barbs, Bars, Bars3, Blend,
-    Boxes, ColorBar, Colors, Common, Contours, Edge, Endless, ErrorBars, Events, Every, Faces,
-    Ground, Guide, Heat, Hexes, HistKind, HistLook, KeyGround, KeySide, Length, Levels, Line,
-    LineLabels, LineLook, Mesh, Object, Panel, PanelShape, Patch, Patches, Pie, PieLabels, Pivot,
-    Pointer, Reading, Reduce, Scatter, Scope, Segments, Shaded, Shades, SharedBar, Sheet, Side,
-    Sides, Spot, Stairs, Stand, Stems, Strands, Streams, Surface, Table, TableCell, TablePlace,
-    Text, Toward, Up, Violins, Wedge, WedgeWords, Wires,
+    Across, Area, ArrowHead, ArrowKey, Arrows, Artist, BarLabels, BarOf, BarPlace, Barbs, Bars,
+    Bars3, Blend, BoxPart, Boxes, ColorBar, Colors, Common, Contours, Edge, Endless, ErrorBars,
+    Events, Every, Faces, Ground, Guide, Heat, Hexes, HistKind, HistLook, KeyGround, KeySide,
+    Length, Levels, Line, LineLabels, LineLook, Mesh, Object, Panel, PanelShape, Patch, Patches,
+    Pie, PieLabels, Pivot, Pointer, Reading, Reduce, Scatter, Scope, Segments, Shaded, Shades,
+    Shadow, SharedBar, Sheet, Side, Sides, Spot, Stairs, Stand, Stems, Strands, Streams, Surface,
+    Table, TableCell, TablePlace, Text, Toward, Unit, Up, ViolinPart, Violins, Wedge, WedgeWords,
+    Wires, grid_places,
 };
 pub use axes::{Align, Axes, Cell, Corner, Inset, Places, Site};
 pub use axis::{Axis, Ticks};

@@ -25,14 +25,72 @@ pub struct Arrows {
     pub along_axes: bool,
     pub pivot: Pivot,
     pub color: Option<Paint>,
-    /// Of the shaft, as a part of the width of the chart; `None` leaves it to the style.
-    pub width: Option<f64>,
+    /// Of the shaft, in these units; `None` leaves it to the style.
+    pub width: Option<(f64, Unit)>,
+    pub head: ArrowHead,
+    /// Where each points, in degrees against the clock, in place of what `u` and `v` say. One is for all.
+    pub turns: Vec<f64>,
     /// A number for each arrow that decides its colour.
     numbers: Option<Vec<f64>>,
     shades: Shades,
     /// Arrows beside the chart that say how long one of a known size is.
     pub keys: Vec<ArrowKey>,
     pub common: Common,
+}
+
+/// What a width is counted in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Unit {
+    /// The width of the chart.
+    #[default]
+    Width,
+    Height,
+    Inch,
+    /// One of the `x` axis.
+    X,
+    Y,
+    /// Of both, along the diagonal.
+    Both,
+}
+
+impl Unit {
+    /// One of it in points, on a chart of `w` by `h`.
+    fn points(self, limits: &Limits, (w, h): (f64, f64)) -> f64 {
+        let long = |axis: usize| (limits.ends[axis].1 - limits.ends[axis].0).abs();
+        match self {
+            Self::Width => w,
+            Self::Height => h,
+            Self::Inch => 72.0,
+            Self::X => w / long(0),
+            Self::Y => h / long(1),
+            Self::Both => w.hypot(h) / long(0).hypot(long(1)),
+        }
+    }
+}
+
+/// The size of a head, in widths of the shaft.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ArrowHead {
+    pub width: f64,
+    pub length: f64,
+    /// How long it is where it meets the shaft: less than `length` makes barbs.
+    pub neck: f64,
+    /// An arrow whose shaft would be shorter than this is smaller as a whole.
+    pub least_shaft: f64,
+    /// An arrow shorter than this is a dot.
+    pub least: f64,
+}
+
+impl Default for ArrowHead {
+    fn default() -> Self {
+        Self {
+            width: 3.4,
+            length: 4.0,
+            neck: 4.0,
+            least_shaft: 1.0,
+            least: 1.0,
+        }
+    }
 }
 
 /// How long an arrow is.
@@ -48,6 +106,9 @@ pub enum Length {
     /// ... as the chart is high.
     PerHeight(f64),
     PerInch(f64),
+    /// ... as one unit of the `x` axis, and of the `y` axis.
+    PerX(f64),
+    PerY(f64),
 }
 
 /// Which part of an arrow is at its place.
@@ -162,6 +223,8 @@ impl Arrows {
             Length::PerWidth(scale) => w * size / scale,
             Length::PerHeight(scale) => h * size / scale,
             Length::PerInch(scale) => 72.0 * size / scale,
+            Length::PerX(scale) => Unit::X.points(limits, (w, h)) * size / scale,
+            Length::PerY(scale) => Unit::Y.points(limits, (w, h)) * size / scale,
         }
     }
 
@@ -231,8 +294,14 @@ impl Arrows {
             Length::PerWidth(scale) => rect.w * size / scale,
             Length::PerHeight(scale) => rect.h * size / scale,
             Length::PerInch(scale) => 72.0 * size / scale,
+            Length::PerX(scale) => Unit::X.points(chart.limits, (rect.w, rect.h)) * size / scale,
+            Length::PerY(scale) => Unit::Y.points(chart.limits, (rect.w, rect.h)) * size / scale,
         };
-        let way = if self.along_axes {
+        let turn = self.turns.get(i).or(self.turns.first()).copied();
+        let way = if let Some(turn) = turn {
+            let (sin, cos) = turn.to_radians().sin_cos();
+            Point::new(cos, -sin)
+        } else if self.along_axes {
             page(1.0)?
         } else {
             Point::new(u, -v)
@@ -246,14 +315,14 @@ impl Arrows {
 }
 
 /// An arrow from `tail`, or a dot if it is too short for one.
-fn arrow(tail: Point, by: Point, width: f64) -> Path {
+fn arrow(tail: Point, by: Point, width: f64, head: &ArrowHead) -> Path {
     let length = by.x.hypot(by.y);
-    if length < width {
+    if length < head.least * width {
         return Path::circle(width * 0.6).translated(tail.x, tail.y);
     }
     // Short arrows are small as a whole.
-    let w = width.min(length / 5.0);
-    let (head, side) = (4.0 * w, 1.7 * w);
+    let w = width.min(length / (head.length + head.least_shaft));
+    let side = head.width / 2.0 * w;
     let (ux, uy) = (by.x / length, by.y / length);
     let at = |along: f64, across: f64| {
         Point::new(
@@ -261,13 +330,13 @@ fn arrow(tail: Point, by: Point, width: f64) -> Path {
             tail.y + along * uy + across * ux,
         )
     };
-    let neck = length - head;
+    let (back, neck) = (length - head.length * w, length - head.neck * w);
     Path::polygon(&[
         at(0.0, w / 2.0),
         at(neck, w / 2.0),
-        at(neck, side),
+        at(back, side),
         at(length, 0.0),
-        at(neck, -side),
+        at(back, -side),
         at(neck, -w / 2.0),
         at(0.0, -w / 2.0),
     ])
@@ -318,6 +387,8 @@ impl Axes {
             pivot,
             color,
             width,
+            head: ArrowHead::default(),
+            turns: Vec::new(),
             numbers,
             shades: Shades::for_marks(&[])?,
             keys: Vec::new(),
@@ -395,7 +466,9 @@ impl Artist for Arrows {
         let longest = sizes.filter(|s| s.is_finite()).fold(0.0, f64::max);
         let width = self
             .width
-            .map_or(chart.style.line_width * 0.7, |w| w * chart.rect.w);
+            .map_or(chart.style.line_width * 0.7, |(w, unit)| {
+                w * unit.points(chart.limits, (chart.rect.w, chart.rect.h))
+            });
         let map = self.shades.map(chart.style);
         for i in (0..self.x.len()).filter(|&i| chart.shown(self.x[i], self.y[i])) {
             let Some((at, key)) = chart.place([self.x[i], self.y[i], 0.0], self.common.zorder)
@@ -420,7 +493,10 @@ impl Artist for Arrows {
                     .fade(self.common.alpha),
                 None => chart.color(self.color, &self.common),
             };
-            marks.push(key, Shape::filled(arrow(tail, by, width), color));
+            marks.push(
+                key,
+                Shape::filled(arrow(tail, by, width, &self.head), color),
+            );
         }
         for key in self.keys.iter().filter(|_| chart.space.is_flat()) {
             let r = chart.rect;
@@ -433,7 +509,10 @@ impl Artist for Arrows {
             };
             let tail = Point::new(r.x + tail.x, r.y + tail.y);
             let order = self.common.zorder + 0.5;
-            marks.push(order, Shape::filled(arrow(tail, by, width), color));
+            marks.push(
+                order,
+                Shape::filled(arrow(tail, by, width, &self.head), color),
+            );
             let ink = key.font.paint(chart.style.muted, chart.style);
             if let Some(words) = line.shape(ink) {
                 marks.push(
@@ -452,7 +531,7 @@ impl Artist for Arrows {
         let tail = Point::new(area.x, area.y + area.h / 2.0);
         let by = Point::new(area.w, 0.0);
         out.push(Shape::filled(
-            arrow(tail, by, chart.style.line_width * 0.7),
+            arrow(tail, by, chart.style.line_width * 0.7, &self.head),
             color,
         ));
     }

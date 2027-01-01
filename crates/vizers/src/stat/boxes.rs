@@ -34,6 +34,31 @@ pub struct BoxStats {
     pub outliers: Vec<f64>,
 }
 
+/// Where the medians of 95% of samples drawn again from the data are, for a notch. The same data gives the same answer.
+pub fn median_again(data: &[f64], times: usize) -> Option<(f64, f64)> {
+    let data = finite(data);
+    if data.is_empty() || times == 0 {
+        return None;
+    }
+    // Marsaglia's xorshift, which is random enough to draw with.
+    let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+    let mut draw = || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        data[((u128::from(state) * data.len() as u128) >> 64) as usize]
+    };
+    let mut medians: Vec<f64> = (0..times)
+        .map(|_| {
+            let mut sample: Vec<f64> = data.iter().map(|_| draw()).collect();
+            sample.sort_by(f64::total_cmp);
+            quantile(&sample, 0.5)
+        })
+        .collect();
+    medians.sort_by(f64::total_cmp);
+    Some((quantile(&medians, 0.025), quantile(&medians, 0.975)))
+}
+
 /// The statistics of one group, or `None` when it has no finite value. Values that are not finite are left out.
 pub fn box_stats(data: &[f64], whiskers: Whiskers) -> Result<Option<BoxStats>> {
     match whiskers {
@@ -98,6 +123,18 @@ mod tests {
         assert_eq!((s.whisker_low, s.whisker_high), (1.0, 9.0));
         assert_eq!(s.outliers, [-20.0, 30.0]);
         assert_eq!(s.mean, 4.25);
+    }
+
+    #[test]
+    fn medians_drawn_again_are_about_the_median() {
+        let data: Vec<f64> = (0..400).map(|i| f64::from(i) / 4.0).collect();
+        let (low, high) = median_again(&data, 2000).unwrap();
+        // The median of n even values strays by about 1.25 deviations over the root of n.
+        assert!(
+            (low - (49.9 - 1.96 * 2.5)).abs() < 1.5 && (high - (49.9 + 1.96 * 2.5)).abs() < 1.5
+        );
+        assert_eq!(median_again(&data, 2000), Some((low, high)));
+        assert_eq!(median_again(&[f64::NAN], 9), None);
     }
 
     #[test]

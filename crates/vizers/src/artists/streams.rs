@@ -25,6 +25,8 @@ pub struct Streams {
     /// How many heads each line has, and how large they are beside the usual ones.
     pub heads: usize,
     pub head_size: f64,
+    /// Whether the heads are two lines, and not full.
+    pub open_heads: bool,
     /// Numbers on the grid that decide the colours.
     numbers: Option<Matrix>,
     shades: Shades,
@@ -72,7 +74,7 @@ impl Streams {
 }
 
 /// The head of an arrow that goes to `way`, with its middle at `at`.
-fn head(at: Point, way: Point, size: f64) -> Option<Path> {
+fn head(at: Point, way: Point, size: f64, open: bool) -> Option<Path> {
     let long = way.x.hypot(way.y);
     if long.is_nan() || long < 1e-9 {
         return None;
@@ -84,6 +86,11 @@ fn head(at: Point, way: Point, size: f64) -> Option<Path> {
             at.y + size * (along * uy + across * ux),
         )
     };
+    if open {
+        let mut path = Path::new();
+        path.line_through(&[corner(-0.45, 0.42), corner(0.55, 0.0), corner(-0.45, -0.42)]);
+        return Some(path);
+    }
     Some(Path::polygon(&[
         corner(0.55, 0.0),
         corner(-0.45, 0.42),
@@ -115,6 +122,7 @@ impl Axes {
             widths,
             heads: 1,
             head_size: 1.0,
+            open_heads: false,
             numbers,
             shades: Shades::plain(),
             common,
@@ -245,14 +253,18 @@ impl Artist for Streams {
                 let middle = Point::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
                 let (color, width) = looks[i - 1];
                 let size = (4.5 + 2.2 * width) * self.head_size;
-                if let Some(path) = head(middle, Point::new(b.x - a.x, b.y - a.y), size) {
-                    marks.push(
-                        key,
-                        Shape {
-                            clip,
-                            ..Shape::filled(path, color)
-                        },
-                    );
+                if let Some(path) = head(
+                    middle,
+                    Point::new(b.x - a.x, b.y - a.y),
+                    size,
+                    self.open_heads,
+                ) {
+                    let shape = if self.open_heads {
+                        Shape::stroked(path, Stroke::solid(color, width))
+                    } else {
+                        Shape::filled(path, color)
+                    };
+                    marks.push(key, Shape { clip, ..shape });
                 }
             }
         }
@@ -268,7 +280,7 @@ impl Artist for Streams {
         let line = Path::segment(Point::new(area.x, y), Point::new(area.right(), y));
         out.push(Shape::stroked(line, Stroke::solid(color, width)));
         let middle = Point::new(area.x + area.w / 2.0, y);
-        if let Some(path) = head(middle, Point::new(1.0, 0.0), 4.5 + 2.2 * width) {
+        if let Some(path) = head(middle, Point::new(1.0, 0.0), 4.5 + 2.2 * width, false) {
             out.push(Shape::filled(path, color));
         }
     }

@@ -6,7 +6,8 @@ use pyo3::types::PyDict;
 use vizers::{
     Area, Arrows, Artist, BarLabels, Bars, Boxes, Color, Contours, Endless, ErrorBars, Guide,
     Hatch, KeyGround, KeySide, Line, MarkerStyle, Paint, Patch, Patches, PieLabels, Pointer,
-    Scatter, Segments, Stems, Table, TableCell, TablePlace, Toward, Violins, Wedge, Written,
+    Scatter, Segments, Stairs, Stems, Table, TableCell, TablePlace, Toward, Violins, Wedge,
+    Written,
 };
 
 use crate::convert::{Floats, Painted, Values, dash, fixed, paints, size, wrong};
@@ -93,6 +94,8 @@ pub fn patterns(
     } else if let Some(a) = artist.get_mut::<Patches>() {
         a.hatch = hatch(value)?;
     } else if let Some(a) = artist.get_mut::<Patch>() {
+        a.hatch = hatch(value)?;
+    } else if let Some(a) = artist.get_mut::<Stairs>() {
         a.hatch = hatch(value)?;
     } else {
         return Ok(false);

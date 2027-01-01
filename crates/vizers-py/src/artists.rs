@@ -108,6 +108,7 @@ fn scatter(
         "colors" => drop_ref(a.colors(paints(value)?).map_err(wrong)?),
         "numbers" => drop_ref(a.set_numbers(value.extract::<Floats>()?.0).map_err(wrong)?),
         "sizes" => drop_ref(a.sizes(value.extract::<Floats>()?.0).map_err(wrong)?),
+        "alphas" => drop_ref(a.set_alphas(value.extract::<Floats>()?.0).map_err(wrong)?),
         "marker" => a.marker = Some(marker(value)?),
         "edge" => a.edge = Some(fixed(value)?),
         "edge_width" => a.edge_width = Some(size(value)?),

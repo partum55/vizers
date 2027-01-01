@@ -223,6 +223,8 @@ class ScalarMappable(Artist):
         return self._bar
 
     def _put(self, key, value):
+        if key == "alpha" and many(value):
+            key, value = "alphas", numbers(value).reshape(-1)
         super()._put(key, value)
         if key == "numbers":
             self._mapped = True

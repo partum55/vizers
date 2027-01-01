@@ -18,6 +18,8 @@ pub struct Grid<'a> {
     z: &'a [f64],
     /// Whether no value is missing.
     whole: bool,
+    /// Whether a cell with one corner missing counts as a triangle, and not as missing too.
+    pub corners: bool,
 }
 
 /// One curve. A closed one does not repeat its first point.
@@ -172,6 +174,7 @@ impl<'a> Grid<'a> {
             y,
             z,
             whole: z.iter().all(|v| v.is_finite()),
+            corners: true,
         })
     }
 
@@ -203,7 +206,8 @@ impl<'a> Grid<'a> {
         }
         let i = row * self.cols + col;
         let corners = [i, i + 1, i + self.cols, i + self.cols + 1];
-        corners.iter().filter(|c| self.z[**c].is_finite()).count() >= 3
+        corners.iter().filter(|c| self.z[**c].is_finite()).count()
+            >= if self.corners { 3 } else { 4 }
     }
 
     fn walk(&self, low: f64, high: f64, pieces: &mut Vec<(u64, u64)>, outline: bool) {
@@ -218,7 +222,7 @@ impl<'a> Grid<'a> {
                 } else {
                     values.iter().filter(|v| !v.is_finite()).count()
                 };
-                if missing > 1 {
+                if missing > usize::from(self.corners) {
                     continue;
                 }
                 let (min, max) = values

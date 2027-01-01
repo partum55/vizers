@@ -38,6 +38,8 @@ pub struct Contours {
     pub negative_dash: Dash,
     /// Of each line, in turn, in place of `dash`.
     pub dashes: Vec<Dash>,
+    /// Whether a cell of the grid with one value missing is cut off at the corner, and not left out.
+    pub corners: bool,
     /// Patterns for the bands, in turn.
     pub hatches: Vec<Option<Hatch>>,
     /// Numbers on the lines, if there are any.
@@ -158,7 +160,8 @@ impl Contours {
         if let Some(triangles) = &self.triangles {
             return Some(Box::new(Sloped::new(triangles, &self.z.values)));
         }
-        let grid = Grid::new(&self.x, &self.y, &self.z).ok()?;
+        let mut grid = Grid::new(&self.x, &self.y, &self.z).ok()?;
+        grid.corners = self.corners;
         Some(Box::new(grid))
     }
 
@@ -637,6 +640,36 @@ fn find_gap(
     })
 }
 
+/// Where the columns and the rows of a matrix without places are. With `like_image` they are the middles of the cells of an
+/// `imshow`: by itself from 0, and with the first row on top or not. Otherwise they are the corners of the grid.
+pub fn grid_places(
+    (rows, cols): (usize, usize),
+    extent: Option<[f64; 4]>,
+    like_image: Option<bool>,
+) -> (Vec<f64>, Vec<f64>) {
+    let (wide, high) = (cols as f64, rows as f64);
+    let steps = |n: usize| (0..n).map(|i| i as f64);
+    let Some(down) = like_image else {
+        let [l, r, b, t] = extent.unwrap_or([0.0, wide - 1.0, 0.0, high - 1.0]);
+        let along = |lo: f64, hi: f64, n: usize| {
+            let step = (hi - lo) / (n.max(2) - 1) as f64;
+            steps(n).map(move |i| lo + i * step).collect()
+        };
+        return (along(l, r, cols), along(b, t, rows));
+    };
+    let [l, r, b, t] = extent.unwrap_or([0.0, wide, 0.0, high]);
+    let along = |lo: f64, hi: f64, n: usize| -> Vec<f64> {
+        steps(n)
+            .map(|i| lo + (i + 0.5) * (hi - lo) / n as f64)
+            .collect()
+    };
+    let mut y = along(b, t, rows);
+    if down {
+        y.reverse();
+    }
+    (along(l, r, cols), y)
+}
+
 impl Axes {
     /// Lines along which `z` has the same value. `x` and `y` have one value for each column and row, or as many as `z`.
     pub fn contour(&mut self, x: &[f64], y: &[f64], z: impl Into<Matrix>) -> Result<&mut Contours> {
@@ -738,6 +771,7 @@ impl Axes {
             dash: None,
             negative_dash: Dash::Dashed,
             dashes: Vec::new(),
+            corners: true,
             hatches: Vec::new(),
             labels: None,
             stand: None,

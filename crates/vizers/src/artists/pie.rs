@@ -44,6 +44,7 @@ pub struct Pie {
     pub share_distance: Option<f64>,
     /// Patterns for the wedges, in turn.
     pub hatches: Vec<Option<Hatch>>,
+    pub shadow: Option<Shadow>,
     pub name_font: Font,
     pub share_font: Font,
     /// Whether words go along their wedges, out from the middle.
@@ -69,6 +70,7 @@ impl Pie {
             name_distance: Some(1.1),
             share_distance: None,
             hatches: Vec::new(),
+            shadow: None,
             name_font: Font::default(),
             share_font: Font::default(),
             turned: false,
@@ -112,12 +114,33 @@ pub struct Wedge {
     pub edge: Option<(Color, f64)>,
     pub dash: Dash,
     pub hatch: Option<Hatch>,
+    pub shadow: Option<Shadow>,
     /// Whether a line in the colour of the slide parts it from its neighbours.
     pub parted: bool,
     pub common: Common,
 }
 
 common_setters!(Wedge);
+
+/// A copy of a wedge behind all of them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shadow {
+    /// How far it is moved, in units of the axes.
+    pub by: [f64; 2],
+    /// From 0 for the colour of the wedge to 1 for black.
+    pub dark: f64,
+    pub alpha: f64,
+}
+
+impl Default for Shadow {
+    fn default() -> Self {
+        Self {
+            by: [-0.02, -0.02],
+            dark: 0.7,
+            alpha: 0.5,
+        }
+    }
+}
 
 /// Everything that is written on a pie and around it.
 #[derive(Clone, Debug, PartialEq)]
@@ -259,6 +282,7 @@ impl Axes {
                 color: (!pie.colors.is_empty()).then(|| pie.colors[i % pie.colors.len()]),
                 edge: pie.edge,
                 dash: Dash::Solid,
+                shadow: pie.shadow,
                 hatch: pie
                     .hatches
                     .get(i % pie.hatches.len().max(1))
@@ -432,6 +456,14 @@ impl Artist for Wedge {
             dash: self.dash.lengths(width),
             ..Stroke::solid(color.fade(self.common.alpha), width)
         });
+        if let Some(shadow) = self.shadow {
+            let there = |p: [f64; 2]| place([p[0] + shadow.by[0], p[1] + shadow.by[1]]);
+            let dark = |v: u8| (f64::from(v) * (1.0 - shadow.dark)).round() as u8;
+            let Color { r, g, b, a } = color;
+            let (r, g, b) = (dark(r), dark(g), dark(b));
+            let shade = Color { r, g, b, a }.fade(shadow.alpha);
+            marks.push(key - 0.1, Shape::filled(self.outline(there), shade));
+        }
         let hatch = self.hatch.as_ref();
         marks.area(key, &self.outline(place), color, edge, hatch, clip, chart);
         if self.parted && self.edge.is_none_or(|e| e.0.a == 0) {

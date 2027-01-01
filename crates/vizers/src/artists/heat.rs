@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use super::blend::Blend;
 use super::scale::{Shaded, Shades};
 use super::{Artist, Colors, Common, Scope, common_setters};
 use crate::axes::Axes;
@@ -23,24 +24,18 @@ pub struct Heat {
     colors: Option<Vec<Color>>,
     cells: Cells,
     pub blend: Blend,
+    /// How many cells away a cell counts for [`Blend::Sinc`], [`Blend::Lanczos`] and [`Blend::Blackman`].
+    pub reach: f64,
+    /// Whether colours are blended, and not the numbers that they come from.
+    pub blend_colors: bool,
+    /// How solid each cell is, in place of one for all.
+    alphas: Vec<f64>,
     /// The colour of lines between the cells, and their width in points.
     pub edge: Option<(Color, f64)>,
     /// Whether the numbers are written into the cells, if they fit; `None` leaves it to the style.
     pub values: Option<bool>,
     shades: Shades,
     pub common: Common,
-}
-
-/// How cells that are larger than a pixel are filled.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Blend {
-    /// Each in its own colour.
-    #[default]
-    None,
-    /// On straight lines between the middles of cells.
-    Linear,
-    /// On smooth curves between them.
-    Cubic,
 }
 
 /// Where the cells are.
@@ -82,6 +77,19 @@ impl Heat {
         Ok(())
     }
 
+    /// How solid each cell is, or nothing for one that is the same for all.
+    pub fn set_alphas(&mut self, alphas: Vec<f64>) -> Result<&mut Self> {
+        if !alphas.is_empty() && alphas.len() != self.z.values.len() {
+            return Err(Error::value(format!(
+                "{} cells need as many alphas, not {}",
+                self.z.values.len(),
+                alphas.len()
+            )));
+        }
+        self.alphas = alphas;
+        Ok(self)
+    }
+
     /// The corners of a cell: left bottom, right bottom, right top, left top if both axes go up.
     fn corners(&self, row: usize, col: usize) -> [[f64; 2]; 4] {
         let around = [
@@ -104,15 +112,17 @@ impl Heat {
     }
 
     fn cell_colors(&self, style: &Style) -> Vec<Color> {
+        let alpha = |i: usize| self.alphas.get(i).copied().unwrap_or(self.common.alpha);
         if let Some(colors) = &self.colors {
-            return colors.iter().map(|c| c.fade(self.common.alpha)).collect();
+            let colors = colors.iter().enumerate();
+            return colors.map(|(i, c)| c.fade(alpha(i))).collect();
         }
         let map = self.shades.map(style);
-        let color = |v: &f64| {
-            map.at(self.shades.fitted().apply(*v))
-                .fade(self.common.alpha)
-        };
-        self.z.values.iter().map(color).collect()
+        let fitted = self.shades.fitted();
+        let values = self.z.values.iter().enumerate();
+        values
+            .map(|(i, v)| map.at(fitted.apply(*v)).fade(alpha(i)))
+            .collect()
     }
 
     /// The cells as pixels, `wide` by `high` at most if they are blended or smaller than that.
@@ -124,7 +134,10 @@ impl Heat {
         if (w, h) == (cols, rows) {
             return (w, h, self.cell_colors(style));
         }
-        let (across, down) = (weights(cols, w, self.blend), weights(rows, h, self.blend));
+        let (across, down) = (
+            weights(cols, w, self.blend, self.reach),
+            weights(rows, h, self.blend, self.reach),
+        );
         // Numbers are blended and then coloured. A gap stays a gap, and does not spread.
         let mix = |channel: &dyn Fn(usize) -> f64, x: usize, y: usize| {
             let (mut sum, mut all) = (0.0, 0.0);
@@ -140,7 +153,10 @@ impl Heat {
             if all > 0.5 { sum / all } else { f64::NAN }
         };
         let places = (0..h).flat_map(|y| (0..w).map(move |x| (x, y)));
-        let pixels = if let Some(colors) = &self.colors {
+        // Cells that are not all as solid are blended as colours, and so are those that have no numbers.
+        let own = (self.colors.is_some() || self.blend_colors || !self.alphas.is_empty())
+            .then(|| self.cell_colors(style));
+        let pixels = if let Some(colors) = &own {
             let byte = |v: f64| v.round().clamp(0.0, 255.0) as u8;
             let color = |(x, y)| Color {
                 r: byte(mix(&|i| f64::from(colors[i].r), x, y)),
@@ -148,7 +164,7 @@ impl Heat {
                 b: byte(mix(&|i| f64::from(colors[i].b), x, y)),
                 a: byte(mix(&|i| f64::from(colors[i].a), x, y)),
             };
-            places.map(|p| color(p).fade(self.common.alpha)).collect()
+            places.map(color).collect()
         } else {
             let (map, norm) = (self.shades.map(style), self.shades.fitted());
             let color = |(x, y)| map.at(norm.apply(mix(&|i| self.z.values[i], x, y)));
@@ -345,7 +361,7 @@ fn pull(quad: [Point; 4], by: f64, sides: [bool; 4]) -> [Point; 4] {
 }
 
 /// Which of `from` cells each of `to` pixels is made of, and how much of each.
-fn weights(from: usize, to: usize, blend: Blend) -> Vec<Vec<(usize, f64)>> {
+fn weights(from: usize, to: usize, blend: Blend, wide: f64) -> Vec<Vec<(usize, f64)>> {
     let scale = from as f64 / to as f64;
     let last = from as i64 - 1;
     let one = |i: usize| {
@@ -359,20 +375,17 @@ fn weights(from: usize, to: usize, blend: Blend) -> Vec<Vec<(usize, f64)>> {
                 .collect();
         }
         let at = (i as f64 + 0.5) * scale - 0.5;
-        let (low, t) = (at.floor() as i64, at - at.floor());
-        let near: Vec<(i64, f64)> = match blend {
-            Blend::None => vec![((at + 0.5).floor() as i64, 1.0)],
-            Blend::Linear => vec![(low, 1.0 - t), (low + 1, t)],
-            // Catmull and Rom's curve through the middles.
-            Blend::Cubic => vec![
-                (low - 1, ((2.0 - t) * t - 1.0) * t / 2.0),
-                (low, ((3.0 * t - 5.0) * t * t + 2.0) / 2.0),
-                (low + 1, ((4.0 - 3.0 * t) * t + 1.0) * t / 2.0),
-                (low + 2, (t - 1.0) * t * t / 2.0),
-            ],
-        };
+        if blend == Blend::None {
+            return vec![(((at + 0.5).floor() as i64).clamp(0, last) as usize, 1.0)];
+        }
+        let reach = blend.reach(wide);
+        let near = (at - reach).ceil() as i64..=(at + reach).floor() as i64;
+        let near: Vec<(i64, f64)> = near
+            .map(|c| (c, blend.weight(at - c as f64, wide)))
+            .collect();
+        let all: f64 = near.iter().map(|w| w.1).sum();
         near.into_iter()
-            .map(|(c, w)| (c.clamp(0, last) as usize, w))
+            .map(|(c, w)| (c.clamp(0, last) as usize, w / all))
             .collect()
     };
     (0..to).map(one).collect()
@@ -537,6 +550,9 @@ impl Axes {
             colors,
             cells,
             blend,
+            reach: 4.0,
+            blend_colors: false,
+            alphas: Vec::new(),
             edge,
             values,
             shades,
@@ -664,14 +680,14 @@ mod tests {
     fn pixels_take_all_of_what_they_cover() {
         for (from, to) in [(7, 3), (3, 7), (5, 5), (100, 33)] {
             for blend in [Blend::None, Blend::Linear, Blend::Cubic] {
-                for cells in weights(from, to, blend) {
+                for cells in weights(from, to, blend, 4.0) {
                     let sum: f64 = cells.iter().map(|c| c.1).sum();
                     assert!((sum - 1.0).abs() < 1e-9, "{from} {to} {blend:?}");
                     assert!(cells.iter().all(|c| c.0 < from));
                 }
             }
         }
-        assert_eq!(weights(4, 2, Blend::None)[1], [(2, 0.5), (3, 0.5)]);
+        assert_eq!(weights(4, 2, Blend::None, 4.0)[1], [(2, 0.5), (3, 0.5)]);
     }
 
     #[test]

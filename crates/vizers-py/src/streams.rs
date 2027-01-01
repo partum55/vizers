@@ -26,6 +26,7 @@ pub fn streams(
         "width" => a.width = Some(size(value)?),
         "dash" => a.dash = dash(value)?,
         "heads" => a.heads = value.extract()?,
+        "open_heads" => a.open_heads = value.extract()?,
         "head_size" => a.head_size = size(value)?,
         "numbers" => {
             a.set_numbers(matrix(value.extract()?)?).map_err(wrong)?;

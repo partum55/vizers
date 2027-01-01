@@ -3,6 +3,7 @@ use crate::axes::Axes;
 use crate::color::{Color, Paint};
 use crate::error::{Error, Result};
 use crate::geom::{Path, Point, Rect};
+use crate::hatch::Hatch;
 use crate::layout::{Chart, Extent, Marks};
 use crate::scene::{Shape, Stroke};
 use crate::style::Dash;
@@ -25,6 +26,8 @@ pub struct Stairs {
     /// Of the line, in points.
     pub width: Option<f64>,
     pub dash: Option<Dash>,
+    /// On the area.
+    pub hatch: Option<Hatch>,
     pub common: Common,
 }
 
@@ -117,7 +120,7 @@ impl Stairs {
             if self.filled {
                 Dash::Solid
             } else {
-                chart.style.look(self.common.series).dash
+                chart.look(&self.common).dash
             }
         });
         (dash != Dash::None && width > 0.0).then(|| Stroke {
@@ -155,6 +158,7 @@ impl Axes {
             edge,
             width,
             dash,
+            hatch: None,
             common,
         }))
     }
@@ -222,13 +226,7 @@ impl Artist for Stairs {
         }
         if self.filled {
             let color = chart.area_color(self.color, &self.common);
-            marks.push(
-                key,
-                Shape {
-                    clip,
-                    ..Shape::filled(area, color)
-                },
-            );
+            marks.area(key, &area, color, None, self.hatch.as_ref(), clip, chart);
         }
         if let Some(stroke) = self.stroke(chart) {
             marks.push(
@@ -245,7 +243,10 @@ impl Artist for Stairs {
         let square = Rect::new(area.x + (area.w - area.h) / 2.0, area.y, area.h, area.h);
         if self.filled {
             let color = chart.area_color(self.color, &self.common);
-            return out.push(Shape::filled(Path::rect(square), color));
+            return match &self.hatch {
+                Some(_) => chart.sample_area(area, color, None, self.hatch.as_ref(), out),
+                None => out.push(Shape::filled(Path::rect(square), color)),
+            };
         }
         if let Some(stroke) = self.stroke(chart) {
             let y = area.y + area.h / 2.0;

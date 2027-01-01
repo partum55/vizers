@@ -1,3 +1,4 @@
+use super::boxes::LineLook;
 use super::group::{self, Row, edge, on};
 use super::{Artist, Common, Scope, common_setters, one_or_each, pick, pick_hatch, same_length};
 use crate::axes::Axes;
@@ -24,7 +25,8 @@ pub enum Side {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Violins {
     groups: Vec<Vec<f64>>,
-    bandwidth: Bandwidth,
+    /// One for all, or one for each.
+    bandwidth: Vec<Bandwidth>,
     points: usize,
     /// For each group; empty for none.
     quantiles: Vec<Vec<f64>>,
@@ -43,6 +45,8 @@ pub struct Violins {
     pub edges: Vec<Option<Color>>,
     /// Of the lines and marks inside and at the ends.
     pub line_color: Option<Paint>,
+    /// The looks of the lines of each [`ViolinPart`], in their order, where that is not the usual one.
+    looks: [LineLook; 4],
     /// One for all violins, or one for each.
     pub hatches: Vec<Option<Hatch>>,
     pub edge_width: Option<f64>,
@@ -58,6 +62,16 @@ pub struct Violins {
 
 common_setters!(Violins);
 
+/// A kind of line or mark in violins.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ViolinPart {
+    /// At the least and the greatest value.
+    Ends,
+    Quantiles,
+    Median,
+    Mean,
+}
+
 impl Violins {
     /// What was found in each group.
     pub fn stats(&self) -> &[Option<ViolinStats>] {
@@ -68,15 +82,30 @@ impl Violins {
         let none = Vec::new();
         let stats = self.groups.iter().enumerate().map(|(i, g)| {
             let quantiles = self.quantiles.get(i).unwrap_or(&none);
-            violin_stats(g, self.bandwidth, self.points, quantiles)
+            if g.is_empty() {
+                return Ok(self.stats[i].clone());
+            }
+            let bandwidth = pick(&self.bandwidth, i).unwrap_or_default();
+            violin_stats(g, bandwidth, self.points, quantiles)
         });
         self.stats = stats.collect::<Result<_>>()?;
         Ok(self)
     }
 
     pub fn bandwidth(&mut self, bandwidth: Bandwidth) -> Result<&mut Self> {
-        self.bandwidth = bandwidth;
+        self.bandwidths(vec![bandwidth])
+    }
+
+    /// A bandwidth for each violin.
+    pub fn bandwidths(&mut self, bandwidths: Vec<Bandwidth>) -> Result<&mut Self> {
+        one_or_each("bandwidths", bandwidths.len(), self.groups.len())?;
+        self.bandwidth = bandwidths;
         self.count_again()
+    }
+
+    /// The look of the lines or marks of one kind.
+    pub fn part(&mut self, part: ViolinPart) -> &mut LineLook {
+        &mut self.looks[part as usize]
     }
 
     /// At how many places the density is taken: 100 at first.
@@ -157,19 +186,43 @@ impl Axes {
             .iter()
             .map(|g| violin_stats(g, Bandwidth::default(), 100, &[]));
         let stats = stats.collect::<Result<_>>()?;
+        Ok(self.add_violins(groups, stats))
+    }
+
+    /// Violins of statistics that were found before. Widths may have any scale; quartiles that are not known are NaN.
+    pub fn violin(&mut self, stats: Vec<ViolinStats>) -> Result<&mut Violins> {
+        let mut shown = Vec::new();
+        for mut s in stats {
+            same_length(("coords", s.at.len()), ("vals", s.width.len()))?;
+            let widest = s.width.iter().copied().fold(0.0, f64::max);
+            s.width
+                .iter_mut()
+                .for_each(|w| *w /= widest.max(f64::MIN_POSITIVE));
+            shown.push((!s.at.is_empty()).then_some(s));
+        }
+        let groups = vec![Vec::new(); shown.len()];
+        Ok(self.add_violins(groups, shown))
+    }
+
+    fn add_violins(
+        &mut self,
+        groups: Vec<Vec<f64>>,
+        stats: Vec<Option<ViolinStats>>,
+    ) -> &mut Violins {
         let common = self.common(2.0);
-        Ok(self.add(Violins {
+        self.add(Violins {
             at: (1..=groups.len()).map(|i| i as f64).collect(),
             names: Vec::new(),
             ticks: true,
             groups,
-            bandwidth: Bandwidth::default(),
+            bandwidth: vec![Bandwidth::default()],
             points: 100,
             quantiles: Vec::new(),
             stats,
             width: Vec::new(),
             colors: Vec::new(),
             line_color: None,
+            looks: Default::default(),
             hatches: Vec::new(),
             edges: Vec::new(),
             edge_width: None,
@@ -179,7 +232,7 @@ impl Axes {
             mean: false,
             ends: false,
             common,
-        }))
+        })
     }
 }
 
@@ -273,41 +326,49 @@ impl Artist for Violins {
 
             let inside = self.line_color.map(|c| chart.color(Some(c), &self.common));
             let cut = inside.unwrap_or(on(chart, area));
-            if self.ends {
-                let line = Stroke::solid(
-                    inside.unwrap_or(chart.color(paint, &self.common)),
-                    0.75 * chart.style.line_width,
-                );
+            let stroke = |part: ViolinPart, color: Color, width: f64| {
+                self.looks[part as usize].stroke(&Stroke::solid(color, width), chart, &self.common)
+            };
+            let edge = inside.unwrap_or(chart.color(paint, &self.common));
+            let ends = stroke(ViolinPart::Ends, edge, 0.75 * chart.style.line_width);
+            if let Some(line) = ends.filter(|_| self.ends) {
                 for v in [s.min, s.max] {
                     push(Shape::stroked(across(v, half / 2.0), line.clone()));
                 }
             }
-            for &q in &s.quantiles {
-                let line = Stroke::solid(cut, 1.2);
-                push(Shape::stroked(across(q, half * width_at(s, q)), line));
+            if let Some(line) = stroke(ViolinPart::Quantiles, cut, 1.2) {
+                for &q in &s.quantiles {
+                    push(Shape::stroked(
+                        across(q, half * width_at(s, q)),
+                        line.clone(),
+                    ));
+                }
             }
-            if self.median && self.side != Side::Both {
-                let line = Stroke::solid(cut, chart.style.line_width);
+            let whole = self.side == Side::Both;
+            let width = if whole { 3.0 } else { chart.style.line_width };
+            let median = stroke(ViolinPart::Median, cut, width).filter(|_| self.median);
+            if let (Some(line), false) = (&median, whole) {
                 push(Shape::stroked(
                     across(s.median, half * width_at(s, s.median)),
-                    line,
+                    line.clone(),
                 ));
-            } else if self.median {
+            } else if let Some(line) = median {
+                let cut = line.color;
                 let bar = row.points(chart, &[[at, s.q1], [at, s.q3]]);
-                if let [a, b] = bar[..] {
-                    push(Shape::stroked(Path::segment(a, b), Stroke::solid(cut, 3.0)));
+                if let ([a, b], true) = (&bar[..], s.q1.is_finite() && s.q3.is_finite()) {
+                    push(Shape::stroked(Path::segment(*a, *b), line));
                 }
                 if let Some((p, _)) = row.place(chart, at, s.median, key) {
                     let dot = Path::circle(0.55 * chart.style.marker_size);
                     push(Shape::filled(dot.translated(p.x, p.y), cut));
                 }
             }
-            if self.mean
+            if let Some(line) = stroke(ViolinPart::Mean, cut, 1.4).filter(|_| self.mean)
                 && let Some((p, _)) = row.place(chart, at, s.mean, key)
             {
                 let mut look = chart.marker(Marker::Diamond, 0.9 * chart.style.marker_size, area);
                 look.fill = Some(area);
-                look.stroke = Some(Stroke::solid(cut, 1.4));
+                look.stroke = Some(line);
                 push(look.at(vec![Point::new(p.x, p.y)]));
             }
         }

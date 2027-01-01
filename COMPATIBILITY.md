@@ -32,10 +32,10 @@ Data are lists, and arrays of numers, NumPy and pandas. Names make an axis of na
 
 | Function | Works | Not yet |
 | --- | --- | --- |
-| `hist` | one data set or several, names too; `bins` as a number, edges or any rule of NumPy, `range`, `density`, `weights`, `cumulative`, `bottom`, all four of `histtype`, `align`, `orientation`, `rwidth`, `stacked`, `color`, `label`. Counts equal NumPy's | `log` waits for logarithmic axes; `hatch` |
+| `hist` | one data set or several, names too; `bins` as a number, edges or any rule of NumPy, `range`, `density`, `weights`, `cumulative`, `bottom`, all four of `histtype`, `align`, `orientation`, `rwidth`, `stacked`, `color`, `label`, and for each data set a `hatch`, an edge and a line of its own. Counts equal NumPy's | `log` waits for logarithmic axes |
 | `hist2d` | `bins` of every form, `range`, `density`, `weights`, `cmin`, `cmax`, and what `pcolormesh` takes | |
 | `hexbin` | `C`, `reduce_C_function`, `gridsize`, `bins` as `"log"`, a number or edges, `extent`, `mincnt`, `edgecolors`, `linewidths`, colours | `marginals`, `xscale`, `yscale` |
-| `stairs` | `edges`, `orientation`, `baseline` (one, one for each, or `None`), `fill`, colours, `linewidth`, `linestyle` | `hatch` |
+| `stairs` | `edges`, `orientation`, `baseline` (one, one for each, or `None`), `fill`, colours, `linewidth`, `linestyle`, `hatch` | |
 | `eventplot` | all arguments | |
 | `ecdf` | `weights`, `complementary`, `orientation`, `compress`, and what `plot` takes | |
 | `grouped_bar` | lists, a dict or a table; `positions`, `group_spacing`, `bar_spacing`, `tick_labels`, `labels`, `orientation`, `colors` | |
@@ -54,7 +54,7 @@ What differs in them:
 
 | Function | Works | Not yet |
 | --- | --- | --- |
-| `streamplot` | `density`, `color` and `linewidth` as one or as a field, `cmap`, `norm`, `arrowsize`, `minlength`, `maxlength`, `start_points`, `integration_direction`, `broken_streamlines`, `num_arrows`. Gives `lines`, for a colour bar | `arrowstyle`, `transform` |
+| `streamplot` | `density`, `color` and `linewidth` as one or as a field, `cmap`, `norm`, `arrowsize`, `minlength`, `maxlength`, `start_points`, `integration_direction`, `broken_streamlines`, `num_arrows`, `arrowstyle` `-\|>`, `->` or `-`. Gives `lines`, for a colour bar | other arrow styles, `transform` |
 | `triplot`, `tripcolor`, `tricontour`, `tricontourf` | points with or without `triangles` and `mask`, `vizers.tri.Triangulation`, `facecolors`, `shading` `flat` or `gouraud`, and what `pcolormesh` and `contour` take | the finders and smoothers of `matplotlib.tri` |
 | `psd`, `csd`, `cohere`, `specgram` | `NFFT`, `Fs`, `Fc`, `detrend`, `window`, `noverlap`, `pad_to`, `sides`, `scale_by_freq`, `mode`, `scale` | |
 | `magnitude_spectrum`, `angle_spectrum`, `phase_spectrum`, `acorr`, `xcorr` | all their own arguments | |
@@ -96,12 +96,13 @@ What differs in them:
 
 | Function | Works | Not yet |
 | --- | --- | --- |
-| `boxplot` | `notch`, `sym`, `orientation`, `vert`, `whis`, `positions`, `widths`, `patch_artist`, `showmeans`, `meanline`, `showcaps`, `showbox`, `showfliers`, `capwidths`, `tick_labels`, `manage_ticks`, `label`, `zorder`; in `boxprops` colours and `linewidth`, in `medianprops`, `whiskerprops` and `capprops` `color`, `linewidth` and `linestyle`, in `meanprops` those and the marker, `hatch`, in `flierprops` `marker`, `markersize` and colour; `["boxes"][i].set_facecolor(...)` | `bootstrap`, `usermedians`, `conf_intervals`, `autorange`; whiskers, medians and outliers one by one; `bxp` |
-| `violinplot` | `positions`, `orientation`, `vert`, `widths`, `showmeans`, `showextrema`, `showmedians`, `quantiles`, `points`, `bw_method` by name or number, `side`, `facecolor`, `linecolor`, `hatch`; `["bodies"][i].set_facecolor(...)` | a function as `bw_method`; `violin` |
+| `boxplot` | `notch`, `sym`, `orientation`, `vert`, `whis`, `positions`, `widths`, `patch_artist`, `showmeans`, `meanline`, `showcaps`, `showbox`, `showfliers`, `capwidths`, `tick_labels`, `manage_ticks`, `label`, `zorder`; in `boxprops` colours and `linewidth`, in `medianprops`, `whiskerprops` and `capprops` `color`, `linewidth` and `linestyle`, in `meanprops` those and the marker, `hatch`, in `flierprops` `marker`, `markersize` and colour; `bootstrap`, `usermedians`, `conf_intervals`, `autorange`; `["boxes"]`, `["medians"]`, `["whiskers"]`, `["caps"]`, `["means"]` and `["fliers"]` one by one | |
+| `bxp`, `violin` | the statistics of `cbook.boxplot_stats` and `cbook.violin_stats`, and what `boxplot` and `violinplot` take | |
+| `violinplot` | `positions`, `orientation`, `vert`, `widths`, `showmeans`, `showextrema`, `showmedians`, `quantiles`, `points`, `bw_method` by name or number, `side`, `facecolor`, `linecolor`, `hatch`, a function as `bw_method`; `["bodies"][i].set_facecolor(...)`, `["cmeans"]`, `["cbars"]` and so on | |
 | `errorbar` | `yerr`, `xerr` (one, one for each, or two rows), `fmt`, `ecolor`, `elinewidth`, `elinestyle`, `capsize`, `capthick`, `barsabove`, `errorevery`, `lolims`, `uplims`, `xlolims`, `xuplims`, and what `plot` takes | |
 | `fill_between`, `fill_betweenx` | `where`, `interpolate`, `step`, colours, `linewidth`, `linestyle`, `hatch`, `alpha`, `label`, `zorder` | |
 | `stackplot` | `labels`, `colors`, all four of `baseline`, `alpha`, `edgecolor`, `linewidth`, `hatch` | |
-| `pie` | `explode`, `labels`, `colors`, `autopct`, `pctdistance`, `labeldistance`, `startangle`, `counterclock`, `radius`, `center`, `normalize`, `textprops`, `rotatelabels`, `frame`, `hatch`; in `wedgeprops` `width`, `edgecolor`, `linewidth`, `alpha` | `shadow` |
+| `pie` | `explode`, `labels`, `colors`, `autopct`, `pctdistance`, `labeldistance`, `startangle`, `counterclock`, `radius`, `center`, `normalize`, `textprops`, `rotatelabels`, `frame`, `hatch`, `shadow`; in `wedgeprops` `width`, `edgecolor`, `linewidth`, `alpha` | |
 | `barh` | `height`, `left`, `align`, and what `bar` takes | |
 | `step` | `where`, and what `plot` takes | |
 | `stem` | `linefmt`, `markerfmt`, `basefmt`, `bottom`, `label`, `orientation` | a line in `markerfmt` |
@@ -113,7 +114,7 @@ What differs in them:
 - `boxplot` leaves NaN out. matplotlib draws no box for a group with one.
 - `fill_between` is see-through (`alpha=0.3`) unless `alpha` is given.
 - A pie starts at twelve o'clock and goes with the clock. A share that does not fit on its wedge stands beside it, with the name.
-- `boxplot` and `violinplot` give one object for all boxes, not a dict of lists. It answers to `["boxes"]` or `["bodies"]`.
+- `boxplot` and `violinplot` give one object for all boxes. It answers as matplotlib's dict of lists does.
 
 ## Matrices, contours and arrows
 
@@ -121,18 +122,15 @@ What is not listed as an argument here raises an error, and is never ignored in 
 
 | Function | Arguments |
 | --- | --- |
-| `imshow`, `matshow` | `cmap`, `norm`, `vmin`, `vmax`, `aspect`, `origin`, `extent`, `alpha` (one for all), `interpolation`: `nearest`, `bilinear` or `bicubic`. Numbers, or colours as `(rows, columns, 3 or 4)` |
-| `pcolormesh`, `pcolor` | `X` and `Y` as edges or middles, in one or two dimensions; `cmap`, `norm`, `vmin`, `vmax`, `alpha`, `edgecolors`, `linewidth`, `shading`: `auto`, `flat`, `nearest` or `gouraud` |
-| `contour`, `contourf` | `X`, `Y`, `levels`, `colors`, `cmap`, `norm`, `vmin`, `vmax`, `alpha`, `extend`, for bands `hatches`, and for lines `linewidths`, `linestyles` and `negative_linestyles` |
+| `imshow`, `matshow` | `cmap`, `norm`, `vmin`, `vmax`, `aspect`, `origin`, `extent`, `alpha` (one for all, or one for each cell), all 17 kinds of `interpolation`, `interpolation_stage`. Numbers, or colours as `(rows, columns, 3 or 4)` |
+| `pcolormesh`, `pcolor`, `pcolorfast` | `X` and `Y` as edges or middles, in one or two dimensions; `cmap`, `norm`, `vmin`, `vmax`, `alpha` (one for all, or one for each cell), `edgecolors`, `linewidth`, `shading`: `auto`, `flat`, `nearest` or `gouraud` |
+| `contour`, `contourf` | `X`, `Y`, `levels`, `colors`, `cmap`, `norm`, `vmin`, `vmax`, `alpha`, `extend`, `extent`, `origin`, `corner_mask`, for bands `hatches`, and for lines `linewidths`, `linestyles` and `negative_linestyles` |
 | `clabel` | `levels`, `fontsize`, `fmt` |
-| `quiver` | `X`, `Y`, `C`, `scale`, `scale_units`: `width`, `height`, `inches` or `xy`, `angles`: `uv` or `xy`, `pivot`, `width`, `color`, `cmap`, `norm`, `alpha` |
+| `quiver` | `X`, `Y`, `C`, `scale`, `scale_units` and `units` of every kind, `angles`: `uv`, `xy` or degrees, `headwidth`, `headlength`, `headaxislength`, `minshaft`, `minlength`, `pivot`, `width`, `color`, `cmap`, `norm`, `alpha` |
 | `quiverkey` | `angle`, `coordinates`, `color`, `labelsep`, `labelpos`, `labelcolor`, `fontproperties` |
 | `colorbar` | `label`, `ticks`, `format`, `shrink`, `extend`, `location`, `orientation`, `ax` with one chart or several, `cax`, `spacing`, `drawedges`, `boundaries`, `values`, and any `cm.ScalarMappable`; `fraction`, `pad` and `aspect` change nothing |
 
 Of its own, vizers has `values=True` for `imshow` and `pcolormesh`, which writes the numbers into the cells.
-
-**Not there:** `corner_mask=False`, `extent` and `origin` of contours, an `alpha` for each cell, other kinds of `interpolation`,
-`units`, `headwidth` and its like.
 
 **Different on purpose:**
 

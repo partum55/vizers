@@ -28,6 +28,11 @@ class PolyCollection(ScalarMappable):
         self._put("values", numbers(data))
 
 
+def _is_row(value):
+    """Whether this is one for each data set, and not one for all."""
+    return isinstance(value, list) and len(value) > 0
+
+
 class StepPatch(Artist):
     """The outline that `stairs` gives, or the area under it."""
 
@@ -38,6 +43,7 @@ class StepPatch(Artist):
         "linewidth": "width",
         "linestyle": "dash",
         "fill": "filled",
+        "hatch": "hatch",
     }
 
     def get_data(self):
@@ -158,6 +164,11 @@ class Bins:
         if align not in ("left", "mid", "right"):
             raise ValueError("align is 'left', 'mid' or 'right'")
         kind = BarContainer if histtype.startswith("bar") else StepPatch
+        each = {
+            k: given.pop(k)
+            for k in ("hatch", "edgecolor", "facecolor", "linewidth", "linestyle")
+            if _is_row(given.get(k))
+        }
         look = take("hist", given, kind._keys)
         sideways = _sideways(orientation, None)
         stacked = bool(stacked) or histtype == "barstacked"
@@ -191,6 +202,7 @@ class Bins:
             one = dict(look)
             if paint is not None:
                 one["color"] = paint
+            one |= take("hist", {k: v[i % len(v)] for k, v in each.items()}, kind._keys)
             if name is not None:
                 one["label"] = name
             made.append(self._add_one(kind, first + i, one))

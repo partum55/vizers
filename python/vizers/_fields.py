@@ -27,7 +27,22 @@ def _is_grid(data):
 class AxesImage(ScalarMappable):
     """The picture of an `imshow`."""
 
-    _keys = ScalarMappable._keys | {"interpolation": "blend", "values": "values"}
+    _keys = ScalarMappable._keys | {
+        "interpolation": "blend",
+        "filterrad": "reach",
+        "interpolation_stage": "blend_colors",
+        "values": "values",
+    }
+
+    def _put_all(self, given):
+        if given.get("blend") in ("antialiased", "auto"):
+            given["blend"] = "nearest"
+        stage = given.get("blend_colors")
+        if isinstance(stage, str):
+            if stage not in ("data", "rgba", "auto"):
+                raise ValueError("interpolation_stage is 'data', 'rgba' or 'auto'")
+            given["blend_colors"] = stage == "rgba"
+        super()._put_all(given)
 
     def set_data(self, data):
         self._put("data", matrix(data))
@@ -55,6 +70,7 @@ class QuadContourSet(ScalarMappable):
         "linestyles": "dashes",
         "negative_linestyles": "negative_dash",
         "hatches": "hatch",
+        "corner_mask": "corners",
     }
 
     @property
@@ -68,6 +84,16 @@ class Quiver(ScalarMappable):
     _mapped = False
 
     _keys = ScalarMappable._keys | {"color": "color", "width": "width", "pivot": "pivot", "numbers": "numbers"}
+    _units = "width"
+
+    def _put_all(self, given):
+        if "width" in given:
+            size = given["width"]
+            size, self._units = size if isinstance(size, tuple) else (size, self._units)
+            # The core has no pixels.
+            dots = self._units in ("dots", "dot")
+            given["width"] = (float(size) / self.figure._root.dpi, "inches") if dots else (float(size), self._units)
+        super()._put_all(given)
 
     def set_UVC(self, U, V, C=None):
         self._put("arrows", (numbers(U), numbers(V)))
@@ -141,7 +167,9 @@ class Fields:
                 return artist
         raise RuntimeError("there is nothing here that draws numbers as colours")
 
-    def imshow(self, X, cmap=None, norm=None, *, aspect=None, origin=None, extent=None, **given):
+    def imshow(
+        self, X, cmap=None, norm=None, *, aspect=None, origin=None, extent=None, filternorm=True, resample=None, **given
+    ):
         """A matrix as a picture, or a picture of given colours: `(rows, columns, 3 or 4)`.
 
         `values=True` writes the numbers into the cells if they fit, which the style `minimal` does by itself.
@@ -149,8 +177,6 @@ class Fields:
         look = take("imshow", given | {"cmap": cmap, "norm": norm}, AxesImage._keys)
         if origin not in (None, "upper", "lower"):
             raise ValueError("the origin is 'upper' or 'lower'")
-        if look.get("blend") in ("none", "antialiased", "auto"):
-            look["blend"] = "nearest"
         place = None if extent is None else [float(v) for v in extent], origin != "lower"
         data = rows_of_numbers(X)
         if getattr(data, "ndim", 0) == 3 and data.shape[2] in (3, 4):
@@ -195,6 +221,17 @@ class Fields:
 
     pcolor = pcolormesh
 
+    def pcolorfast(self, *args, **given):
+        """`pcolormesh`, where two numbers as `X` or `Y` are the ends of all columns or rows."""
+        *places, C = args
+        if len(places) == 2:
+            shape = getattr(rows_of_numbers(C), "shape", ())
+            for i, n in ((0, shape[1]), (1, shape[0])):
+                if len(places[i]) == 2:
+                    lo, hi = (float(v) for v in places[i])
+                    places[i] = [lo + (hi - lo) * k / n for k in range(n + 1)]
+        return self.pcolormesh(*places, C, **given)
+
     def contour(self, *args, **given):
         """Lines where a field has the same value: `contour(Z)`, `contour(X, Y, Z)`, and the levels after them."""
         return self._contours("contour", args, given)
@@ -205,6 +242,12 @@ class Fields:
 
     def _contours(self, name, args, given):
         filled = name == "contourf"
+        given = dict(given)
+        origin, extent = given.pop("origin", None), given.pop("extent", None)
+        if origin not in (None, "upper", "lower", "image"):
+            raise ValueError("the origin is 'upper', 'lower', 'image' or None")
+        for other in ("nchunk", "algorithm", "antialiased"):  # they change how matplotlib draws, and not what
+            given.pop(other, None)
         args = list(args)
         if len(args) in (2, 4):
             given = given | {"levels": args.pop()}
@@ -213,7 +256,12 @@ class Fields:
 
         def make():
             rows, cols, z = matrix(args[-1], "Z")
-            x, y = args[:2] if len(args) == 3 else (range(cols), range(rows))
+            if len(args) == 3:
+                x, y = args[:2]
+            else:
+                ends = None if extent is None else [float(v) for v in extent]
+                down = None if origin is None else origin != "lower"
+                x, y = self.figure._core.contour_places(rows, cols, ends, down)
             return self.figure._core.contours(self._index, numbers(x), numbers(y), rows, cols, z, filled)
 
         return self._contour_set(name, make, filled, given)
@@ -234,8 +282,8 @@ class Fields:
             look["beyond"] = extend_parts(look["beyond"])
         if "widths" in look:
             look["widths"] = numbers(look["widths"])
-        if "dash" in look and not isinstance(look["dash"], str):
-            raise NotImplementedError("vizers has one line style for all contours")
+        if "dashes" in look and (isinstance(look["dashes"], (str, tuple)) or look["dashes"] is None):
+            look["dashes"] = [look["dashes"]]
         return self._add(QuadContourSet, make(), look)
 
     def clabel(self, CS, levels=None, *, fontsize=None, fmt=None, inline=True, **rest):
@@ -258,20 +306,49 @@ class Fields:
             return gridded(self._index, numbers(x), numbers(y), rows, cols, numbers(u), numbers(v)), shade
         return scattered(self._index, numbers(x), numbers(y), numbers(u), numbers(v)), shade
 
-    def quiver(self, *args, scale=None, scale_units=None, angles="uv", **given):
+    def quiver(
+        self,
+        *args,
+        scale=None,
+        scale_units=None,
+        angles="uv",
+        units="width",
+        headwidth=None,
+        headlength=None,
+        headaxislength=None,
+        minshaft=1,
+        minlength=1,
+        **given,
+    ):
         """An arrow at each place: `quiver(U, V)`, `quiver(X, Y, U, V)`, and after them numbers that give the colours."""
         if len(args) not in (2, 3, 4, 5):
             raise TypeError("quiver takes U and V, or X, Y, U and V, and then C")
         look = take("quiver", given, {k: v for k, v in Quiver._keys.items() if k != "numbers"})
-        if angles not in ("uv", "xy"):
-            raise NotImplementedError("vizers has angles='uv' and angles='xy'")
         index, shade = self._vectors(args, self.figure._core.arrows, self.figure._core.arrows_grid)
         first = {} if shade is None else {"numbers": numbers(shade)}
-        first["along_axes"] = angles == "xy"
+        if isinstance(angles, str):
+            if angles not in ("uv", "xy"):
+                raise ValueError("angles is 'uv', 'xy' or degrees")
+            first["along_axes"] = angles == "xy"
+        else:
+            first["turns"] = numbers(angles if many(angles) else [angles])
+            if len(first["turns"]) not in (1, len(numbers(args[-1 if shade is None else -2]))):
+                raise ValueError("angles has one number for each arrow")
+        if any(v is not None for v in (headwidth, headlength, headaxislength)) or (minshaft, minlength) != (1, 1):
+            wide, long, neck = (
+                float(u if v is None else v) for v, u in ((headwidth, 3), (headlength, 5), (headaxislength, 4.5))
+            )
+            first["head"] = (wide, long, neck, float(minshaft * long - long), float(minlength))
+        unit = scale_units or units
         if scale is not None:
-            first["length"] = (scale_units or "width", float(scale))
-        elif scale_units is not None:
-            first["length"] = (scale_units, 1.0) if scale_units == "xy" else None
+            size, unit = (
+                (float(scale) * self.figure._root.dpi, "inches") if unit in ("dots", "dot") else (float(scale), unit)
+            )
+            first["length"] = (unit, size)
+        elif scale_units == "xy":
+            first["length"] = ("xy", 1.0)
+        if "width" in look:
+            look["width"] = (look["width"], units)
         return self._add(Quiver, index, {k: v for k, v in first.items() if v is not None} | look)
 
     def streamplot(
@@ -306,9 +383,10 @@ class Fields:
         ways = {"both": [True, True], "backward": [True, False], "forward": [False, True]}
         if integration_direction not in ways:
             raise ValueError("integration_direction is 'both', 'forward' or 'backward'")
-        if arrowstyle not in ("-|>", "-"):
-            raise NotImplementedError("the heads of streams are '-|>', or '-' for none")
+        if arrowstyle not in ("-|>", "->", "-"):
+            raise NotImplementedError("the heads of streams are '-|>' or '->', or '-' for none")
         first = {"heads": 0 if arrowstyle == "-" else int(num_arrows), "head_size": float(arrowsize)}
+        first["open_heads"] = arrowstyle == "->"
         if _is_grid(color):
             first["numbers"], color = matrix(color, "color"), None
         if _is_grid(linewidth):

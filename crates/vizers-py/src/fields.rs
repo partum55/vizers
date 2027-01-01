@@ -4,9 +4,9 @@ use pyo3::exceptions::{PyIndexError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyInt, PyList};
 use vizers::{
-    Arrows, Artist, BarOf, BarPlace, Barbs, Blend, Color, ColorBar, Colormap, Contours, Edge,
-    Faces, Heat, Hexes, Length, Levels, LineLabels, Matrix, Mesh, Norm, Paint, Pivot, Scatter,
-    Shaded, Shades, Strands, Streams, Surface,
+    ArrowHead, Arrows, Artist, BarOf, BarPlace, Barbs, Blend, Color, ColorBar, Colormap, Contours,
+    Edge, Faces, Heat, Hexes, Length, Levels, LineLabels, Matrix, Mesh, Norm, Paint, Pivot,
+    Scatter, Shaded, Shades, Strands, Streams, Surface, Unit, grid_places,
 };
 
 use crate::Figure;
@@ -257,16 +257,12 @@ pub fn heat(
     };
     match key {
         "blend" => {
-            a.blend = match value.extract::<String>()?.as_str() {
-                "nearest" => Blend::None,
-                "bilinear" => Blend::Linear,
-                "bicubic" => Blend::Cubic,
-                other => {
-                    let message =
-                        format!("{other:?} is not one of 'nearest', 'bilinear' and 'bicubic'");
-                    return Err(PyValueError::new_err(message));
-                }
-            }
+            a.blend = Blend::named(&value.extract::<String>()?).map_err(wrong)?;
+        }
+        "reach" => a.reach = value.extract()?,
+        "blend_colors" => a.blend_colors = value.extract()?,
+        "alphas" => {
+            a.set_alphas(value.extract::<Floats>()?.0).map_err(wrong)?;
         }
         "edge" => a.edge = Some((fixed(value)?, a.edge.map_or(1.0, |e| e.1))).filter(|e| e.0.a > 0),
         "edge_width" => {
@@ -299,6 +295,7 @@ pub fn contours(
             let all = value.try_iter()?.map(|v| dash(&v?));
             a.dashes = all.collect::<PyResult<_>>()?;
         }
+        "corners" => a.corners = value.extract()?,
         "negative_dash" => a.negative_dash = dash(value)?,
         "levels" => {
             let levels = match value.extract::<usize>() {
@@ -346,7 +343,34 @@ pub fn arrows(
             a.set_arrows(u.0, v.0).map_err(wrong)?;
         }
         "along_axes" => a.along_axes = value.extract()?,
-        "width" => a.width = Some(size(value)?),
+        "width" => {
+            let (width, of): (f64, String) = value.extract()?;
+            let of = match of.as_str() {
+                "width" => Unit::Width,
+                "height" => Unit::Height,
+                "inches" => Unit::Inch,
+                "x" => Unit::X,
+                "y" => Unit::Y,
+                "xy" => Unit::Both,
+                _ => {
+                    return Err(PyValueError::new_err(format!(
+                        "{of:?} is not one of 'width', 'height', 'dots', 'inches', 'x', 'y' and 'xy'"
+                    )));
+                }
+            };
+            a.width = Some((width, of));
+        }
+        "turns" => a.turns = value.extract::<Floats>()?.0,
+        "head" => {
+            let (width, length, neck, least_shaft, least) = value.extract()?;
+            a.head = ArrowHead {
+                width,
+                length,
+                neck,
+                least_shaft,
+                least,
+            };
+        }
         "length" => {
             let (unit, scale): (String, f64) = value.extract()?;
             if !(scale.is_finite() && scale > 0.0) {
@@ -357,9 +381,12 @@ pub fn arrows(
                 "width" => Length::PerWidth(scale),
                 "height" => Length::PerHeight(scale),
                 "inches" => Length::PerInch(scale),
+                "x" => Length::PerX(scale),
+                "y" => Length::PerY(scale),
                 _ => {
-                    let message =
-                        format!("{unit:?} is not one of 'width', 'height', 'inches' and 'xy'");
+                    let message = format!(
+                        "{unit:?} is not one of 'width', 'height', 'dots', 'inches', 'x', 'y' and 'xy'"
+                    );
                     return Err(PyValueError::new_err(message));
                 }
             };
@@ -491,6 +518,17 @@ impl Figure {
             ax.contour(&x.0, &y.0, z).map_err(wrong)?;
         }
         Ok(added(ax))
+    }
+
+    /// Where the columns and rows of contours are, if they were given no places.
+    #[staticmethod]
+    fn contour_places(
+        rows: usize,
+        cols: usize,
+        extent: Option<[f64; 4]>,
+        down: Option<bool>,
+    ) -> (Vec<f64>, Vec<f64>) {
+        grid_places((rows, cols), extent, down)
     }
 
     fn arrows(&mut self, ax: usize, x: Values, y: Values, u: Floats, v: Floats) -> PyResult<usize> {

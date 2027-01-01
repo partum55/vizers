@@ -23,6 +23,8 @@ pub struct Scatter {
     /// Diameters in points: one for all, or one for each.
     pub sizes: Vec<f64>,
     pub marker: Option<Marker>,
+    /// How solid each point is, in place of one for all.
+    alphas: Vec<f64>,
     /// A number for each point that decides its colour, in place of `colors`.
     numbers: Option<Vec<f64>>,
     shades: Shades,
@@ -43,6 +45,15 @@ impl Scatter {
     pub fn colors(&mut self, colors: Vec<Paint>) -> Result<&mut Self> {
         one_or_each("colours", colors.len(), self.x.len())?;
         self.colors = colors;
+        Ok(self)
+    }
+
+    /// How solid each point is, or nothing for one that is the same for all.
+    pub fn set_alphas(&mut self, alphas: Vec<f64>) -> Result<&mut Self> {
+        if !alphas.is_empty() {
+            same_length(("x", self.x.len()), ("alpha", alphas.len()))?;
+        }
+        self.alphas = alphas;
         Ok(self)
     }
 
@@ -124,6 +135,7 @@ impl Axes {
             edge_width,
             sizes,
             marker,
+            alphas: Vec::new(),
             numbers,
             shades: Shades::plain(),
             fading: false,
@@ -133,12 +145,12 @@ impl Axes {
 }
 
 impl Scatter {
-    fn look(&self, chart: &Chart, size: f64, color: Color) -> MarkerLook {
+    fn look(&self, chart: &Chart, size: f64, color: Color, alpha: f64) -> MarkerLook {
         let look = chart.look(&self.common);
         let mut marker = chart.marker(self.marker.unwrap_or(look.marker), size, color);
         let width = self.edge_width.unwrap_or(1.2);
         if let Some(edge) = self.edge {
-            marker.stroke = Some(Stroke::solid(edge.fade(self.common.alpha), width));
+            marker.stroke = Some(Stroke::solid(edge.fade(alpha), width));
         } else if look.hollow && self.marker.is_none() {
             marker.fill = None;
             marker.stroke = Some(Stroke::solid(color, width));
@@ -215,7 +227,7 @@ impl Artist for Scatter {
             (e.0.min(v), e.1.max(v))
         });
         // All points of one look are one shape.
-        let mut groups: Vec<((f64, Color), Vec<Place>)> = Vec::new();
+        let mut groups: Vec<((f64, Color, f64), Vec<Place>)> = Vec::new();
         for i in 0..self.x.len() {
             let at = [self.x[i], self.y[i], self.z.as_ref().map_or(0.0, |z| z[i])];
             let Some(place) = chart
@@ -225,11 +237,13 @@ impl Artist for Scatter {
                 continue;
             };
             let size = pick(&self.sizes, i).unwrap_or(chart.style.marker_size);
+            let alpha = self.alphas.get(i).copied().unwrap_or(self.common.alpha);
             let color = match self.numbers.as_ref().and_then(|n| n.get(i)) {
-                Some(&v) => map
-                    .at(self.shades.fitted().apply(v))
-                    .fade(self.common.alpha),
-                None => chart.color(pick(&self.colors, i), &self.common),
+                Some(&v) => map.at(self.shades.fitted().apply(v)).fade(alpha),
+                None => match pick(&self.colors, i) {
+                    Some(paint) => chart.style.color(paint).fade(alpha),
+                    None => chart.look(&self.common).color.fade(alpha),
+                },
             };
             let color = if self.fading && near > far {
                 color.fade(1.0 - 0.7 * (near - place.1) / (near - far))
@@ -240,12 +254,12 @@ impl Artist for Scatter {
                 continue;
             }
             match groups.last_mut() {
-                Some(g) if g.0 == (size, color) => g.1.push(place),
-                _ => groups.push(((size, color), vec![place])),
+                Some(g) if g.0 == (size, color, alpha) => g.1.push(place),
+                _ => groups.push(((size, color, alpha), vec![place])),
             }
         }
-        for ((size, color), places) in groups {
-            chart.markers(&self.look(chart, size, color), places, marks);
+        for ((size, color, alpha), places) in groups {
+            chart.markers(&self.look(chart, size, color, alpha), places, marks);
         }
     }
 
@@ -258,7 +272,10 @@ impl Artist for Scatter {
             None => chart.color(self.colors.first().copied(), &self.common),
         };
         let middle = Point::new(area.x + area.w / 2.0, area.y + area.h / 2.0);
-        out.push(self.look(chart, size, color).at(vec![middle]));
+        out.push(
+            self.look(chart, size, color, self.common.alpha)
+                .at(vec![middle]),
+        );
     }
 
     fn between(
