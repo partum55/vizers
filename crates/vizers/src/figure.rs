@@ -93,7 +93,10 @@ impl Figure {
 
     /// The figure as shapes, in another style.
     pub fn scene_in(&self, style: &Style) -> Scene {
-        layout::scene(self, style, &self.limits(style))
+        let limits = self.limits(style);
+        layout::scenes(&[(self, &limits)], style)
+            .pop()
+            .unwrap_or_default()
     }
 
     /// Where the `x`, `y` and `z` axes of each chart end.

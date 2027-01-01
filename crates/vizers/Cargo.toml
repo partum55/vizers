@@ -14,5 +14,6 @@ categories = ["visualization", "graphics", "science"]
 harfrust = "0.16"
 numers = { version = "2.3", optional = true }
 png = "0.18"
+rayon = "1.10"
 skrifa = "0.50"
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }

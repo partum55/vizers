@@ -1271,6 +1271,7 @@ dependencies = [
  "harfrust",
  "numers",
  "png",
+ "rayon",
  "skrifa",
  "tiny-skia",
 ]

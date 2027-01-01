@@ -6,5 +6,5 @@ mod limits;
 mod measure;
 
 pub use bodies::FaceLook;
-pub use draw::{Chart, MarkerLook, Marks, Place, scene};
-pub use limits::{Extent, Limits, limits};
+pub use draw::{Chart, MarkerLook, Marks, Place, scenes};
+pub use limits::{Extent, Limits, limits, limits_of_all};

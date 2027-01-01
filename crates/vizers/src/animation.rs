@@ -5,7 +5,7 @@ use std::path::Path as FilePath;
 use crate::backend::write_png;
 use crate::error::{Error, Result};
 use crate::figure::Figure;
-use crate::layout::{self, Limits};
+use crate::layout;
 use crate::scene::Scene;
 
 /// A moment of an animation.
@@ -89,20 +89,17 @@ impl<F: Fn(&mut Figure, Frame) -> Result<()>> Animation<F> {
     }
 }
 
-/// Figures that follow each other, as shapes. The axes end where the data of all of them does, so they stand still while it
-/// moves.
+/// Figures that follow each other, as shapes in the style of the first. The axes hold the data of all of them and have the same
+/// place on every page, so they stand still while the data moves. Limits that were set are each figure's own.
 pub fn frames(figures: &[Figure]) -> Vec<Scene> {
-    let mut all: Vec<Limits> = Vec::new();
-    for figure in figures {
-        for (i, limits) in figure.limits(&figure.style).iter().enumerate() {
-            match all.get_mut(i) {
-                Some(so_far) => *so_far = so_far.union(limits),
-                None => all.push(*limits),
-            }
-        }
-    }
-    figures
+    let Some(style) = figures.first().map(|f| &f.style) else {
+        return Vec::new();
+    };
+    let limits = layout::limits_of_all(figures, style);
+    let pages: Vec<_> = figures
         .iter()
-        .map(|figure| layout::scene(figure, &figure.style, &all))
-        .collect()
+        .zip(&limits)
+        .map(|(figure, limits)| (figure, &limits[..]))
+        .collect();
+    layout::scenes(&pages, style)
 }
