@@ -4,6 +4,7 @@ use std::path::Path as FilePath;
 
 use super::apng::ApngWriter;
 use super::gif::GifWriter;
+use super::mp4::Mp4Writer;
 use super::raster::Image;
 use crate::color::Color;
 use crate::error::{Error, Result};
@@ -23,7 +24,7 @@ pub enum Format {
     Gif,
     /// Plays in browsers, with all colours and smooth transparency. PowerPoint shows it as a still picture.
     Apng,
-    /// A video, H.264: small and smooth, never transparent. Needs the feature `mp4`.
+    /// A video, H.264: small and smooth, never transparent.
     Mp4,
 }
 
@@ -68,14 +69,7 @@ impl Format {
             }
             Self::Gif => Box::new(GifWriter::new(w, h, paper, setup.repeat)?),
             Self::Apng => Box::new(ApngWriter::new(w, h, setup.dpi, setup.repeat)),
-            #[cfg(feature = "mp4")]
-            Self::Mp4 => Box::new(super::mp4::Mp4Writer::new(w, h, paper, setup.fps)?),
-            #[cfg(not(feature = "mp4"))]
-            Self::Mp4 => {
-                return Err(Error::value(
-                    "this build of vizers has no video: build it with the feature `mp4`",
-                ));
-            }
+            Self::Mp4 => Box::new(Mp4Writer::new(w, h, paper, setup.fps)?),
         })
     }
 }

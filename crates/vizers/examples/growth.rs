@@ -1,4 +1,4 @@
-//! Bars that go from one year to the next: `cargo run --release --example growth out.gif`. An `.mp4` needs `--features mp4`.
+//! Bars that go from one year to the next: `cargo run --release --example growth out.mp4`.
 
 use vizers::{Figure, Style, Transition};
 

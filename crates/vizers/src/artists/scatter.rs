@@ -1,7 +1,7 @@
 use super::{Artist, Common, Scope, common_setters, one_or_each, pick, same_length};
 use crate::axes::Axes;
 use crate::color::{Color, Paint};
-use crate::data::Data;
+use crate::data::{Data, alike};
 use crate::error::Result;
 use crate::geom::{Point, Rect};
 use crate::layout::{Chart, Extent, MarkerLook, Marks, Place};
@@ -77,15 +77,16 @@ impl Axes {
         Ok(self.add_scatter(x, y, None))
     }
 
-    /// Points in space. The axes become a 3D chart if they were flat.
+    /// Points in space, where one number does for all of them. The axes become a 3D chart if they were flat.
     pub fn scatter3(
         &mut self,
         x: impl Into<Data>,
         y: impl Into<Data>,
         z: impl Into<Data>,
     ) -> Result<&mut Scatter> {
-        let (x, y) = self.numbers(x.into(), y.into())?;
-        let z = self.heights(z.into(), x.len())?;
+        let [x, y, z] = alike([x.into(), y.into(), z.into()]);
+        let (x, y) = self.numbers(x, y)?;
+        let z = self.heights(z, x.len())?;
         Ok(self.add_scatter(x, y, Some(z)))
     }
 
@@ -108,7 +109,7 @@ impl Axes {
 
 impl Scatter {
     fn look(&self, chart: &Chart, size: f64, color: Color) -> MarkerLook {
-        let look = chart.style.look(self.common.series);
+        let look = chart.look(&self.common);
         let mut marker = chart.marker(self.marker.unwrap_or(look.marker), size, color);
         let width = self.edge_width.unwrap_or(1.2);
         if let Some(edge) = self.edge {
@@ -128,6 +129,10 @@ impl Artist for Scatter {
 
     fn common_mut(&mut self) -> &mut Common {
         &mut self.common
+    }
+
+    fn has_own_color(&self) -> bool {
+        !self.colors.is_empty()
     }
 
     fn extent(&self, axis: usize, _: Scope, extent: &mut Extent) {

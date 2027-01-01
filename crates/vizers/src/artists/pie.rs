@@ -211,6 +211,7 @@ impl Axes {
                 "the radius of a pie is over 0, and its hole from 0 to less than 1",
             ));
         }
+        self.settle();
         let first = self.artists.len();
         let mut words = Vec::new();
         for (i, slice) in slices.iter().enumerate() {
@@ -230,7 +231,7 @@ impl Axes {
                 parted: n > 1 && apart == 0.0 && pie.edge.is_none(),
                 common: Common {
                     label: pie.names.get(i).cloned().unwrap_or_default(),
-                    ..self.common(1.0)
+                    ..self.common_of_more(1.0)
                 },
             };
             words.push(WedgeWords {
@@ -242,7 +243,7 @@ impl Axes {
         }
         let common = Common {
             label: String::new(),
-            ..self.common(3.0)
+            ..self.common_of_more(3.0)
         };
         self.next_series -= 1;
         // In a full pie the widest place is near the edge, in a ring it is the middle of the ring.
@@ -307,6 +308,10 @@ impl Wedge {
 }
 
 impl Artist for Wedge {
+    fn has_own_color(&self) -> bool {
+        self.color.is_some()
+    }
+
     fn common(&self) -> &Common {
         &self.common
     }

@@ -350,7 +350,9 @@ fn wrong_arguments() {
     assert!(ax.pie(Pie::new([-1.0])).is_err() && ax.pie(Pie::new([])).is_err());
     assert!(ax.pie(Pie::new([1.0, 2.0]).names(["a"])).is_err());
     assert!(ax.pie(Pie::new([1.0]).hole(1.0)).is_err());
-    assert!(ax.fill_between([1, 2], [1], [1, 2]).is_err());
+    assert!(ax.fill_between([1, 2], [1, 2, 3], [1, 2]).is_err());
+    assert!(ax.fill_between([1, 2], 0, [1, 2]).is_ok());
+    ax.clear();
     assert!(ax.stackplot([1, 2], &[vec![1.0]], Baseline::Zero).is_err());
     assert!(
         ax.errorbar([1, 2], [1, 2])

@@ -1,94 +1,96 @@
 """Colour maps and norms, with the names of `matplotlib.colors`."""
 
-import math
+import numers as nm
 
 from . import _vizers
-from ._data import many, numbers
+from ._data import colors, many, numbers, values
+from ._vizers import Colormap
 
 
-def to_rgba(color):
-    """A colour as red, green, blue and alpha from 0 to 1."""
-    return tuple(v / 255 for v in _vizers.color_parts(color if isinstance(color, str) else tuple(map(float, color))))
+def to_rgba(c, alpha=None):
+    """A colour as red, green, blue and alpha from 0 to 1. `"C1"` is the second of the style that new figures have."""
+    from . import _figure
+
+    if isinstance(c, tuple) and len(c) == 2 and isinstance(c[0], (str, tuple, list)):  # a colour with its alpha
+        c, alpha = c[0], c[1] if alpha is None else alpha
+    if isinstance(c, (int, float)):
+        raise TypeError(f"{c!r} is not a colour; a grey is a string, such as '0.5'")
+    found = _vizers.color_in(c if isinstance(c, str) else tuple(map(float, c)), _figure._style)
+    return found if alpha is None or isinstance(c, str) and c.lower() == "none" else (*found[:3], float(alpha))
 
 
-class Colormap:
-    """Colours from the lowest number to the highest. Called with numbers from 0 to 1, it gives their colours."""
+def to_rgb(c):
+    """A colour as red, green and blue from 0 to 1."""
+    return to_rgba(c)[:3]
 
-    def __init__(self, name, colors, under=None, over=None, bad=None):
-        self.name, self._colors = name, [to_rgba(c) for c in colors]
-        if not self._colors:
-            raise ValueError("a colour map needs at least one colour")
-        self._under, self._over, self._bad = (None if c is None else to_rgba(c) for c in (under, over, bad))
 
-    @property
-    def N(self):
-        return len(self._colors)
+def to_hex(c, keep_alpha=False):
+    """A colour as `"#2a78d6"`, or as `"#2a78d680"` with its alpha."""
+    return "#" + "".join(f"{round(v * 255):02x}" for v in to_rgba(c)[: 4 if keep_alpha else 3])
 
-    def __call__(self, x):
-        if many(x):
-            return [self(v) for v in (x.tolist() if hasattr(x, "tolist") else x)]
-        if math.isnan(x):
-            return self._bad or (0.0, 0.0, 0.0, 0.0)
-        i = x if isinstance(x, int) else self.N - 1 if x == 1 else int(x * self.N // 1)
-        if i < 0:
-            return self._under or self._colors[0]
-        return self._colors[i] if i < self.N else self._over or self._colors[-1]
 
-    def __eq__(self, other):
-        return isinstance(other, Colormap) and self._parts() == other._parts()
+def to_rgba_array(c, alpha=None):
+    """Colours as rows of red, green, blue and alpha."""
+    one, each = colors([c] if isinstance(c, str) and c.lower() != "none" else [] if isinstance(c, str) else c)
+    rows = [to_rgba(v, alpha) for v in (each if each is not None else [one] if one else [])]
+    return numbers([v for row in rows for v in row]).reshape(len(rows), 4) if rows else nm.zeros((0, 4))
 
-    __hash__ = None
 
-    def _parts(self):
-        return self.name, self._colors, [self._under, self._over, self._bad]
+def is_color_like(c):
+    try:
+        to_rgba(c)
+    except (TypeError, ValueError):
+        return False
+    return True
 
-    def reversed(self, name=None):
-        name = name or (self.name[:-2] if self.name.endswith("_r") else f"{self.name}_r")
-        return Colormap(name, self._colors[::-1], self._over, self._under, self._bad)
 
-    def resampled(self, lutsize):
-        """The same map in this many steps."""
-        steps = [self(i / max(lutsize - 1, 1)) for i in range(lutsize)]
-        return Colormap(self.name, steps, self._under, self._over, self._bad)
+def same_color(c1, c2):
+    one, other = to_rgba_array(c1).tolist(), to_rgba_array(c2).tolist()
+    if len(one) != len(other):
+        raise ValueError("there are more colours on one side than on the other")
+    return one == other
 
-    def with_extremes(self, *, bad=None, under=None, over=None):
-        """The same map with other colours for gaps, and for values below and above the limits."""
-        new = (under or self._under, over or self._over, bad or self._bad)
-        return Colormap(self.name, self._colors, *new)
+
+def rgb_to_hsv(arr):
+    """Hue, saturation and value, all from 0 to 1, of red, green and blue in the last direction of an array."""
+    return _hsv(arr, False)
+
+
+def hsv_to_rgb(hsv):
+    """Red, green and blue of hue, saturation and value in the last direction of an array."""
+    return _hsv(hsv, True)
+
+
+def _hsv(data, back):
+    data = values(data)
+    if data.shape[-1] != 3:
+        raise ValueError(f"the last direction has three numbers, not {data.shape[-1]}")
+    flat = data.reshape(-1)
+    if flat.size and not (float(flat.min()) >= 0 and float(flat.max()) <= 1):
+        raise ValueError("these numbers are from 0 to 1")
+    return numbers(_vizers.hsv(flat, back)).reshape(data.shape)
 
 
 class ListedColormap(Colormap):
     """These colours, with sharp steps between them."""
 
-    def __init__(self, colors, name="from_list"):
-        super().__init__(name, [colors] if isinstance(colors, str) else colors)
+    def __new__(cls, colors, name="from_list"):
+        return super().__new__(cls, name, [colors] if isinstance(colors, str) else list(colors))
 
 
 class LinearSegmentedColormap(Colormap):
     """A map that blends from each colour to the next."""
 
-    def __init__(self, *_, **__):
+    def __new__(cls, *_, **__):
         raise NotImplementedError("vizers makes these maps with LinearSegmentedColormap.from_list(name, colors)")
 
     @staticmethod
     def from_list(name, colors, N=256):
         """`colors` are colours that are evenly apart, or pairs of a place from 0 to 1 and a colour."""
         colors = list(colors)
-        if colors and not isinstance(colors[0], str) and len(colors[0]) == 2:
-            places, colors = zip(*colors)
-        else:
-            places = [i / max(len(colors) - 1, 1) for i in range(len(colors))]
-        if not colors or places[0] != 0 or (len(places) > 1 and places[-1] != 1) or list(places) != sorted(places):
-            raise ValueError("the places of the colours go up from 0 to 1")
-        colors, steps, k = [to_rgba(c) for c in colors], [], 0
-        for i in range(N):
-            t = i / max(N - 1, 1)
-            while k + 2 < len(places) and t > places[k + 1]:
-                k += 1
-            after = min(k + 1, len(places) - 1)
-            part = min((t - places[k]) / ((places[after] - places[k]) or 1), 1.0)
-            steps.append(tuple(a + (b - a) * part for a, b in zip(colors[k], colors[after])))
-        return Colormap(name, steps)
+        if not colors or isinstance(colors[0], str) or len(colors[0]) != 2:
+            colors = [(i / max(len(colors) - 1, 1), c) for i, c in enumerate(colors)]
+        return Colormap.through(name, colors, N)
 
 
 class _Colormaps:
@@ -96,7 +98,7 @@ class _Colormaps:
 
     def __getitem__(self, name):
         try:
-            return Colormap(name, [tuple(v / 255 for v in c) for c in _vizers.map_colors(name)])
+            return Colormap.named(name)
         except ValueError as e:
             raise KeyError(str(e)) from None
 
@@ -126,14 +128,12 @@ def get_cmap(name="viridis", lut=None):
 
 def colormap_parts(cmap):
     """A map as the core takes it. Those of matplotlib do too."""
-    if isinstance(cmap, str):
+    if isinstance(cmap, (str, Colormap)):
         return cmap
-    if isinstance(cmap, Colormap):
-        return cmap._parts()
     if callable(cmap) and hasattr(cmap, "N"):
         colors = [tuple(map(float, cmap(i))) for i in range(cmap.N)]
         beyond = [tuple(map(float, cmap(v))) for v in (-0.5, 1.5, float("nan"))]
-        return str(getattr(cmap, "name", "")), colors, beyond
+        return Colormap(str(getattr(cmap, "name", "")), colors, *beyond)
     raise TypeError("a colour map is a name, or a Colormap")
 
 
@@ -148,6 +148,19 @@ class Normalize:
     def _parts(self):
         low, high = (None if v is None else float(v) for v in (self.vmin, self.vmax))
         return self._kind, [float(v) for v in self._numbers], low, high, bool(self.clip)
+
+    def __call__(self, value):
+        """Where numbers are on a map, from 0 to 1. Limits that are open are taken from them."""
+        return self._map(value, False)
+
+    def inverse(self, value):
+        """The numbers that are at these places. Limits that are open are 0 and 1."""
+        return self._map(value, True)
+
+    def _map(self, value, back):
+        data = values(value)
+        found = numbers(_vizers.normed(self._parts(), data.reshape(-1), back)).reshape(data.shape)
+        return found if many(value) else float(found.reshape(-1)[0])
 
 
 class LogNorm(Normalize):
@@ -165,8 +178,34 @@ class SymLogNorm(Normalize):
         if base != 10:
             raise NotImplementedError("vizers has SymLogNorm with base 10 only")
         super().__init__(vmin, vmax, clip)
-        # matplotlib's linscale is this many decades, longer by the part of one that the curve below the threshold takes.
-        self._numbers = (linthresh, linscale / (1 - 1 / base))
+        self._numbers = (linthresh, linscale)
+
+
+class AsinhNorm(Normalize):
+    """Linear about zero and logarithmic far from it, without a corner between the two."""
+
+    _kind = "asinh"
+
+    def __init__(self, linear_width=1, vmin=None, vmax=None, clip=False):
+        super().__init__(vmin, vmax, clip)
+        self._numbers = (linear_width,)
+
+
+class FuncNorm(Normalize):
+    """Evenly for what a function gives. `functions` are the function and its inverse, which vizers finds by itself.
+
+    Between the limits the function goes only up, or only down. It gets one number at a time.
+    """
+
+    _kind = "function"
+
+    def __init__(self, functions, vmin=None, vmax=None, clip=False):
+        super().__init__(vmin, vmax, clip)
+        self._function, _ = functions
+
+    def _parts(self):
+        kind, _, *limits = super()._parts()
+        return kind, self._function, *limits
 
 
 class PowerNorm(Normalize):
@@ -213,6 +252,19 @@ class BoundaryNorm(Normalize):
             raise NotImplementedError("vizers has BoundaryNorm with extend='neither' only")
         super().__init__(None, None, clip)
         self._numbers = tuple(numbers(boundaries).tolist())
+
+
+def from_levels_and_colors(levels, colors, extend="neither"):
+    """A map of these colours, and a norm that gives one to each step between two levels."""
+    if extend not in ("neither", "min", "max", "both"):
+        raise ValueError(f"extend is 'neither', 'min', 'max' or 'both', not {extend!r}")
+    levels, colors = [float(v) for v in levels], list(colors)
+    below, above = extend in ("min", "both"), extend in ("max", "both")
+    if len(colors) != len(levels) - 1 + below + above:
+        raise ValueError(f"{len(levels)} levels with extend={extend!r} take {len(levels) - 1 + below + above} colours")
+    inner = colors[below : len(colors) - above]
+    cmap = ListedColormap(inner).with_extremes(under=colors[0] if below else None, over=colors[-1] if above else None)
+    return cmap, BoundaryNorm(levels, len(inner))
 
 
 _NAMES = {"linear": Normalize, "log": LogNorm}

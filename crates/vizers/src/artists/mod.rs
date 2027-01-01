@@ -11,9 +11,11 @@ mod bars3;
 mod boxes;
 mod contours;
 mod error_bars;
+mod gone;
 mod group;
 mod heat;
 mod line;
+mod patch;
 mod pie;
 mod scale;
 mod scatter;
@@ -31,8 +33,10 @@ pub use bars3::Bars3;
 pub use boxes::Boxes;
 pub use contours::{Contours, Levels, LineLabels};
 pub use error_bars::ErrorBars;
+use gone::Gone;
 pub use heat::{Blend, Heat};
-pub use line::Line;
+pub use line::{Every, Line};
+pub use patch::Patch;
 pub use pie::{Pie, PieLabels, Wedge};
 pub use scale::{ColorBar, Shaded, Shades};
 pub use scatter::Scatter;
@@ -85,6 +89,17 @@ pub trait Artist: Object + Debug + Send + Sync {
     /// How far its words reach beyond the chart: left, above, right and below. `size` is that of the chart, both in points.
     fn room(&self, _limits: &Limits, _style: &Style, _size: (f64, f64)) -> [f64; 4] {
         [0.0; 4]
+    }
+
+    /// Whether it was given a colour. It then takes no look from the style's cycle, and the next artist gets that one.
+    fn has_own_color(&self) -> bool {
+        false
+    }
+
+    /// Where its groups stand along an axis, with their names if they have some. An axis without ticks of its own has marks
+    /// there.
+    fn group_ticks(&self, _axis: usize) -> Vec<(f64, Option<String>)> {
+        Vec::new()
     }
 
     /// Whether it covers the chart like a picture, so that there is no grid and no line under it.
@@ -187,8 +202,15 @@ impl Common {
 }
 
 impl Axes {
-    /// What a new artist starts with. It takes the next look of the style's cycle.
+    /// What a new artist starts with. It takes the next look of the style's cycle, and gives it back if it gets a colour of its
+    /// own before the next one comes.
     pub fn common(&mut self, zorder: f64) -> Common {
+        self.settle();
+        self.common_of_more(zorder)
+    }
+
+    /// The same for the second and later artists that one call adds.
+    pub(crate) fn common_of_more(&mut self, zorder: f64) -> Common {
         self.next_series += 1;
         Common {
             label: String::new(),
@@ -199,6 +221,14 @@ impl Axes {
         }
     }
 
+    /// Decides which of the last artists take a look from the cycle. What gets its colour later than this keeps its look.
+    pub fn settle(&mut self) {
+        let fresh = self.artists.get(self.fresh..).unwrap_or_default();
+        let own = fresh.iter().filter(|a| a.has_own_color()).count();
+        self.next_series = self.next_series.saturating_sub(own);
+        self.fresh = self.artists.len();
+    }
+
     /// Puts an artist into the chart.
     pub fn add<T: Artist + Clone + 'static>(&mut self, artist: T) -> &mut T {
         self.artists.push(Box::new(artist));
@@ -206,6 +236,20 @@ impl Axes {
             .last_mut()
             .and_then(|a| a.get_mut())
             .expect("it was just added")
+    }
+
+    /// Takes an artist out. The numbers of the others stay, so nothing is left in its place.
+    pub fn remove(&mut self, i: usize) -> Option<Box<dyn Artist>> {
+        let artist = self
+            .artists
+            .get_mut(i)
+            .filter(|a| a.get::<Gone>().is_none())?;
+        Some(std::mem::replace(artist, Box::new(Gone::new())))
+    }
+
+    /// Whether something was drawn here.
+    pub fn has_data(&self) -> bool {
+        self.artists.iter().any(|a| a.get::<Gone>().is_none())
     }
 
     /// The artist with this number, if it is of this kind.

@@ -23,7 +23,7 @@ pub fn steps(value: &Bound<'_, PyAny>) -> PyResult<Steps> {
 }
 
 /// Sets the value of one mark of `n`, and keeps the others at what they were.
-fn set_one<T: Clone>(all: &mut Vec<T>, n: usize, rest: T, i: usize, value: T) -> PyResult<()> {
+pub fn set_one<T: Clone>(all: &mut Vec<T>, n: usize, rest: T, i: usize, value: T) -> PyResult<()> {
     if all.len() != n {
         let rest = all.first().cloned().unwrap_or(rest);
         *all = vec![rest; n];
@@ -64,6 +64,8 @@ pub fn boxes(
             set_one(&mut a.edges, n, None, i, seen(fixed(&color)?))?;
         }
         "edge_width" => a.edge_width = Some(size(value)?),
+        "names" => drop_ref(a.names(value.extract::<Vec<String>>()?).map_err(wrong)?),
+        "ticks" => a.ticks = value.extract()?,
         "at" => drop_ref(a.at(value.extract::<Floats>()?.0).map_err(wrong)?),
         "widths" => drop_ref(a.widths(value.extract::<Floats>()?.0).map_err(wrong)?),
         "whiskers" => {
@@ -112,6 +114,8 @@ pub fn violins(
             set_one(&mut a.edges, n, None, i, seen(fixed(&color)?))?;
         }
         "edge_width" => a.edge_width = Some(size(value)?),
+        "names" => drop_ref(a.names(value.extract::<Vec<String>>()?).map_err(wrong)?),
+        "ticks" => a.ticks = value.extract()?,
         "at" => drop_ref(a.at(value.extract::<Floats>()?.0).map_err(wrong)?),
         "widths" => drop_ref(a.widths(value.extract::<Floats>()?.0).map_err(wrong)?),
         "bandwidth" => {
@@ -256,24 +260,24 @@ pub fn wedge(
 
 #[pymethods]
 impl Figure {
-    fn boxes(&mut self, ax: usize, groups: Vec<Floats>, own_color: bool) -> PyResult<usize> {
+    fn boxes(&mut self, ax: usize, groups: Vec<Floats>) -> PyResult<usize> {
         let ax = self.axes(ax)?;
         ax.boxplot(groups.into_iter().map(|g| g.0).collect())
             .map_err(wrong)?;
-        Ok(added(ax, own_color))
+        Ok(added(ax))
     }
 
-    fn violins(&mut self, ax: usize, groups: Vec<Floats>, own_color: bool) -> PyResult<usize> {
+    fn violins(&mut self, ax: usize, groups: Vec<Floats>) -> PyResult<usize> {
         let ax = self.axes(ax)?;
         ax.violinplot(groups.into_iter().map(|g| g.0).collect())
             .map_err(wrong)?;
-        Ok(added(ax, own_color))
+        Ok(added(ax))
     }
 
-    fn error_bars(&mut self, ax: usize, x: Values, y: Values, own_color: bool) -> PyResult<usize> {
+    fn error_bars(&mut self, ax: usize, x: Values, y: Values) -> PyResult<usize> {
         let ax = self.axes(ax)?;
         ax.errorbar(x.0, y.0).map_err(wrong)?;
-        Ok(added(ax, own_color))
+        Ok(added(ax))
     }
 
     /// A band has its colour from a cycle of its own.
@@ -291,7 +295,7 @@ impl Figure {
         } else {
             ax.fill_between(x.0, low.0, high.0).map_err(wrong)?;
         }
-        Ok(ax.artists.len() - 1)
+        Ok(added(ax))
     }
 
     /// The number of the first layer. The others follow.
@@ -301,7 +305,6 @@ impl Figure {
         x: Values,
         layers: Vec<Floats>,
         baseline: &str,
-        own_color: bool,
     ) -> PyResult<usize> {
         let baseline = match baseline {
             "zero" => Baseline::Zero,
@@ -318,16 +321,13 @@ impl Figure {
         let layers: Vec<Vec<f64>> = layers.into_iter().map(|l| l.0).collect();
         let first = ax.artists.len();
         ax.stackplot(x.0, &layers, baseline).map_err(wrong)?;
-        if own_color {
-            ax.next_series -= layers.len();
-        }
         Ok(first)
     }
 
-    fn stems(&mut self, ax: usize, x: Values, y: Values, own_color: bool) -> PyResult<usize> {
+    fn stems(&mut self, ax: usize, x: Values, y: Values) -> PyResult<usize> {
         let ax = self.axes(ax)?;
         ax.stem(x.0, y.0).map_err(wrong)?;
-        Ok(added(ax, own_color))
+        Ok(added(ax))
     }
 
     /// The number of the first wedge. The others follow, and then what is written on the pie.
@@ -355,12 +355,8 @@ impl Figure {
                 other => return Err(PyValueError::new_err(format!("a pie has no {other:?}"))),
             }
         }
-        let own_color = !pie.colors.is_empty();
         let ax = self.axes(ax)?;
         let wedges = ax.pie(pie).map_err(wrong)?;
-        if own_color {
-            ax.next_series -= wedges.len();
-        }
         Ok(wedges.start)
     }
 

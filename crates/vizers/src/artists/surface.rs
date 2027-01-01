@@ -49,6 +49,15 @@ impl Sheet {
         Ok(Self { x, y, z, columns })
     }
 
+    /// Steps over rows and columns that leave at most so many parts; 0 for none at all.
+    pub fn steps(&self, rows: usize, columns: usize) -> [Option<usize>; 2] {
+        let step = |n, most| if most == 0 { 0 } else { step_for(n, most) };
+        [
+            Some(step(self.rows(), rows)),
+            Some(step(self.columns, columns)),
+        ]
+    }
+
     pub fn rows(&self) -> usize {
         self.z.len() / self.columns
     }
@@ -106,6 +115,12 @@ impl Surface {
     /// The most faces in one direction that are drawn unless asked for.
     const MOST: usize = 200;
 
+    /// Takes so many rows and columns that there are at most this many faces each way.
+    pub fn at_most(&mut self, rows: usize, columns: usize) -> &mut Self {
+        self.steps = self.sheet.steps(rows, columns);
+        self
+    }
+
     pub fn color(&mut self, color: impl Into<Paint>) -> &mut Self {
         self.color = Some(color.into());
         self
@@ -142,7 +157,7 @@ impl Surface {
                     ..self.common.clone()
                 },
             )]),
-            (None, None) => shades(chart.style.look(self.common.series).area, chart.style.paper),
+            (None, None) => shades(chart.look(&self.common).area, chart.style.paper),
         }
     }
 }
@@ -273,6 +288,10 @@ impl Artist for Surface {
         self.range = (self.range.0.or(Some(ends.0)), self.range.1.or(Some(ends.1)));
     }
 
+    fn has_own_color(&self) -> bool {
+        self.color.is_some() || self.map.is_some()
+    }
+
     fn extent(&self, axis: usize, _: Scope, extent: &mut Extent) {
         self.sheet.extent(axis, extent);
     }
@@ -347,6 +366,12 @@ common_setters!(Wires);
 impl Wires {
     const MOST: usize = 30;
 
+    /// Takes so many rows and columns that there are at most this many lines each way.
+    pub fn at_most(&mut self, rows: usize, columns: usize) -> &mut Self {
+        self.steps = self.sheet.steps(rows, columns);
+        self
+    }
+
     pub fn color(&mut self, color: impl Into<Paint>) -> &mut Self {
         self.color = Some(color.into());
         self
@@ -377,6 +402,10 @@ impl Artist for Wires {
 
     fn common_mut(&mut self) -> &mut Common {
         &mut self.common
+    }
+
+    fn has_own_color(&self) -> bool {
+        self.color.is_some()
     }
 
     fn extent(&self, axis: usize, _: Scope, extent: &mut Extent) {

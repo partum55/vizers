@@ -5,7 +5,7 @@ import pathlib
 
 from . import _charts, _vizers
 from ._artist import BarContainer, Line2D, PathCollection, only, take
-from ._data import colors, many, numbers, parse_format, values
+from ._data import flat, many, numbers, parse_format, values
 
 _style = "simple"
 
@@ -40,20 +40,6 @@ class _Spines:
             raise AttributeError(name) from None
 
 
-_CORNERS = {
-    "upper left": ("left", "top"),
-    "upper center": ("center", "top"),
-    "upper right": ("right", "top"),
-    "center left": ("left", "center"),
-    "center": ("center", "center"),
-    "center right": ("right", "center"),
-    "right": ("right", "center"),
-    "lower left": ("left", "bottom"),
-    "lower center": ("center", "bottom"),
-    "lower right": ("right", "bottom"),
-}
-
-
 class Axes(*_charts.MIXINS):
     """One chart of a figure."""
 
@@ -70,14 +56,26 @@ class Axes(*_charts.MIXINS):
 
     def _add(self, kind, index, given):
         """Wraps the artist that the core just made, and sets what was asked of it."""
+        artist = self._add_one(kind, index, given)
+        self.figure._core.settle(self._index)
+        return artist
+
+    def _add_one(self, kind, index, given):
+        """The same for one of several that one call makes. After the last, `settle` says that the call is over."""
         label = given.get("label")
-        artist = kind(self, index, "" if label is None else str(label))
+        artist = kind.__new__(kind)
+        artist.axes, artist.figure, artist._index = self, self.figure, index
+        artist._label = "" if label is None else str(label)
+        return self._dress(artist, given)
+
+    def _dress(self, artist, given):
+        """Gives an artist that the core has its look."""
         try:
-            if label is not None:
-                given["label"] = str(label)
+            if given.get("label") is not None:
+                given["label"] = str(given["label"])
             artist._put_all(given)
         except BaseException:
-            artist._put("visible", False)  # half an artist is worse than none
+            artist.remove()  # half an artist is worse than none
             raise
         self._artists.append(artist)
         return artist
@@ -103,7 +101,7 @@ class Axes(*_charts.MIXINS):
                 one = x[:, i] if getattr(x, "ndim", 1) == 2 else x
                 one = one if isinstance(one, list) else numbers(one)
                 column = column if isinstance(column, list) else numbers(column)
-                index = self.figure._core.line(self._index, one, column, "color" in look)
+                index = self.figure._core.line(self._index, one, column)
                 lines.append(self._add(Line2D, index, dict(look)))
         return lines
 
@@ -115,25 +113,19 @@ class Axes(*_charts.MIXINS):
             del look["edge"]
         if s is not None:
             look["sizes"] = numbers(s) ** 0.5
-        own = "color" in look and colors(look["color"])[1] is None
-        return self._add(PathCollection, self.figure._core.scatter(self._index, _flat(x), _flat(y), own), look)
+        return self._add(PathCollection, self.figure._core.scatter(self._index, flat(x), flat(y)), look)
 
     def bar(self, x, height, width=None, bottom=None, *, align="center", **given):
         """Upright bars. `width` is the style's own unless given."""
         look = take("bar", given, BarContainer._keys)
         if align not in ("center", "edge"):
             raise ValueError("align is 'center' or 'edge'")
-        x = [x] if isinstance(x, str) else _flat(x)
-        height = numbers(height)
-        if len(height) == 1 and len(x) > 1:
-            height = height.repeat(len(x))
         if width is not None:
             look["widths"] = numbers(width)
         if bottom is not None:
             look["bottom"] = numbers(bottom)
         look["from_edge"] = align == "edge"
-        own = "color" in look and colors(look["color"])[1] is None
-        return self._add(BarContainer, self.figure._core.bars(self._index, x, height, own), look)
+        return self._add(BarContainer, self.figure._core.bars(self._index, flat(x), numbers(height)), look)
 
     def hist(self, x, bins=None, range=None, density=False, **given):
         """Counts of values in bins, as bars. Returns the counts, the edges of the bins and the bars."""
@@ -145,8 +137,7 @@ class Axes(*_charts.MIXINS):
         data = values(x)
         if isinstance(data, list) or data.ndim > 1:
             raise NotImplementedError("hist takes one row of numbers: call it once for each data set")
-        counts, edges = _vizers.histogram(data, bins, range, density)
-        index = self.figure._core.histogram(self._index, counts, edges, "color" in look)
+        counts, edges, index = self.figure._core.histogram(self._index, data, bins, range, bool(density))
         return numbers(counts), numbers(edges), self._add(BarContainer, index, look)
 
     # ------------------------------------------------------------------------------------------------------ words
@@ -174,6 +165,9 @@ class Axes(*_charts.MIXINS):
         labels = rest.get("labels") or (args[-1] if args else None)
         if handles is not None:
             handles = list(handles)
+            for handle in handles:
+                if handle.axes is None:
+                    self._name_only(handle)
             for artist in self._artists:
                 if all(artist is not h for h in handles):
                     artist._put("label", "")
@@ -181,12 +175,7 @@ class Axes(*_charts.MIXINS):
             shown = handles or [a for a in self._artists if not a._label.startswith("_")]
             for artist, label in zip(shown, labels):
                 artist.set_label(label)
-        if loc in (None, "best", 0):
-            self._set("legend", None)
-        elif loc in _CORNERS:
-            self._set("legend", _CORNERS[loc])
-        else:
-            raise ValueError(f"vizers has no place {loc!r} for a legend: take one of {', '.join(_CORNERS)}")
+        self._set("legend", "best" if loc in (None, 0) else loc)
 
     def get_legend_handles_labels(self):
         named = [a for a in self._artists if a._label and not a._label.startswith("_")]
@@ -197,10 +186,7 @@ class Axes(*_charts.MIXINS):
     def _set_limits(self, axis, low, high):
         if high is None and low is not None and many(low):
             low, high = low
-        old = self._limits[axis] if hasattr(self, "_limits") else (None, None)
-        new = tuple(o if v is None else float(v) for o, v in zip(old, (low, high)))
-        self._limits = {**getattr(self, "_limits", {i: (None, None) for i in range(3)}), axis: new}
-        self._axis(axis, "limits", new)
+        self._axis(axis, "limits", tuple(None if v is None else float(v) for v in (low, high)))
         return self.figure._core.limits(self._index, axis)
 
     def set_xlim(self, left=None, right=None):
@@ -215,23 +201,21 @@ class Axes(*_charts.MIXINS):
     def get_ylim(self):
         return self.figure._core.limits(self._index, 1)
 
+    def _invert(self, axis):
+        self._axis(axis, "inverted", not self.figure._core.is_inverted(self._index, axis))
+
     def invert_xaxis(self):
-        self.set_xlim(*reversed(self.get_xlim()))
+        self._invert(0)
 
     def invert_yaxis(self):
-        self.set_ylim(*reversed(self.get_ylim()))
+        self._invert(1)
 
     def _set_ticks(self, axis, ticks, labels, rotation=None, **rest):
         only("set_ticks", [k for k in rest if k != "ha"])
         if ticks is not None:
-            ticks = numbers(ticks)
-            self._ticks = {**getattr(self, "_ticks", {}), axis: ticks}
-            self._axis(axis, "ticks", ticks)
+            self._axis(axis, "ticks", numbers(ticks))
         if labels is not None:
-            at = getattr(self, "_ticks", {}).get(axis)
-            if at is None:
-                raise ValueError("set the ticks before their labels")
-            self._axis(axis, "names", (at, [str(v) for v in labels]))
+            self.figure._core.set_tick_labels(self._index, axis, [str(v) for v in labels])
         if rotation is not None:
             self._rotate(axis, rotation)
 
@@ -309,11 +293,6 @@ _KINDS = {None: Axes, "rectilinear": Axes} | {
 }
 
 
-def _flat(data):
-    data = values(data)
-    return data if isinstance(data, list) else data.reshape(-1)
-
-
 class AxesGrid:
     """The charts of `subplots`, indexed like the array that matplotlib gives."""
 
@@ -385,10 +364,10 @@ class Figure(*_charts.FIGURE_MIXINS):
 
     # ------------------------------------------------------------------------------------------------------ parts
 
-    def _add(self, grid, at, span, projection=None):
+    def _add(self, rows, columns, first, last, projection=None):
         if projection not in _KINDS:
             raise ValueError(f"no projection {projection!r}: there are {', '.join(map(repr, _KINDS))}")
-        axes = _KINDS[projection](self, self._core.add_axes(grid, at, span))
+        axes = _KINDS[projection](self, self._core.add_subplot(rows, columns, first, last))
         self.axes.append(axes)
         return axes
 
@@ -404,11 +383,7 @@ class Figure(*_charts.FIGURE_MIXINS):
             raise ValueError("a place is rows, columns and a number, such as (2, 3, 1) or 231")
         rows, columns, place = args
         first, last = place if isinstance(place, tuple) else (place, place)
-        if not 1 <= first <= last <= rows * columns:
-            raise ValueError(f"a grid of {rows} by {columns} has places 1 to {rows * columns}")
-        (top, left), (bottom, right) = divmod(first - 1, columns), divmod(last - 1, columns)
-        left, right = min(left, right), max(left, right)
-        return self._add([rows, columns], [top, left], [bottom - top + 1, right - left + 1], projection)
+        return self._add(rows, columns, first, last, projection)
 
     def subplots(self, nrows=1, ncols=1, *, sharex=False, sharey=False, squeeze=True, subplot_kw=None):
         if nrows < 1 or ncols < 1:
@@ -416,27 +391,16 @@ class Figure(*_charts.FIGURE_MIXINS):
         kind = dict(subplot_kw or {})
         projection = kind.pop("projection", None)
         only("subplot_kw", kind)
-        rows = [[self._add([nrows, ncols], [r, c], [1, 1], projection) for c in range(ncols)] for r in range(nrows)]
-        for r in range(nrows):
-            for c in range(ncols):
-                for axis, share in enumerate((sharex, sharey)):
-                    share = {True: "all", False: "none"}.get(share, share)
-                    if share not in ("all", "none", "row", "col"):
-                        raise ValueError("sharex and sharey are True, False, 'all', 'none', 'row' or 'col'")
-                    if share == "none":
-                        continue
-                    of = rows[0][0] if share == "all" else rows[r][0] if share == "row" else rows[0][c]
-                    self._core.share(rows[r][c]._index, of._index, axis)
-                    # Numbers once for each column or row that they hold for.
-                    inner = r < nrows - 1 if axis == 0 else c > 0
-                    if inner and share in ("all", ("col", "row")[axis]):
-                        rows[r][c]._axis(axis, "hide_labels", True)
+        charts = [self._add(nrows, ncols, i, i, projection) for i in range(1, nrows * ncols + 1)]
+        for axis, share in enumerate((sharex, sharey)):
+            self._core.share_grid(charts[0]._index, axis, {True: "all", False: "none"}.get(share, share))
+        rows = [charts[i : i + ncols] for i in range(0, len(charts), ncols)]
         if not squeeze:
             return AxesGrid(rows)
         if nrows == ncols == 1:
             return rows[0][0]
         if nrows == 1 or ncols == 1:
-            return AxesRow([ax for row in rows for ax in row])
+            return AxesRow(charts)
         return AxesGrid(rows)
 
     def suptitle(self, t, **rest):

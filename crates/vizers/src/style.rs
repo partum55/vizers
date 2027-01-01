@@ -1,6 +1,6 @@
 //! How a chart looks, apart from what it shows: plain data that is read while drawing.
 
-use crate::color::Color;
+use crate::color::{Color, Paint};
 use crate::error::{Error, Result};
 use crate::geom::{Path, Point};
 
@@ -51,6 +51,23 @@ pub struct Look {
     pub hollow: bool,
 }
 
+/// One step of a cycle of a chart's own: what it does not say is that of the style's first series.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Turn {
+    pub color: Option<Color>,
+    pub dash: Option<Dash>,
+    pub marker: Option<Marker>,
+}
+
+impl From<Color> for Turn {
+    fn from(color: Color) -> Self {
+        Self {
+            color: Some(color),
+            ..Self::default()
+        }
+    }
+}
+
 /// How a line is broken.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Dash {
@@ -82,6 +99,17 @@ impl Dash {
         })
     }
 
+    /// The short name that [`parse`](Self::parse) reads. Lengths of one's own are `"--"`, as in matplotlib.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Solid => "-",
+            Self::Dashed | Self::Custom(_) => "--",
+            Self::Dotted => ":",
+            Self::DashDot => "-.",
+            Self::None => "None",
+        }
+    }
+
     /// In points for a line of this width; empty for a solid one.
     pub(crate) fn lengths(&self, width: f64) -> Vec<f64> {
         let per_width: &[f64] = match self {
@@ -92,6 +120,62 @@ impl Dash {
             Self::Custom(lengths) => lengths,
         };
         per_width.iter().map(|d| d * width).collect()
+    }
+}
+
+/// matplotlib's short way to say what a line looks like: `"r--o"` is red, dashed and has circles.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LineFormat {
+    pub color: Option<Paint>,
+    pub dash: Option<Dash>,
+    pub marker: Option<Marker>,
+}
+
+impl LineFormat {
+    /// The parts of a format as they are written: the colour, the line and the marker. Markers without a line are only markers.
+    /// A whole colour is a format too, such as `"steelblue"`.
+    pub fn split(text: &str) -> Result<[Option<&str>; 3]> {
+        if Paint::parse(text).is_ok() {
+            return Ok([Some(text), None, None]);
+        }
+        let [mut color, mut dash, mut marker] = [None; 3];
+        let mut rest = text;
+        while let Some(first) = rest.chars().next() {
+            let digits = |s: &str| s.bytes().take_while(u8::is_ascii_digit).count();
+            let line = ["--", "-.", "-", ":"]
+                .into_iter()
+                .find(|d| rest.starts_with(d));
+            let (part, len) = match (line, first) {
+                (Some(line), _) if dash.is_none() => (&mut dash, line.len()),
+                (_, 'C') if color.is_none() && digits(&rest[1..]) > 0 => {
+                    (&mut color, 1 + digits(&rest[1..]))
+                }
+                (_, 'b' | 'g' | 'r' | 'c' | 'm' | 'y' | 'k' | 'w') if color.is_none() => {
+                    (&mut color, 1)
+                }
+                (_, _) if marker.is_none() && "o.,sDd^v+xX*".contains(first) => (&mut marker, 1),
+                _ => {
+                    return Err(Error::value(format!(
+                        "{text:?} is not a format such as 'r--o'"
+                    )));
+                }
+            };
+            *part = Some(&rest[..len]);
+            rest = &rest[len..];
+        }
+        if marker.is_some() {
+            dash = dash.or(Some("none"));
+        }
+        Ok([color, dash, marker])
+    }
+
+    pub fn parse(text: &str) -> Result<Self> {
+        let [color, dash, marker] = Self::split(text)?;
+        Ok(Self {
+            color: color.map(Paint::parse).transpose()?,
+            dash: dash.map(Dash::parse).transpose()?,
+            marker: marker.map(Marker::parse).transpose()?,
+        })
     }
 }
 
@@ -128,6 +212,21 @@ impl Marker {
                 )));
             }
         })
+    }
+
+    /// The letter that [`parse`](Self::parse) reads.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Circle => "o",
+            Self::Dot => ".",
+            Self::Square => "s",
+            Self::Diamond => "D",
+            Self::TriangleUp => "^",
+            Self::TriangleDown => "v",
+            Self::Plus => "+",
+            Self::Cross => "x",
+            Self::Star => "*",
+        }
     }
 
     /// Whether it is only strokes, with no inside.
@@ -299,7 +398,8 @@ impl Style {
         }
     }
 
-    pub(crate) fn look(&self, i: usize) -> Look {
+    /// The look of series `i` of the cycle.
+    pub fn look(&self, i: usize) -> Look {
         let fallback = || Look {
             color: self.ink,
             area: self.ink,

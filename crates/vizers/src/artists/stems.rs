@@ -68,7 +68,7 @@ impl Stems {
     }
 
     fn head(&self, chart: &Chart) -> MarkerLook {
-        let look = chart.style.look(self.common.series);
+        let look = chart.look(&self.common);
         let color = chart.color(self.marker_color.or(self.color), &self.common);
         let size = self.marker_size.unwrap_or(chart.style.marker_size);
         let mut marker = chart.marker(self.marker.unwrap_or(look.marker), size, color);
@@ -113,6 +113,10 @@ impl Artist for Stems {
 
     fn common_mut(&mut self) -> &mut Common {
         &mut self.common
+    }
+
+    fn has_own_color(&self) -> bool {
+        self.color.is_some()
     }
 
     fn extent(&self, axis: usize, _: Scope, extent: &mut Extent) {
