@@ -3,7 +3,7 @@
 import math
 
 from ._artist import _SHADES, ScalarMappable, only, take
-from ._data import numbers, values
+from ._data import many, numbers, values
 from .colors import Colormap
 
 
@@ -23,6 +23,14 @@ def _matrix(data, name="the matrix"):
     if len(shape) != 2 or not all(shape):
         raise TypeError(f"{name} has rows and columns of numbers, and not the shape {tuple(shape)}")
     return *shape, data.reshape(-1)
+
+
+def _is_grid(data):
+    """Whether these are rows of numbers, and no colour and no single number."""
+    if isinstance(data, str) or not many(data):
+        return False
+    shape = getattr(data, "shape", None)
+    return len(shape) == 2 if shape is not None else all(many(row) and not isinstance(row, str) for row in data)
 
 
 class AxesImage(ScalarMappable):
@@ -72,6 +80,42 @@ class Quiver(ScalarMappable):
         self._put("arrows", (numbers(U), numbers(V)))
         if C is not None:
             self._put("numbers", numbers(C))
+
+
+class TriMesh(ScalarMappable):
+    """The triangles of a `tripcolor`, or the smooth colours of a `pcolormesh`."""
+
+    _keys = ScalarMappable._keys | {"edgecolor": "edge", "linewidth": "edge_width"}
+
+    def set_array(self, data):
+        self._put("values", numbers(data))
+
+
+class LineCollection(ScalarMappable):
+    """The lines of a `streamplot`."""
+
+    _keys = ScalarMappable._keys | {
+        "color": "color",
+        "linewidth": "width",
+        "linestyle": "dash",
+        "widths": "widths",
+        "numbers": "numbers",
+        "heads": "heads",
+        "head_size": "head_size",
+    }
+    _mapped = False
+
+    def get_segments(self):
+        """The points of each line."""
+        found = self.figure._core.stream_lines(self.axes._index, self._index)
+        return [numbers([v for p in line for v in p]).reshape(-1, 2) for line in found]
+
+
+class StreamplotSet:
+    """What `streamplot` gives: `lines`, and `arrows`, which are one thing here."""
+
+    def __init__(self, lines):
+        self.lines = self.arrows = lines
 
 
 _EXTEND = {"neither": (False, False), "min": (True, False), "max": (False, True), "both": (True, True)}
@@ -173,15 +217,23 @@ class Fields:
         return self.imshow(Z, **{"origin": "upper", **given})
 
     def pcolormesh(self, *args, shading=None, **given):
-        """A matrix as coloured cells: `pcolormesh(C)`, or `pcolormesh(X, Y, C)` with edges or middles of the cells."""
-        if shading not in (None, "auto", "flat", "nearest"):
-            raise NotImplementedError(f"vizers does not have shading={shading!r}")
-        look = take("pcolormesh", given, QuadMesh._keys)
+        """A matrix as coloured cells: `pcolormesh(C)`, or `pcolormesh(X, Y, C)` with edges or middles of the cells.
+
+        `shading="gouraud"` blends the colours from one middle to the next.
+        """
+        if shading not in (None, "auto", "flat", "nearest", "gouraud"):
+            raise ValueError(f"shading is 'auto', 'flat', 'nearest' or 'gouraud', not {shading!r}")
+        smooth = shading == "gouraud"
+        look = take("pcolormesh", given, TriMesh._keys if smooth else QuadMesh._keys)
         if look.get("edge") in ("none", "None", "face"):
             del look["edge"]
         if len(args) not in (1, 3):
             raise TypeError("pcolormesh takes C, or X, Y and C")
         rows, cols, z = _matrix(args[-1], "C")
+        if smooth:
+            x, y = args[:2] if len(args) == 3 else (range(cols), range(rows))
+            index = self.figure._core.mesh_smooth(self._index, numbers(x), numbers(y), rows, cols, z)
+            return self._add(TriMesh, index, look)
         x, y = args[:2] if len(args) == 3 else (range(cols + 1), range(rows + 1))
         index = self.figure._core.mesh(self._index, numbers(x), numbers(y), rows, cols, z)
         return self._add(QuadMesh, index, look)
@@ -203,6 +255,16 @@ class Fields:
             given = given | {"levels": args.pop()}
         if len(args) not in (1, 3):
             raise TypeError(f"{name} takes Z, or X, Y and Z, and then the levels")
+
+        def make():
+            rows, cols, z = _matrix(args[-1], "Z")
+            x, y = args[:2] if len(args) == 3 else (range(cols), range(rows))
+            return self.figure._core.contours(self._index, numbers(x), numbers(y), rows, cols, z, filled)
+
+        return self._contour_set(name, make, filled, given)
+
+    def _contour_set(self, name, make, filled, given):
+        """What `make` adds to the core, with the look that was asked for."""
         keys = QuadContourSet._keys
         if filled:
             keys = {k: v for k, v in keys.items() if k not in ("linewidth", "linestyles")}
@@ -217,10 +279,7 @@ class Fields:
             look["widths"] = numbers(look["widths"])
         if "dash" in look and not isinstance(look["dash"], str):
             raise NotImplementedError("vizers has one line style for all contours")
-        rows, cols, z = _matrix(args[-1], "Z")
-        x, y = args[:2] if len(args) == 3 else (range(cols), range(rows))
-        index = self.figure._core.contours(self._index, numbers(x), numbers(y), rows, cols, z, filled)
-        return self._add(QuadContourSet, index, look)
+        return self._add(QuadContourSet, make(), look)
 
     def clabel(self, CS, levels=None, *, fontsize=None, fmt=None, inline=True, **rest):
         """Writes the numbers on contour lines, where a line is long enough and not too bent."""
@@ -258,6 +317,70 @@ class Fields:
             first["length"] = (scale_units, 1.0) if scale_units == "xy" else None
         return self._add(Quiver, index, {k: v for k, v in first.items() if v is not None} | look)
 
+    def streamplot(
+        self,
+        x,
+        y,
+        u,
+        v,
+        density=1,
+        linewidth=None,
+        color=None,
+        cmap=None,
+        norm=None,
+        arrowsize=1,
+        arrowstyle="-|>",
+        minlength=0.1,
+        zorder=None,
+        start_points=None,
+        maxlength=4.0,
+        integration_direction="both",
+        broken_streamlines=True,
+        *,
+        integration_max_step_scale=1.0,
+        integration_max_error_scale=1.0,
+        num_arrows=1,
+        **given,
+    ):
+        """Lines along a field of arrows, such as the flow around something.
+
+        Numbers on the grid of the arrows can give the colour and the width along the lines.
+        """
+        ways = {"both": [True, True], "backward": [True, False], "forward": [False, True]}
+        if integration_direction not in ways:
+            raise ValueError("integration_direction is 'both', 'forward' or 'backward'")
+        if arrowstyle not in ("-|>", "-"):
+            raise NotImplementedError("the heads of streams are '-|>', or '-' for none")
+        first = {"heads": 0 if arrowstyle == "-" else int(num_arrows), "head_size": float(arrowsize)}
+        if _is_grid(color):
+            first["numbers"], color = _matrix(color, "color"), None
+        if _is_grid(linewidth):
+            first["widths"], linewidth = _matrix(linewidth, "linewidth"), None
+        given = {"color": color, "linewidth": linewidth, "cmap": cmap, "norm": norm, "zorder": zorder} | given
+        own = ("numbers", "widths", "heads", "head_size")
+        look = take("streamplot", given, {k: v for k, v in LineCollection._keys.items() if k not in own})
+        # Grids that are written in full have the same row, or the same column, over and over.
+        x, y = _array(x), _array(y)
+        x, y = x[0] if x.ndim == 2 else x, y[:, 0] if y.ndim == 2 else y
+        density = [float(d) for d in density] if many(density) else [float(density)] * 2
+        starts = None if start_points is None else [[float(v) for v in p] for p in start_points]
+        index = self.figure._core.streams(
+            self._index,
+            numbers(x),
+            numbers(y),
+            _matrix(u, "u"),
+            _matrix(v, "v"),
+            density=density,
+            least=float(minlength),
+            most=float(maxlength),
+            ways=ways[integration_direction],
+            broken=bool(broken_streamlines),
+            starts=starts,
+            step_scale=float(integration_max_step_scale),
+            error_scale=float(integration_max_error_scale),
+        )
+        return StreamplotSet(self._add(LineCollection, index, first | look))
+
     def colorbar(self, mappable=None, **given):
         """A bar of the colours of `mappable`, or of the last thing drawn here that has some."""
         return _colorbar(mappable or self._last_mappable(), ax=None, **given)
@@ -291,6 +414,17 @@ class FigureFields:
 
 MIXINS = [Fields]
 FIGURE_MIXINS = [FigureFields]
-PYPLOT = ["clabel", "colorbar", "contour", "contourf", "imshow", "matshow", "pcolor", "pcolormesh", "quiver"]
+PYPLOT = [
+    "clabel",
+    "colorbar",
+    "contour",
+    "contourf",
+    "imshow",
+    "matshow",
+    "pcolor",
+    "pcolormesh",
+    "quiver",
+    "streamplot",
+]
 
 __all__ = ["AxesImage", "Colorbar", "Colormap", "QuadContourSet", "QuadMesh", "Quiver", "ScalarMappable"]

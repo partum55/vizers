@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use super::scale::{Filling, Shaded, Shades};
-use super::{Artist, Common, Scope, common_setters, same_length};
+use super::{Artist, Common, Line, Scope, common_setters, same_length};
 use crate::axes::Axes;
 use crate::backend::Image;
 use crate::color::Color;
@@ -167,6 +167,11 @@ impl Axes {
         } else {
             values
         };
+        self.tripcolor_faces(triangles, values)
+    }
+
+    /// Triangles in the colours of numbers, one for each triangle.
+    pub fn tripcolor_faces(&mut self, triangles: Triangles, values: Vec<f64>) -> Result<&mut Mesh> {
         if values.len() != triangles.corners().len() {
             return Err(Error::value(format!(
                 "{} numbers for {} points and {} triangles",
@@ -176,6 +181,24 @@ impl Axes {
             )));
         }
         self.add_mesh(triangles, values, false)
+    }
+
+    /// The sides of triangles as thin lines.
+    pub fn triplot(&mut self, triangles: &Triangles) -> Result<&mut Line> {
+        let (mut x, mut y) = (Vec::new(), Vec::new());
+        for ends in triangles.edges() {
+            for [px, py] in ends.map(|i| triangles.place(i)) {
+                x.push(px);
+                y.push(py);
+            }
+            // A gap to the next side.
+            x.push(f64::NAN);
+            y.push(f64::NAN);
+        }
+        let line = self.plot(x, y)?;
+        line.width = Some(1.0);
+        line.common.zorder = 1.0;
+        Ok(line)
     }
 
     /// Triangles between whose points the numbers go evenly.

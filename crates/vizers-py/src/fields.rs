@@ -5,7 +5,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyInt, PyList};
 use vizers::{
     Arrows, Artist, Barbs, Blend, Color, ColorBar, Colormap, Contours, Heat, Hexes, Length, Levels,
-    LineLabels, Matrix, Norm, Paint, Pivot, Scatter, Shaded,
+    LineLabels, Matrix, Mesh, Norm, Paint, Pivot, Scatter, Shaded, Streams,
 };
 
 use crate::Figure;
@@ -21,7 +21,7 @@ fn shaded<'a>(artist: &'a mut (dyn Artist + 'static)) -> Option<&'a mut dyn Shad
             }
         )*};
     }
-    first!(Heat, Contours, Arrows, Scatter, Hexes, Barbs);
+    first!(Heat, Contours, Arrows, Scatter, Hexes, Barbs, Streams, Mesh);
     None
 }
 

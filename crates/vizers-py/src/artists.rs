@@ -31,6 +31,8 @@ pub const SETTERS: &[Setter] = &[
     crate::bins::stairs,
     crate::bins::events,
     crate::bins::barbs,
+    crate::streams::streams,
+    crate::triangles::mesh,
 ];
 
 pub fn marker(value: &Bound<'_, PyAny>) -> PyResult<Marker> {

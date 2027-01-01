@@ -189,7 +189,28 @@ pub struct Spectra {
     pub pieces: Vec<Vec<f64>>,
 }
 
+impl Spectra {
+    /// The mean over all pieces: a number for each frequency.
+    pub fn mean(&self) -> Vec<f64> {
+        let count = self.pieces.len() as f64;
+        let sum = |k: usize| self.pieces.iter().map(|p| p[k]).sum::<f64>();
+        (0..self.frequencies.len())
+            .map(|k| sum(k) / count)
+            .collect()
+    }
+}
+
 impl Spectral {
+    /// A whole signal of this length as one piece.
+    pub fn whole(length: usize, rate: f64, mode: Mode) -> Self {
+        Self {
+            length,
+            rate,
+            mode,
+            ..Self::default()
+        }
+    }
+
     fn padded(&self) -> usize {
         self.pad_to.unwrap_or(self.length)
     }

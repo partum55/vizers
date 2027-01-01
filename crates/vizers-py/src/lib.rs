@@ -6,8 +6,11 @@ mod artists;
 mod bins;
 mod convert;
 mod fields;
+mod signals;
 mod space;
 mod stats;
+mod streams;
+mod triangles;
 
 use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
@@ -137,6 +140,12 @@ impl Figure {
         Ok(())
     }
 
+    /// Makes the last artist one series with another.
+    fn follow(&mut self, ax: usize, artist: usize) -> PyResult<()> {
+        self.axes(ax)?.follow(artist);
+        Ok(())
+    }
+
     /// Ends a call that added artists: what has a colour of its own by now gives its look back to the style's cycle.
     fn settle(&mut self, ax: usize) -> PyResult<()> {
         self.axes(ax)?.settle();
@@ -250,9 +259,11 @@ fn _vizers(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("__version__", version)?;
     m.add("STYLES", Style::NAMES)?;
     m.add_class::<Figure>()?;
+    m.add_class::<triangles::Triangles>()?;
     m.add_class::<animation::Film>()?;
     fields::register(m)?;
     bins::register(m)?;
+    signals::register(m)?;
     m.add_function(wrap_pyfunction!(split_format, m)?)?;
     m.add_function(wrap_pyfunction!(check_style, m)?)?;
     m.add_function(wrap_pyfunction!(animation::check_easing, m)?)?;

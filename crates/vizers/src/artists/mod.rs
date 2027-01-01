@@ -22,6 +22,7 @@ mod mesh;
 mod pie;
 mod scale;
 mod scatter;
+mod signals;
 mod stairs;
 mod stems;
 mod streams;
@@ -48,6 +49,7 @@ pub use mesh::Mesh;
 pub use pie::{Pie, PieLabels, Wedge};
 pub use scale::{ColorBar, Shaded, Shades};
 pub use scatter::Scatter;
+pub use signals::Reading;
 pub use stairs::Stairs;
 pub use stems::Stems;
 pub use streams::Streams;
@@ -237,6 +239,18 @@ impl Axes {
         let own = fresh.iter().filter(|a| a.has_own_color()).count();
         self.next_series = self.next_series.saturating_sub(own);
         self.fresh = self.artists.len();
+    }
+
+    /// Makes the last artist one series with another one: it has the same look, and takes none from the cycle.
+    pub fn follow(&mut self, artist: usize) {
+        let Some(series) = self.artists.get(artist).map(|a| a.common().series) else {
+            return;
+        };
+        if let Some(last) = self.artists.last_mut() {
+            last.common_mut().series = series;
+            self.next_series = self.next_series.saturating_sub(1);
+            self.fresh = self.artists.len();
+        }
     }
 
     /// Puts an artist into the chart.

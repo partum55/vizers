@@ -34,8 +34,8 @@ pub use animation::{Animation, Film, Frame, Transition, frames};
 pub use artists::{
     Area, Arrows, Artist, Barbs, Bars, Bars3, Blend, Boxes, ColorBar, Common, Contours, ErrorBars,
     Events, Heat, Hexes, HistKind, HistLook, Length, Levels, Line, LineLabels, Mesh, Object, Pie,
-    PieLabels, Pivot, Reduce, Scatter, Scope, Shaded, Shades, Sheet, Side, Stairs, Stems, Streams,
-    Surface, Violins, Wedge, Wires,
+    PieLabels, Pivot, Reading, Reduce, Scatter, Scope, Shaded, Shades, Sheet, Side, Stairs, Stems,
+    Streams, Surface, Violins, Wedge, Wires,
 };
 pub use axes::{Align, Axes, Cell, Corner, Legend, Places};
 pub use axis::{Axis, Ticks};
