@@ -7,12 +7,11 @@ name = "vizers"
 version = "0.1.0"
 description = "Charts for presentations behind matplotlib's names, written in Rust"
 readme = "README.md"
-license = "MIT AND OFL-1.1 AND BSD-2-Clause"
+license = "MIT AND OFL-1.1"
 license-files = [
     "LICENSE",
     "crates/vizers/THIRD_PARTY.md",
     "crates/vizers/fonts/OFL.txt",
-    "crates/vizers-py/licenses/OpenH264.txt",
 ]
 requires-python = ">=3.12"
 dependencies = ["numers>=2.3"]
@@ -37,7 +36,7 @@ module-name = "vizers._vizers"
 testpaths = ["tests"]
 
 [dependency-groups]
-dev = ["matplotlib==3.11.*", "pillow", "pytest", "ruff>=0.17.8"]
+dev = ["av", "matplotlib==3.11.*", "pillow", "pytest", "ruff>=0.17.8"]
 
 [tool.ruff]
 line-length = 120

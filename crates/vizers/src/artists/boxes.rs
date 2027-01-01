@@ -221,7 +221,7 @@ impl Artist for Boxes {
                         at: vec![Point::default()],
                         fill,
                         stroke,
-                        clip,
+                        clip: clip.clone(),
                         ..Shape {
                             path,
                             ..Shape::default()

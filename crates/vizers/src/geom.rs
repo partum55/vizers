@@ -139,6 +139,16 @@ impl Path {
         }
     }
 
+    /// Goes on with another line, from where this one ends.
+    pub fn join(&mut self, other: Path) {
+        for (i, step) in other.0.into_iter().enumerate() {
+            self.0.push(match step {
+                Step::Move(p) if i == 0 && !self.0.is_empty() => Step::Line(p),
+                step => step,
+            });
+        }
+    }
+
     pub fn extend(&mut self, other: Path) {
         self.0.extend(other.0);
     }

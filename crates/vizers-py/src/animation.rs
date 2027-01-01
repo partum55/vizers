@@ -7,6 +7,7 @@ use vizers::{Background, Bars, Easing, Format, Line, Scatter, Transition};
 
 use crate::Figure;
 use crate::artists::drop_ref;
+use crate::axes::guarded;
 use crate::convert::{style, wrong};
 
 /// Frames with their times.
@@ -41,7 +42,7 @@ impl Film {
         style: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Self> {
         let figures = in_style(&figures, style)?;
-        let film = py.detach(|| vizers::Film::new(&figures, fps));
+        let film = guarded(py, || vizers::Film::new(&figures, fps))?;
         let mut film = film.map_err(wrong)?;
         film.rest(rest);
         Ok(Self(film))
@@ -66,7 +67,7 @@ impl Film {
             easing: Easing::named(easing).map_err(wrong)?,
             fps,
         };
-        py.detach(|| transition.film()).map(Self).map_err(wrong)
+        guarded(py, || transition.film())?.map(Self).map_err(wrong)
     }
 
     fn __len__(&self) -> usize {

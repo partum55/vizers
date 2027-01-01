@@ -109,7 +109,7 @@ impl Axes {
 
 impl Scatter {
     fn look(&self, chart: &Chart, size: f64, color: Color) -> MarkerLook {
-        let look = chart.style.look(self.common.series);
+        let look = chart.look(&self.common);
         let mut marker = chart.marker(self.marker.unwrap_or(look.marker), size, color);
         let width = self.edge_width.unwrap_or(1.2);
         if let Some(edge) = self.edge {

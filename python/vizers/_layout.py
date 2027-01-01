@@ -147,7 +147,10 @@ class GridSpecFromSubplotSpec(GridSpecBase):
     """Rows and columns within one place of another grid."""
 
     def __init__(self, nrows, ncols, subplot_spec, **rest):
-        only("GridSpecFromSubplotSpec", [k for k in rest if k not in ("wspace", "hspace", "width_ratios", "height_ratios")])
+        only(
+            "GridSpecFromSubplotSpec",
+            [k for k in rest if k not in ("wspace", "hspace", "width_ratios", "height_ratios")],
+        )
         super().__init__(nrows, ncols, **rest)
         self._spec = subplot_spec
 
@@ -415,7 +418,7 @@ class Layout:
         them by name. A row may hold a pattern in place of a name."""
         for name, share in (("sharex", sharex), ("sharey", sharey)):
             if not isinstance(share, bool):
-                raise ValueError(f"{name} of a mosaic is True or False")
+                raise ValueError(f"{name} of a mosaic is True or False")  # noqa: TRY004 - as matplotlib does
         each = {}
         for names, given in (per_subplot_kw or {}).items():
             for name in names if isinstance(names, tuple) or isinstance(mosaic, str) else (names,):
@@ -442,7 +445,9 @@ class Layout:
                 if isinstance(name, str) and name == empty or name is empty:
                     rows[-1].append(None)
                     continue
-                known = next((i for i, n in enumerate(names) if n is name or not isinstance(n, list) and n == name), None)
+                known = next(
+                    (i for i, n in enumerate(names) if n is name or not isinstance(n, list) and n == name), None
+                )
                 if known is None:
                     known = len(names)
                     names.append(name)
@@ -502,7 +507,9 @@ class Layout:
 
     def suptitle(self, t, **rest):
         """A title over all charts, at the left like theirs."""
-        only("suptitle", [k for k in rest if k not in ("x", "y", "ha", "va", "horizontalalignment", "verticalalignment")])
+        only(
+            "suptitle", [k for k in rest if k not in ("x", "y", "ha", "va", "horizontalalignment", "verticalalignment")]
+        )
         self._heading("title", t)
 
     def supxlabel(self, t, **rest):
@@ -627,12 +634,6 @@ class Placed:
     def label_outer(self, remove_inner_ticks=False):
         """Leaves the labels to the charts at the edges of the grid."""
         self.figure._core.label_outer(self._index)
-
-    def sharex(self, other):
-        self.figure._core.share(self._index, other._index, 0)
-
-    def sharey(self, other):
-        self.figure._core.share(self._index, other._index, 1)
 
     def remove(self):
         """Takes the chart off the figure. Its place stays empty."""

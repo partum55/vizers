@@ -9,7 +9,7 @@ What is not there raises an error that says so. vizers never ignores an argument
 
 | matplotlib | vizers |
 | --- | --- |
-| `plot` | `y`, `x, y`, formats such as `"r--o"`, several in one call, columns; `color`, `linewidth`, `linestyle`, `marker`, `markersize`, `alpha`, `label`, `zorder` and their short names |
+| `plot` | `y`, `x, y`, formats such as `"r--o"`, several in one call, columns; `color`, `linewidth`, `linestyle`, `marker`, `markersize`, `markerfacecolor`, `markeredgecolor`, `markeredgewidth`, `markevery` by points, `drawstyle`, `alpha`, `label`, `zorder` and their short names |
 | `scatter` | `s`, `c` as colours, `marker`, `edgecolors`, `linewidths`, `alpha`, `label` |
 | `bar` | names or numbers, `width`, `bottom`, `align`, `color` for all or each, `edgecolor`, `linewidth` |
 | `hist` | `bins` as a number or edges, `range`, `density`; one data set at a time. Counts equal NumPy's |
@@ -20,7 +20,35 @@ What is not there raises an error that says so. vizers never ignores an argument
 | `show` | a picture in a notebook, or in the viewer of the computer. No window to zoom in |
 | `gca`, `gcf`, `close`, `clf`, `cla` | yes |
 
+| `setp`, `getp`, `get`, `findobj`, and `get_...` of charts, lines, points, areas, bars and shapes | `line.get_color()` is `"C0"` while the line follows the style: `colors.to_rgb` makes numbers of it. Points that were given no edge say that they have none |
+| `patches` | `Rectangle`, `Circle`, `Ellipse`, `Polygon`, `Wedge`, `Arc`, `RegularPolygon`; the axes follow them, which matplotlib does not do. No `hatch` and no `transform` |
+
+`docs/matplotlib.toml` has every public name of matplotlib with its state in vizers, and a test checks it.
+
 Data are lists, and arrays of numers, NumPy and pandas. Names make an axis of names.
+
+## Axes
+
+| matplotlib | vizers |
+| --- | --- |
+| `set_xscale`, `xscale`, `loglog`, `semilogx`, `semilogy` | `linear`, `log`, `symlog`, `logit`, `asinh`, and `function` and `functionlog` with two functions of your own; `base`, `subs`, `linthresh`, `linscale`, `linear_width`, `nonpositive` |
+| dates | `datetime`, `date`, `numpy.datetime64`, arrays of numers, pandas with time zones and periods, wherever numbers go: also as limits and marks, and `timedelta` as the width of a bar. An axis of dates writes the larger unit once, in a second row. `vizers.dates` has the locators and formatters, `date2num` and the rest, and `set_language("uk")` for Ukrainian months |
+| `twinx`, `twiny`, `secondary_xaxis`, `secondary_yaxis` | yes |
+| `projection="polar"`, `polar`, `rgrids`, `thetagrids` | yes, with lines, points, bars, areas, contours, `pcolormesh` and the rest; `set_theta_zero_location`, `set_theta_direction`, `set_thetamin`, `set_thetamax`, `set_rlim`, `set_rorigin`, `set_rlabel_position`. |
+| `vizers.ticker` | locators and formatters, also a function and a class of your own; `minorticks_on`, `locator_params`, `ticklabel_format`, `tick_params` with `which`, sides, lengths, colours and the grid |
+| `margins`, `autoscale`, `set_xbound`, `invert_xaxis`, `axis` | yes |
+| `ax.spines` | `set_visible`, `set_color`, `set_linewidth`, `set_position` with `"zero"`, `"center"`, `("data", v)`, `("axes", v)` and `("outward", points)` |
+
+What differs in them:
+
+- Logarithmic axes write 1, 10 and 100, and powers such as 10⁷ only where there are numbers from a million on or below 0.0001. Small marks stand there by themselves.
+- Dates keep to what they are: an axis of whole days has no hours, and one alone has a day on each side.
+- The numbers of a second axis have the colour of its line, if it has one. `tick_params(colors=...)` changes it.
+- The legends of two charts over each other are one. `loc` puts each where you say.
+- Numbers are always written whole: there is no offset or `1e6` at the end of an axis. Where `scilimits` ask for powers of ten, each
+  number has its own.
+- On a polar axis bars start at the middle. Numbers of `r` stand where there is room between the angles.
+- Numbers at the `y` axis can't be turned.
 
 ## Statistical charts
 
@@ -33,7 +61,7 @@ Data are lists, and arrays of numers, NumPy and pandas. Names make an axis of na
 | `stackplot` | `labels`, `colors`, all four of `baseline`, `alpha`, `edgecolor`, `linewidth` | `hatch` |
 | `pie` | `explode`, `labels`, `colors`, `autopct`, `pctdistance`, `labeldistance`, `startangle`, `counterclock`, `radius`, `center`, `normalize`; in `wedgeprops` `width`, `edgecolor`, `linewidth`, `alpha` | `shadow`, `textprops`, `rotatelabels`, `frame`, `hatch`; `pie_label` |
 | `barh` | `height`, `left`, `align`, colours, `linewidth`, `alpha`, `label` | `xerr`, `yerr`, `tick_label` |
-| `step` | `where`, and what `plot` takes | `drawstyle` in `plot` |
+| `step` | `where`, and what `plot` takes | |
 | `stem` | `linefmt`, `markerfmt`, `basefmt`, `bottom`, `label`, `orientation` | a line style in `basefmt`, a line in `markerfmt` |
 
 What differs in them:
@@ -75,7 +103,7 @@ several charts, and `scatter(c=numbers)`.
 - Lines and arrows in the map of a style leave out its palest part, which can't be seen on a slide.
 
 `vizers.colors` has `Normalize`, `LogNorm`, `SymLogNorm` (base 10), `PowerNorm`, `TwoSlopeNorm`, `CenteredNorm`,
-`BoundaryNorm`, `ListedColormap` and `LinearSegmentedColormap.from_list`. Norms can't be called. `vizers.colormaps`, `plt.cm`
+`BoundaryNorm`, `AsinhNorm`, `FuncNorm`, `ListedColormap`, `LinearSegmentedColormap.from_list` and `from_levels_and_colors`. `vizers.colormaps`, `plt.cm`
 and `plt.get_cmap` have the maps.
 
 ## Charts in space
@@ -108,9 +136,10 @@ the other. `zorder` only decides between things at the same depth.
 | `blit`, `cache_frame_data` | Taken; they change nothing. |
 | Limits | Hold the data of all frames and stand still. Those that `func` sets with `set_xlim` or `set_ylim` move. |
 | Colours for numbers | Hold the data of all frames too, where matplotlib keeps those of the first. `vmin`, `vmax` and `set_clim` decide otherwise. |
-| `ArtistAnimation`, `to_jshtml`, `to_html5_video`, live windows, `pause` | No. |
+| `ArtistAnimation` | Yes. What is in no frame is there all the time. |
+| `to_jshtml`, `to_html5_video`, live windows, `pause` | No. |
 | `Line2D.set_data`, `set_xdata`, `set_ydata`, `PathCollection.set_offsets`, `set_sizes` | Yes. |
-| `for bar in bars: bar.set_height(...)` | Yes, and `bars.set_heights([...])` for all at once. Other setters of one bar: no. |
+| `for bar in bars: bar.set_height(...)` | Yes, and `bars.set_heights([...])` for all at once. Of one bar there is also `set_color`. |
 | `title.set_text` | No: call `ax.set_title` in `func`. |
 | — | `Transition`: matplotlib has nothing like it. Lines, points, bars and the camera move; all other kinds fade from one state to the next. |
 
@@ -125,10 +154,9 @@ not tried in the programs themselves:
 
 ## What is not there yet
 
-- **Kinds of charts:** `hexbin`, `hist2d`, `streamplot`, `tricontour`, `eventplot`, polar axes, and all else that is not named on
+- **Kinds of charts:** `hexbin`, `hist2d`, `streamplot`, `tricontour`, `eventplot`, and all else that is not named on
   this page.
-- **Things on a chart:** `text`, `annotate`, `axhline`, `axvline`, a second axis with `twinx`.
-- **Axes:** logarithmic ones, and dates: pass dates as strings.
+- **Things on a chart:** `text`, `annotate`, `axhline`, `axvline`.
 - **Colours for numbers** in a flat `scatter(c=numbers, cmap=...)`.
 - **Text:** `$x^2$` is drawn as it stands. There is one font, and its sizes belong to the style.
 - **`rcParams`**, and matplotlib's style sheets.

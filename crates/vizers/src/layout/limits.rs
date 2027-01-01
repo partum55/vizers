@@ -1,51 +1,134 @@
 //! Where the axes end.
 
+use std::f64::consts::TAU;
+
 use crate::artists::Scope;
-use crate::axes::Axes;
+use crate::axes::{Axes, Over};
+use crate::axis::Axis;
+use crate::calendar::Calendar;
 use crate::figure::Figure;
+use crate::scale::{Scale, log, power};
 use crate::space::View;
 use crate::style::Style;
+use crate::tween::mix;
 
-/// The ends of the three axes of an axes.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// The ends of the three axes of an axes, and how its numbers are spread between them.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Limits {
     pub ends: [(f64, f64); 3],
     /// Along which axes there are only whole numbers.
     pub whole: [bool; 3],
+    scales: [Scale; 3],
+    /// The ends on the scales.
+    places: [(f64, f64); 3],
+    /// The scale that the marks go by, where that is not the one of the axis: on an axis in other units.
+    marks: [Option<Scale>; 3],
+    dates: [Option<Calendar>; 3],
+    /// Whether `x` goes around, so that an angle is also the one a turn further.
+    round: bool,
 }
 
+/// How far beyond the end something is that has no place at all, in lengths of the axis.
+const FAR: f64 = 10.0;
+
 impl Limits {
-    /// Where values are in the box of the chart, from 0 to 1.
-    pub fn unit(&self, axis: usize, v: f64) -> f64 {
-        let (lo, hi) = self.ends[axis];
-        (v - lo) / (hi - lo)
+    fn new(
+        ends: [(f64, f64); 3],
+        whole: [bool; 3],
+        scales: [Scale; 3],
+        dates: [Option<Calendar>; 3],
+        round: bool,
+    ) -> Self {
+        Self {
+            ends,
+            whole,
+            places: std::array::from_fn(|i| on(&scales[i], ends[i])),
+            scales,
+            marks: [None, None, None],
+            dates,
+            round,
+        }
     }
 
-    /// The value at a place in the box: the way back of [`unit`](Self::unit).
+    pub fn scale(&self, axis: usize) -> &Scale {
+        &self.scales[axis]
+    }
+
+    /// The scale that the marks of an axis go by.
+    pub(crate) fn marks_on(&self, axis: usize) -> &Scale {
+        self.marks[axis].as_ref().unwrap_or(&self.scales[axis])
+    }
+
+    /// How the dates of an axis are shown, if it is one of dates.
+    pub fn dates(&self, axis: usize) -> Option<&Calendar> {
+        self.dates[axis].as_ref()
+    }
+
+    /// Where values are in the box of the chart, from 0 to 1. What has no place on the scale is far beyond an end, or NaN.
+    pub fn unit(&self, axis: usize, v: f64) -> f64 {
+        let (lo, hi) = self.places[axis];
+        let at = match &self.scales[axis] {
+            Scale::Linear => v,
+            scale if v.is_finite() => scale.forward(v),
+            _ => f64::NAN,
+        };
+        if at.is_infinite() && v.is_finite() {
+            return if (at > 0.0) == (hi > lo) {
+                1.0 + FAR
+            } else {
+                -FAR
+            };
+        }
+        let unit = (at - lo) / (hi - lo);
+        if self.round && axis == 0 && !(-1e-9..=1.0 + 1e-9).contains(&unit) {
+            // The same angle some turns away.
+            let turn = TAU / (hi - lo).abs();
+            let back = unit - ((unit + 1e-9) / turn).floor() * turn;
+            return if back <= 1.0 + 1e-9 { back } else { unit };
+        }
+        unit
+    }
+
+    /// How far it is from one value to another, in lengths of the axis. Around a circle that may be more than one turn.
+    pub(crate) fn apart(&self, axis: usize, from: f64, to: f64) -> f64 {
+        let (lo, hi) = self.places[axis];
+        let scale = &self.scales[axis];
+        (scale.forward(to) - scale.forward(from)) / (hi - lo)
+    }
+
+    /// The value at a part of an axis.
     pub fn value(&self, axis: usize, unit: f64) -> f64 {
-        let (lo, hi) = self.ends[axis];
-        lo + unit * (hi - lo)
+        let (lo, hi) = self.places[axis];
+        self.scales[axis].back(lo + unit * (hi - lo))
     }
 
     pub fn holds(&self, axis: usize, v: f64) -> bool {
         (-1e-9..=1.0 + 1e-9).contains(&self.unit(axis, v))
     }
 
-    /// Limits that hold what both do.
-    pub fn union(&self, other: &Self) -> Self {
-        let mut all = *self;
-        for (a, b) in all.ends.iter_mut().zip(other.ends) {
-            *a = if a.0 <= a.1 {
-                (a.0.min(b.0), a.1.max(b.1))
-            } else {
-                (a.0.max(b.0), a.1.min(b.1))
-            };
-        }
-        for (a, b) in all.whole.iter_mut().zip(other.whole) {
-            *a &= b;
+    /// What is between two limits, with `t` from 0 to 1. Where the scales differ there is nothing between them.
+    pub(crate) fn between(&self, to: &Self, t: f64) -> Self {
+        let near = if t < 0.5 { self } else { to };
+        let mut all = near.clone();
+        for i in 0..3 {
+            if self.ends[i] != to.ends[i] && self.scales[i] == to.scales[i] {
+                let (a, b) = (self.places[i], to.places[i]);
+                all.places[i] = (mix(a.0, b.0, t), mix(a.1, b.1, t));
+                all.ends[i] = if self.scales[i] == Scale::Linear {
+                    all.places[i]
+                } else {
+                    let back = |v| self.scales[i].back(v);
+                    (back(all.places[i].0), back(all.places[i].1))
+                };
+            }
         }
         all
     }
+}
+
+/// The ends on a scale.
+fn on(scale: &Scale, (lo, hi): (f64, f64)) -> (f64, f64) {
+    (scale.forward(lo), scale.forward(hi))
 }
 
 /// How far the data goes along one axis, and what the axis may do about it.
@@ -53,21 +136,31 @@ impl Limits {
 pub struct Extent {
     lo: f64,
     hi: f64,
+    /// The same with the room that marks want beside the first and the last of them.
+    room: (f64, f64),
     whole: bool,
     margin: f64,
     to_zero: bool,
+    stands: bool,
     names: bool,
+    /// What is not between these has no place on the axis.
+    domain: (f64, f64),
 }
 
 impl Extent {
-    const NONE: Self = Self {
-        lo: f64::INFINITY,
-        hi: f64::NEG_INFINITY,
-        whole: true,
-        margin: 0.0,
-        to_zero: false,
-        names: false,
-    };
+    fn on(scale: &Scale) -> Self {
+        Self {
+            lo: f64::INFINITY,
+            hi: f64::NEG_INFINITY,
+            room: (f64::INFINITY, f64::NEG_INFINITY),
+            whole: true,
+            margin: 0.0,
+            to_zero: false,
+            stands: false,
+            names: false,
+            domain: scale.domain(),
+        }
+    }
 
     /// A value of the data. What is not finite is left out.
     pub fn add(&mut self, v: f64) {
@@ -77,10 +170,21 @@ impl Extent {
 
     /// Makes room for a value that is not one of the data, such as the edge of a bar.
     pub fn reach(&mut self, v: f64) {
-        if v.is_finite() {
+        if self.takes(v) {
             self.lo = self.lo.min(v);
             self.hi = self.hi.max(v);
         }
+    }
+
+    /// Makes room up to a value, unless the person says how much room there is.
+    pub fn around(&mut self, v: f64) {
+        if self.takes(v) {
+            self.room = (self.room.0.min(v), self.room.1.max(v));
+        }
+    }
+
+    fn takes(&self, v: f64) -> bool {
+        v.is_finite() && v > self.domain.0 && v < self.domain.1
     }
 
     /// Notes whether a value of the data is a whole number: an axis of whole numbers has no halves.
@@ -106,58 +210,104 @@ impl Extent {
     fn merge(&mut self, other: &Self) {
         self.lo = self.lo.min(other.lo);
         self.hi = self.hi.max(other.hi);
+        self.room = (self.room.0.min(other.room.0), self.room.1.max(other.room.1));
         self.whole &= other.whole;
         self.margin = self.margin.max(other.margin);
         self.to_zero |= other.to_zero;
+        self.stands |= other.stands;
         self.names |= other.names;
     }
 
-    fn of(ax: &Axes, axis: usize, style: &Style) -> Self {
-        let mut e = Self::NONE;
-        let flat = ax.view == View::Flat;
+    fn of(ax: &Axes, axis: usize, scale: &Scale, style: &Style) -> Self {
+        let mut e = Self::on(scale);
+        let flat = !matches!(ax.view, View::Orbit(_));
+        let upright = usize::from(!ax.is_sideways());
         for artist in ax.artists.iter().filter(|a| a.common().visible) {
-            artist.extent(axis, Scope { style, flat }, &mut e);
+            artist.extent(axis, Scope { style, flat, scale }, &mut e);
+            e.stands |= flat && axis == upright && artist.stands_on_zero();
         }
         let names = ax.axis(axis).names.len();
         if e.names && names > 0 && flat {
-            e.reach(-0.5);
-            e.reach(names as f64 - 0.5);
+            e.around(-0.5);
+            e.around(names as f64 - 0.5);
             e.margin = 0.0;
         }
         e
     }
 
-    fn ends(&self) -> (f64, f64) {
-        let (lo, hi) = (self.lo, self.hi);
+    /// Where the axis ends. `margin` is the room that the person asked for.
+    fn ends(&self, scale: &Scale, margin: Option<f64>, round: bool) -> (f64, f64) {
+        let (mut lo, mut hi) = (self.lo, self.hi);
+        if margin.is_none() {
+            (lo, hi) = (lo.min(self.room.0), hi.max(self.room.1));
+        }
         if lo > hi {
-            return (0.0, 1.0);
-        }
-        let span = hi - lo;
-        if span <= hi.abs().max(lo.abs()) * 1e-12 {
-            let room = if lo == 0.0 {
-                0.5
-            } else {
-                (lo.abs() * 0.05).max(lo.abs().min(1.0) * 0.5)
-            };
-            return if self.to_zero && lo == 0.0 {
-                (0.0, 1.0)
-            } else {
-                (lo - room, hi + room)
+            return match scale {
+                Scale::Log { base, .. } => (1.0, *base),
+                Scale::Logit { .. } => (0.1, 0.9),
+                _ => (0.0, 1.0),
             };
         }
-        let near = |edge: f64| self.to_zero && edge <= 0.25 * span;
-        (
-            if lo >= 0.0 && near(lo) {
-                0.0
-            } else {
-                lo - self.margin * span
-            },
-            if hi <= 0.0 && near(-hi) {
-                0.0
-            } else {
-                hi + self.margin * span
-            },
-        )
+        let (a, b) = on(scale, (lo, hi));
+        let span = b - a;
+        if span.abs() <= a.abs().max(b.abs()) * 1e-12 || lo == hi {
+            return self.about(lo, hi, scale);
+        }
+        let holds_zero = scale.holds(0.0);
+        let near = |edge: f64| self.to_zero && margin.is_none() && edge <= 0.25 * (hi - lo);
+        let wide = margin.unwrap_or(self.margin) * span;
+        // Bars stand on the axis, whatever room is asked for.
+        let on_floor = |edge: f64| self.stands && edge == 0.0;
+        // A function may have no number there.
+        let back = |at: f64, edge: f64| {
+            Some(scale.back(at))
+                .filter(|v| v.is_finite())
+                .unwrap_or(edge)
+        };
+        let from = if holds_zero && lo >= 0.0 && (near(lo) || on_floor(lo) || round) {
+            0.0
+        } else if let (Scale::Log { base, .. }, true) = (scale, self.stands && margin.is_none()) {
+            // The lowest bar is a bar too.
+            power(*base, (a - 0.05).floor())
+        } else if wide == 0.0 {
+            lo
+        } else {
+            back(a - wide, lo)
+        };
+        let to = if holds_zero && hi <= 0.0 && (near(-hi) || on_floor(hi)) {
+            0.0
+        } else if wide == 0.0 {
+            hi
+        } else {
+            back(b + wide, hi)
+        };
+        (from, to)
+    }
+
+    /// The same where all values are one.
+    fn about(&self, lo: f64, hi: f64, scale: &Scale) -> (f64, f64) {
+        match scale {
+            Scale::Log { base, .. } => {
+                let half = base.sqrt();
+                let floor = power(*base, (log(lo, *base) - 0.05).floor());
+                return (if self.stands { floor } else { lo / half }, hi * half);
+            }
+            Scale::Logit { .. } => {
+                let at = scale.forward(lo);
+                return (scale.back(at - 0.5), scale.back(at + 0.5));
+            }
+            _ => {}
+        }
+        let room = if lo == 0.0 {
+            0.5
+        } else {
+            (lo.abs() * 0.05).max(lo.abs().min(1.0) * 0.5)
+        };
+        if self.to_zero && lo == 0.0 {
+            (0.0, 1.0)
+        } else {
+            (lo - room, hi + room)
+        }
     }
 }
 
@@ -192,12 +342,30 @@ fn leader(figure: &Figure, mut i: usize, axis: usize) -> usize {
     i
 }
 
+/// All charts that have this axis together, the one that leads first, then this one.
+pub fn together(figure: &Figure, i: usize, axis: usize) -> Vec<usize> {
+    let first = leader(figure, i, axis);
+    let others = (0..figure.axes.len()).filter(|k| ![first, i].contains(k));
+    let others = others.filter(|k| leader(figure, *k, axis) == first);
+    let mut all = vec![first];
+    all.extend([i].into_iter().filter(|k| *k != first));
+    all.extend(others);
+    all
+}
+
+/// The scale of an axis: that of the first of those who share it that has one.
+fn scale(figure: &Figure, i: usize, axis: usize) -> Scale {
+    let scales = together(figure, i, axis).into_iter();
+    let mut scales = scales.map(|k| &figure.axes[k].axis(axis).scale);
+    let found = scales.find(|s| **s != Scale::Linear);
+    found.cloned().unwrap_or_default()
+}
+
 /// How far the data of each chart goes, and with it that of the charts that share its axes.
 fn extents(figure: &Figure, style: &Style) -> Vec<[Extent; 3]> {
-    let mut extents: Vec<[Extent; 3]> = figure
-        .axes
-        .iter()
-        .map(|ax| [0, 1, 2].map(|i| Extent::of(ax, i, style)))
+    let charts = figure.axes.iter().enumerate();
+    let mut extents: Vec<[Extent; 3]> = charts
+        .map(|(i, ax)| [0, 1, 2].map(|k| Extent::of(ax, k, &scale(figure, i, k), style)))
         .collect();
     for axis in 0..2 {
         for i in 0..extents.len() {
@@ -209,37 +377,76 @@ fn extents(figure: &Figure, style: &Style) -> Vec<[Extent; 3]> {
 }
 
 fn ends(figure: &Figure, extents: &[[Extent; 3]]) -> Vec<Limits> {
-    let leader = |i, axis| leader(figure, i, axis);
-    (0..figure.axes.len())
-        .map(|i| {
-            let whole = [0, 1, 2].map(|axis| extents[leader(i, axis)][axis].whole);
-            let ends = [0, 1, 2].map(|axis| {
-                let (lo, hi) = extents[leader(i, axis)][axis].ends();
-                // Own limits first, then those of the chart that it shares with.
-                let (own, shared) = (
-                    figure.axes[i].axis(axis).limits,
-                    figure.axes[leader(i, axis)].axis(axis).limits,
-                );
-                let (lo, hi) = (
-                    own.0.or(shared.0).unwrap_or(lo),
-                    own.1.or(shared.1).unwrap_or(hi),
-                );
-                let (lo, hi) = if lo == hi {
-                    (lo - 0.5, hi + 0.5)
+    let one = |i: usize| {
+        let polar = matches!(figure.axes[i].view, View::Polar(_));
+        let whole = [0, 1, 2].map(|axis| extents[leader(figure, i, axis)][axis].whole);
+        let scales = [0, 1, 2].map(|axis| scale(figure, i, axis));
+        let mut calendars = [None, None, None];
+        let ends = [0, 1, 2].map(|axis| {
+            let all: Vec<&Axis> = together(figure, i, axis)
+                .into_iter()
+                .map(|k| figure.axes[k].axis(axis))
+                .collect();
+            calendars[axis] = all.iter().find_map(|a| a.dates.clone());
+            // Own limits first, then those of the chart that it shares with, then those of the others that do.
+            let own = figure.axes[i].axis(axis);
+            let asked = |end: fn(&Axis) -> Option<f64>| {
+                let mut all = std::iter::once(&own).chain(&all);
+                all.find_map(|a| end(a).filter(|v| scales[axis].holds(*v)))
+            };
+            let margin = all.iter().find_map(|a| a.margin);
+            let (lo, hi) = if polar && axis == 0 {
+                (0.0, TAU)
+            } else {
+                let extent = extents[leader(figure, i, axis)][axis];
+                if calendars[axis].is_some() && extent.lo == extent.hi {
+                    (extent.lo - 1.0, extent.hi + 1.0) // one date, and a day on each side
                 } else {
-                    (lo, hi)
-                };
-                if figure.axes[i].axis(axis).inverted
-                    || figure.axes[leader(i, axis)].axis(axis).inverted
-                {
-                    (hi, lo)
-                } else {
-                    (lo, hi)
+                    extent.ends(&scales[axis], margin, polar)
                 }
-            });
-            Limits { ends, whole }
-        })
-        .collect()
+            };
+            let (from, to) = (asked(|a| a.limits.0), asked(|a| a.limits.1));
+            let (mut lo, mut hi) = (from.unwrap_or(lo), to.unwrap_or(hi));
+            if lo == hi {
+                (lo, hi) = match scales[axis] {
+                    Scale::Linear => (lo - 0.5, hi + 0.5),
+                    _ => extents[i][axis].about(lo, hi, &scales[axis]),
+                };
+            }
+            if own.inverted || all.iter().any(|a| a.inverted) {
+                (hi, lo)
+            } else {
+                (lo, hi)
+            }
+        });
+        Limits::new(ends, whole, scales, calendars, polar)
+    };
+    let mut all: Vec<Limits> = (0..figure.axes.len()).map(one).collect();
+    // Axes in other units follow the one that they are of.
+    for i in 0..all.len() {
+        let Some(Over {
+            of,
+            axis,
+            warp: Some(warp),
+        }) = figure.axes[i].over.clone()
+        else {
+            continue;
+        };
+        let under = all[of].clone();
+        let (lo, hi) = under.ends[axis];
+        let (there, back) = (under.scales[axis].clone(), under.scales[axis].clone());
+        let (forward, undo) = (warp.clone(), warp.clone());
+        let own = &mut all[i];
+        own.scales[axis] = Scale::custom(
+            move |v| there.forward(undo.back(v)),
+            move |u| forward.forward(back.back(u)),
+        );
+        own.ends[axis] = (warp.forward(lo), warp.forward(hi));
+        own.places[axis] = under.places[axis];
+        own.marks[axis] = Some(under.scales[axis].clone());
+        own.whole[axis] = false;
+    }
+    all
 }
 
 #[cfg(test)]
@@ -304,6 +511,10 @@ mod tests {
         let limits = f.limits(&Style::simple());
         assert_eq!(limits[0].ends[1], limits[1].ends[1]);
         assert_eq!(limits[1].ends[1], (-5.5, 5.5));
+        // In a ring too, where each asks for the limits of the next one.
+        f.share(0, 1, 1);
+        f.share(0, 0, 1);
+        assert_eq!(f.limits(&Style::simple())[0].ends[1], (-5.5, 5.5));
     }
 
     #[test]

@@ -149,6 +149,82 @@ ax.bar3d(X, Y, np.zeros_like(X), 0.8, 0.8, X + Y + 1, shade=True, color='steelbl
 ax.set_xticks([0, 1, 2, 3], ['a', 'b', 'c', 'd'])
 ax.set_zticks([0, 2, 4])
 """,
+    "log scale": "plt.plot(x, x); plt.yscale('log'); plt.semilogx(x + 1, x); plt.loglog(x + 1, x + 1, base=2); plt.xscale('symlog', linthresh=1)",
+    "two axes": """
+fig, ax1 = plt.subplots()
+ax1.set_xlabel('time (s)')
+ax1.set_ylabel('exp', color=None) if False else ax1.set_ylabel('exp')
+line1 = ax1.plot(x, np.exp(x), color='tab:red', label='exp')
+ax1.tick_params(axis='y', labelcolor='tab:red')
+ax2 = ax1.twinx()
+ax2.set_ylabel('sin')
+line2 = ax2.plot(x, np.sin(x), color='tab:blue', label='sin')
+ax2.tick_params(axis='y', labelcolor='tab:blue')
+lines = line1 + line2
+ax1.legend(lines, [l.get_label() for l in lines], loc='upper left')
+fig.tight_layout()
+""",
+    "other units": """
+fig, ax = plt.subplots()
+ax.plot(x, x)
+second = ax.secondary_xaxis('top', functions=(np.deg2rad, np.rad2deg))
+second.set_xlabel('angle')
+""",
+    "dates": """
+import datetime
+plt.plot(np.array(['2026-01-01', '2026-01-02'], dtype='datetime64[D]'), [1, 2])
+plt.figure()
+days = [datetime.datetime(2026, 1, 1) + datetime.timedelta(days=i) for i in range(5)]
+plt.bar(days, x, width=datetime.timedelta(hours=12))
+plt.fill_between(days, x, x + 1)
+plt.xlim(datetime.datetime(2025, 12, 31), days[-1])
+plt.gcf().autofmt_xdate()
+""",
+    "marks of dates": """
+import importlib
+dates = importlib.import_module(plt.__name__.split('.')[0] + '.dates')
+fig, ax = plt.subplots()
+ax.plot(np.arange('2026-01', '2026-07', dtype='datetime64[D]'), np.arange(181))
+ax.xaxis.set_major_locator(dates.MonthLocator(interval=2))
+ax.xaxis.set_major_formatter(dates.DateFormatter('%b %Y'))
+ax.xaxis.set_minor_locator(dates.WeekdayLocator(byweekday=dates.MO))
+for label in ax.get_xticklabels(which='major'):
+    label.set(rotation=30, horizontalalignment='right')
+""",
+    "marks": """
+import importlib
+ticker = importlib.import_module(plt.__name__.split('.')[0] + '.ticker')
+fig, ax = plt.subplots()
+ax.plot(x, x / 4)
+ax.xaxis.set_major_locator(ticker.MultipleLocator(1))
+ax.xaxis.set_minor_locator(ticker.AutoMinorLocator(2))
+ax.yaxis.set_major_formatter(ticker.PercentFormatter(xmax=1))
+ax.xaxis.set_major_formatter('{x:.1f} km')
+ax.yaxis.set_major_formatter(lambda v, pos: f'{v:.0%}')
+ax.grid(True, which='both')
+ax.tick_params(which='both', direction='in', top=True, right=True)
+ax.minorticks_on()
+ax.locator_params(axis='y', nbins=4)
+ax.ticklabel_format(axis='x', style='plain') if False else None
+ax.margins(x=0, y=0.1)
+""",
+    "axes in the middle": """
+fig, ax = plt.subplots()
+ax.plot(x - 2, x - 2)
+ax.spines['left'].set_position('zero')
+ax.spines['bottom'].set_position(('data', 0))
+ax.spines[['top', 'right']].set_visible(False)
+ax.xaxis.set_ticks_position('bottom')
+ax.yaxis.tick_left()
+""",
+    "polar": """
+ax = plt.figure().add_subplot(projection='polar')
+ax.bar(x, x, width=0.5, alpha=0.5)
+ax.set_theta_zero_location('N'); ax.set_theta_direction(-1)
+ax.set_rmax(5); ax.set_rticks([1, 2, 4]); ax.set_rlabel_position(-22.5)
+ax.set_thetagrids([0, 90, 180, 270], ['N', 'E', 'S', 'W'])
+plt.figure(); plt.polar(x, x); plt.rgrids([1, 2], angle=45); plt.thetagrids(range(0, 360, 60))
+""",
 }  # fmt: skip
 
 NOT_YET = {
@@ -161,17 +237,12 @@ NOT_YET = {
     "hatches": "plt.contourf(np.outer(x, x), hatches=['/', None])",
     "jet": "plt.imshow(np.eye(3), cmap='jet')",
     "streamplot": "plt.streamplot(x, x, np.ones((5, 5)), np.ones((5, 5)))",
-    "log scale": "plt.plot(x, x); plt.yscale('log')",
-    "twinx": "fig, ax = plt.subplots(); ax.twinx()",
-    "dates": "plt.plot(np.array(['2026-01-01', '2026-01-02'], dtype='datetime64[D]'), [1, 2])",
     "colour map": "plt.scatter(x, x, c=x, cmap='viridis')",
-    "polar": "plt.figure().add_subplot(projection='polar')",
     "contours in space": "plt.figure().add_subplot(projection='3d').contour(*np.meshgrid(x, x), np.eye(5))",
     "rcParams": "plt.rcParams['font.size'] = 12",
     "font size": "plt.title('T', fontsize=20)",
     "error bars of bars": "plt.bar(x, x, yerr=.1)",
     "step histogram": "plt.hist(noise, histtype='step')",
-    "pdf": "plt.plot(x, x); plt.savefig(io.BytesIO(), format='pdf')",
 }
 
 

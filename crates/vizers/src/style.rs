@@ -51,6 +51,23 @@ pub struct Look {
     pub hollow: bool,
 }
 
+/// One step of a cycle of a chart's own: what it does not say is that of the style's first series.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Turn {
+    pub color: Option<Color>,
+    pub dash: Option<Dash>,
+    pub marker: Option<Marker>,
+}
+
+impl From<Color> for Turn {
+    fn from(color: Color) -> Self {
+        Self {
+            color: Some(color),
+            ..Self::default()
+        }
+    }
+}
+
 /// How a line is broken.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Dash {
@@ -80,6 +97,17 @@ impl Dash {
                 )));
             }
         })
+    }
+
+    /// The short name that [`parse`](Self::parse) reads. Lengths of one's own are `"--"`, as in matplotlib.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Solid => "-",
+            Self::Dashed | Self::Custom(_) => "--",
+            Self::Dotted => ":",
+            Self::DashDot => "-.",
+            Self::None => "None",
+        }
     }
 
     /// In points for a line of this width; empty for a solid one.
@@ -184,6 +212,21 @@ impl Marker {
                 )));
             }
         })
+    }
+
+    /// The letter that [`parse`](Self::parse) reads.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Circle => "o",
+            Self::Dot => ".",
+            Self::Square => "s",
+            Self::Diamond => "D",
+            Self::TriangleUp => "^",
+            Self::TriangleDown => "v",
+            Self::Plus => "+",
+            Self::Cross => "x",
+            Self::Star => "*",
+        }
     }
 
     /// Whether it is only strokes, with no inside.
@@ -355,7 +398,8 @@ impl Style {
         }
     }
 
-    pub(crate) fn look(&self, i: usize) -> Look {
+    /// The look of series `i` of the cycle.
+    pub fn look(&self, i: usize) -> Look {
         let fallback = || Look {
             color: self.ink,
             area: self.ink,

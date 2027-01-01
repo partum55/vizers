@@ -9,6 +9,7 @@ on:
       - "python/**"
       - "tests/**"
       - "docs/gallery.py"
+      - "docs/gallery_axes.py"
       - "docs/matplotlib.toml"
       - "Cargo.*"
       - "pyproject.toml"
@@ -42,12 +43,9 @@ jobs:
         run: cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings
       - name: Tests
         run: cargo test -p vizers --no-fail-fast
-      - name: Arrays of numers
+      - name: Arrays of numers, and dates of chrono
         if: runner.os == 'Linux'
-        run: cargo test -p vizers --features numers --test charts
-      - name: Videos
-        if: runner.os == 'Linux'
-        run: cargo test -p vizers --features mp4 --lib
+        run: cargo test -p vizers --features numers,chrono --test charts --test axes
 
   msrv:
     runs-on: ubuntu-latest
@@ -78,7 +76,7 @@ jobs:
       - name: Build
         run: |
           uv venv --python ${{ matrix.python }}
-          uv pip install maturin pytest pillow "matplotlib==3.11.*" pandas ruff numers
+          uv pip install maturin pytest pillow av "matplotlib==3.11.*" pandas ruff numers
           uv run --no-sync maturin develop
       - name: Lints
         if: runner.os == 'Linux'

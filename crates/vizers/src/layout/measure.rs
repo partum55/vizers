@@ -1,22 +1,29 @@
 //! How much room words need, and where that leaves the charts.
 
+use std::f64::consts::TAU;
+
 use rayon::prelude::*;
 
-use super::around;
 use super::legend::{self, Block};
 use super::limits::Limits;
+use super::numbers::Ruler;
+pub use super::numbers::{Tick, written};
+use super::{around, polar};
 use crate::artists::{Artist, Bars, Line};
-use crate::axes::{Align, Axes, Cell, Spot};
-use crate::axis::Ticks;
+use crate::axes::{Align, Axes, Cell, EdgeAt, Spot};
+use crate::axis::{AxisSide, TickWay};
 use crate::color::Color;
 use crate::figure::Figure;
 use crate::font::Font;
 use crate::geom::{Point, Rect};
 use crate::legend::Legend;
+use crate::scale::Scale;
 use crate::space::View;
 use crate::style::Style;
 use crate::text::{self, CAP, LINE, Weight};
 use crate::ticks;
+use crate::ticks::find::Ticks;
+use crate::ticks::write::Writing;
 
 /// Around the figure, in points.
 pub const PAD: f64 = 8.0;
@@ -31,12 +38,6 @@ const SMALLEST: f64 = 0.78;
 /// Between the chart and what is beside it.
 pub const SIDE_GAP: f64 = 12.0;
 
-/// A mark along an axis.
-pub struct Tick {
-    pub unit: f64,
-    pub line: text::Line,
-}
-
 /// Which values are written on the chart itself.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Direct {
@@ -50,96 +51,120 @@ pub enum Direct {
 /// Everything about a chart that depends on its size.
 pub struct Measure {
     pub ticks: [Vec<Tick>; 3],
+    /// Small marks.
+    pub minor: [Vec<Tick>; 3],
     /// Degrees that the words along `x` are turned by.
     pub rotation: f64,
     /// How much smaller they would have to be to stand side by side, from 0 to 1.
     pub scale: f64,
     pub direct: Direct,
     pub title: Vec<text::Line>,
+    /// With the room under it.
+    pub title_high: f64,
     pub label: [Option<text::Line>; 3],
     /// The legend above the chart.
     pub legend: Option<Block>,
-    /// From the left edge of the chart to the far side of the label of `y`.
-    pub beside: f64,
+    /// How far the numbers of an axis go out from each side of the chart, with its name: left, right, below and above.
+    pub axes: [f64; 4],
+    /// From each side of the chart to the far side of the name of its axis.
+    pub names: [f64; 4],
+    /// How far out the axis at each side is, since another is between it and the chart.
+    pub out: [f64; 4],
     /// Room between the chart and the words at the ticks of `x`.
     pub drop: f64,
+    /// Whether the numbers of an axis have the colour of the one thing that they are for.
+    pub tinted: bool,
     /// How wide each artist draws beside the chart, by its number.
     pub sides: Vec<(usize, f64)>,
     /// Where the title begins on the page: at one height for all charts of a row, whatever else stands above them.
     pub title_top: f64,
     /// Room that is needed left, above, right and below.
     pub margin: [f64; 4],
+    /// The same without what stands beyond the axes: the title, the legend and colour bars.
+    inner: [f64; 4],
     /// What of the room on the right is there already, since the chart does not fill its place.
     free: f64,
 }
 
-/// `across` says that the words stand beside each other, and not over each other.
-fn axis_ticks(
-    ax: &Axes,
-    limits: &Limits,
-    i: usize,
-    length: f64,
-    across: bool,
-    style: &Style,
-) -> Vec<Tick> {
-    let axis = ax.axis(i);
-    let (lo, hi) = limits.ends[i];
-    let size = axis.tick_font.points(style.text_size, style);
-    let tick = |v: f64, words: &str| Tick {
-        unit: limits.unit(i, v),
-        line: axis.tick_font.line(words, size, Weight::Regular, style),
-    };
-    let named = |at: &[f64], words: &[String]| -> Vec<Tick> {
-        at.iter()
-            .zip(words)
-            .filter(|(v, _)| limits.holds(i, **v))
-            .map(|(v, w)| tick(*v, w))
-            .collect()
-    };
-    let groups = ax.group_ticks(i);
-    match &axis.ticks {
-        Ticks::At(at) => named(at, &ticks::labels(at)),
-        Ticks::Named(at, words) => named(at, words),
-        Ticks::Auto if !groups.is_empty() => {
-            let (at, words): (Vec<f64>, Vec<String>) = groups.into_iter().unzip();
-            named(&at, &words)
+/// A chart, and where its axes end.
+#[derive(Clone, Copy)]
+pub struct Plot<'a> {
+    pub ax: &'a Axes,
+    pub limits: &'a Limits,
+    pub style: &'a Style,
+}
+
+impl Plot<'_> {
+    fn ruler(&self, axis: usize, length: f64, across: bool) -> Ruler<'_> {
+        Ruler {
+            ax: self.ax,
+            limits: self.limits,
+            axis,
+            length,
+            across,
+            style: self.style,
         }
-        Ticks::Auto if !axis.names.is_empty() => {
-            // Where there are too many names, every second one, every third, ...
-            let every = (size * LINE * (hi - lo).abs() / length).ceil().max(1.0) as usize;
-            let at: Vec<f64> = (0..axis.names.len()).map(|v| v as f64).collect();
-            let some: Vec<(f64, String)> = at
-                .into_iter()
-                .zip(axis.names.iter().cloned())
-                .step_by(every)
-                .collect();
-            some.iter()
-                .filter(|(v, _)| limits.holds(i, *v))
-                .map(|(v, w)| tick(*v, w))
-                .collect()
-        }
-        Ticks::Auto => {
-            let mut count = length / if across { 60.0 } else { 46.0 } * 13.0 / size;
-            loop {
-                let at = ticks::round_ticks(lo, hi, count, limits.whole[i]);
-                let marks = named(&at, &ticks::labels(&at));
-                let widest = marks.iter().map(|t| t.line.width).fold(0.0, f64::max);
-                let step = marks
-                    .windows(2)
-                    .map(|t| (t[1].unit - t[0].unit).abs() * length)
-                    .fold(length, f64::min);
-                let needed = if across {
-                    widest + 0.8 * size
+    }
+
+    /// The size of the numbers of an axis.
+    pub fn text_size(&self, axis: usize) -> f64 {
+        let font = &self.ax.axis(axis).tick_font;
+        font.points(self.style.text_size, self.style)
+    }
+
+    /// How far outside of its side of the chart a line around it is, in points: left, right, below and above.
+    pub fn edge_at(&self, edge: usize, (w, h): (f64, f64), out: f64) -> f64 {
+        let length = if edge < 2 { w } else { h };
+        let far = edge % 2 == 1;
+        // From the left or from below, as a part of the chart.
+        let inside = |part: f64| if far { part - 1.0 } else { -part } * length;
+        out + match self.ax.frame[edge].at {
+            EdgeAt::Side => 0.0,
+            EdgeAt::Out(by) => by,
+            EdgeAt::Part(part) => inside(part),
+            EdgeAt::Value(v) => {
+                let part = self.limits.unit(usize::from(edge >= 2), v);
+                inside(if part.is_finite() {
+                    part.clamp(0.0, 1.0)
                 } else {
-                    LINE * size
-                };
-                if needed <= step || marks.len() < 3 {
-                    return marks;
-                }
-                count *= 0.75;
+                    0.0
+                })
             }
         }
     }
+
+    /// How long the marks of an axis are, large and small ones.
+    pub fn mark_lengths(&self, axis: usize, small: bool) -> [f64; 2] {
+        let axis = self.ax.axis(axis);
+        let second = self.ax.over.is_some() && axis.side != AxisSide::None;
+        let asked = axis.marks.side.is_some_and(|s| s != AxisSide::None);
+        let large = match (small || asked, second) {
+            (true, _) => 5.0,
+            (_, true) => 4.0,
+            _ => 0.0,
+        };
+        [
+            axis.marks.length.unwrap_or(large),
+            axis.minor_marks.length.unwrap_or(3.0),
+        ]
+    }
+
+    /// From the line at the edge to the numbers.
+    pub fn gap(&self, axis: usize, small: bool) -> f64 {
+        let lengths = self.mark_lengths(axis, small);
+        let own = self.ax.axis(axis);
+        let out = |way: TickWay, length: f64| match way {
+            TickWay::Out | TickWay::Both => length,
+            TickWay::In => 0.0,
+        };
+        let out = out(own.marks.way, lengths[0]);
+        own.gap.map_or(TICK_GAP.max(out + 3.5), |gap| out + gap)
+    }
+}
+
+/// The edge of a chart that the numbers of an axis are at, on its near side (0) or the far one (1).
+pub fn edge_of(axis: usize, side: usize) -> usize {
+    2 * (1 - axis) + side
 }
 
 /// Breaks text into lines no wider than `width`, at spaces and where it says so, but not inside a formula.
@@ -182,7 +207,7 @@ pub fn line_ends(line: &Line, limits: &Limits) -> Option<[(f64, f64); 2]> {
 }
 
 pub fn end_label(line: &Line, y: f64, ax: &Axes, limits: &Limits, size: f64) -> text::Line {
-    let value = written(y, limits, 1);
+    let value = written(y, ax, limits, 1);
     let named =
         ax.legend.is_some() && !line.common.label.is_empty() && !line.common.label.starts_with('_');
     let words = if named {
@@ -193,19 +218,13 @@ pub fn end_label(line: &Line, y: f64, ax: &Axes, limits: &Limits, size: f64) -> 
     text::line(&words, size, Weight::SemiBold)
 }
 
-pub fn bar_label(bars: &Bars, i: usize, limits: &Limits, size: f64) -> text::Line {
+pub fn bar_label(bars: &Bars, i: usize, ax: &Axes, limits: &Limits, size: f64) -> text::Line {
     let value_axis = usize::from(!bars.sideways);
     text::line(
-        &written(bars.height[i], limits, value_axis),
+        &written(bars.height[i], ax, limits, value_axis),
         size,
         Weight::SemiBold,
     )
-}
-
-/// A value as it stands on the chart. Between two whole numbers, as in a transition, it stays whole.
-pub fn written(v: f64, limits: &Limits, axis: usize) -> String {
-    let v = if limits.whole[axis] { v.round() } else { v };
-    ticks::value(v, limits.ends[axis].1 - limits.ends[axis].0)
 }
 
 /// Whether the values can stand on the chart in place of an axis.
@@ -214,6 +233,7 @@ fn direct(ax: &Axes, limits: &Limits, (w, h): (f64, f64), style: &Style) -> Dire
     let values = if sideways { &ax.x } else { &ax.y };
     if !style.values
         || ax.view != View::Flat
+        || ax.over.is_some()
         || values.ticks != Ticks::Auto
         || !values.names.is_empty()
         || ax.hide_axes
@@ -246,11 +266,12 @@ fn direct(ax: &Axes, limits: &Limits, (w, h): (f64, f64), style: &Style) -> Dire
         {
             return Direct::No;
         }
+        let rects = bars.rects(style, limits.scale(usize::from(sideways)));
         for i in (0..bars.x.len()).filter(|&i| bars.height[i].is_finite()) {
-            let [left, right, bottom, top] = bars.bar(i, style.bar_width);
+            let [left, right, bottom, top] = rects[i];
             let middle = |axis, a, b| (limits.unit(axis, a) + limits.unit(axis, b)) / 2.0;
             labels.push(if !sideways {
-                let label = bar_label(bars, i, limits, style.text_size);
+                let label = bar_label(bars, i, ax, limits, style.text_size);
                 (middle(0, left, right) * w, label.width)
             } else if bars.height[i] < 0.0 {
                 // The names stand where its value would.
@@ -268,13 +289,13 @@ fn direct(ax: &Axes, limits: &Limits, (w, h): (f64, f64), style: &Style) -> Dire
 }
 
 /// How high a tick label is when turned, and how far it goes to the left of its tick.
-fn turned(line: &text::Line, degrees: f64) -> (f64, f64) {
+fn turned(line: &text::Line, width: f64, degrees: f64) -> (f64, f64) {
     let (sin, cos) = degrees.to_radians().sin_cos();
     let height = line.width * sin.abs() + line.high() * cos.abs();
     (
         height,
         if degrees == 0.0 || degrees.abs() > 80.0 {
-            line.width * cos.abs() / 2.0
+            width * cos.abs() / 2.0
         } else if sin > 0.0 {
             line.width * cos
         } else {
@@ -303,28 +324,58 @@ fn across(line: &text::Line, turn: Option<f64>) -> f64 {
     line.width * cos.abs() + line.high() * sin.abs()
 }
 
-fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64, agreed: Agreed) -> Measure {
+fn measure(
+    (figure, number): (&Figure, usize),
+    limits: &Limits,
+    style: &Style,
+    (w, h): (f64, f64),
+    agreed: Agreed,
+) -> Measure {
+    let ax = &figure.axes[number];
+    let base = figure.base(number);
+    let others = if base == number {
+        figure.over(number)
+    } else {
+        Vec::new()
+    };
+    let plot = Plot { ax, limits, style };
     let size = style.text_size;
     let flat = ax.view == View::Flat;
-    let direct = agreed
-        .direct
-        .unwrap_or_else(|| direct(ax, limits, (w, h), style));
+    let direct = agreed.direct.unwrap_or_else(|| {
+        if !others.is_empty() || base != number {
+            Direct::No
+        } else {
+            direct(ax, limits, (w, h), style)
+        }
+    });
     let sideways = ax.is_sideways();
-    let mut ticks: [Vec<Tick>; 3] = if ax.hide_axes {
-        Default::default()
-    } else if flat {
-        [
-            axis_ticks(ax, limits, 0, w, true, style),
-            axis_ticks(ax, limits, 1, h, false, style),
-            Vec::new(),
-        ]
-    } else {
-        // About how long the edges of the box are. Those of the floor go across or down, as the camera turns.
-        let lengths = [0.85, 0.85, 0.6].map(|part| w.min(h) * part);
-        [0, 1, 2].map(|i| axis_ticks(ax, limits, i, lengths[i], i < 2, style))
-    };
+    let mut ticks: [Vec<Tick>; 3] = Default::default();
+    let mut minor: [Vec<Tick>; 3] = Default::default();
+    if !ax.hide_axes {
+        // In space, about how long the edges of the box are. Those of the floor go across or down, as the camera turns.
+        let lengths = match ax.view {
+            View::Flat => [w, h, 0.0],
+            View::Orbit(_) => [0.85, 0.85, 0.6].map(|part| w.min(h) * part),
+            View::Polar(polar) => polar::lengths(polar, limits, (w, h)),
+        };
+        let across = match ax.view {
+            View::Flat => [true, false, false],
+            View::Orbit(_) => [true, true, false],
+            View::Polar(_) => [true, false, false],
+        };
+        for i in 0..3 {
+            if lengths[i] > 0.0 && ax.axis(i).side != AxisSide::None {
+                (ticks[i], minor[i]) = plot.ruler(i, lengths[i], across[i]).marks();
+            }
+        }
+    }
+    if matches!(ax.view, View::Polar(_)) && limits.ends[0].1 - limits.ends[0].0 > TAU - 1e-9 {
+        // The end is where the start is.
+        ticks[0].retain(|t| t.unit < 1.0 - 1e-9);
+    }
     if direct != Direct::No {
         ticks[usize::from(!sideways)].clear();
+        minor[usize::from(!sideways)].clear();
     }
     if direct == Direct::Lines && ax.x.ticks == Ticks::Auto && ax.x.names.is_empty() {
         // Only where the lines begin and end.
@@ -341,22 +392,31 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64, agreed: Ag
             true => vec![lo, hi],
             false => lo.is_finite().then_some(lo).into_iter().collect(),
         };
-        let words = at.iter().map(|&v| ticks::value(v, hi - lo));
+        let word = |v: f64| match (&ax.x.writing, limits.dates(0), limits.scale(0)) {
+            (Writing::Auto, None, Scale::Linear) => ticks::value(v, hi - lo),
+            _ => written(v, ax, limits, 0),
+        };
+        minor[0].clear();
         ticks[0] = at
             .iter()
-            .zip(words)
-            .map(|(&v, t)| Tick {
+            .map(|&v| Tick {
+                value: v,
                 unit: limits.unit(0, v),
-                line: text::line(&t, size, Weight::Regular),
+                line: text::line(&word(v), size, Weight::Regular),
+                under: Vec::new(),
             })
             .collect();
     }
 
     // Names that would touch are written a little smaller, and turned if that is not enough.
-    let scale = ticks[0].windows(2).fold(agreed.scale, |scale: f64, t| {
-        let step = (t[1].unit - t[0].unit).abs() * w;
-        scale.min(step / ((t[0].line.width + t[1].line.width) / 2.0 + 0.4 * size))
-    });
+    let scale = if flat || matches!(ax.view, View::Orbit(_)) {
+        ticks[0].windows(2).fold(agreed.scale, |scale: f64, t| {
+            let step = (t[1].unit - t[0].unit).abs() * w;
+            scale.min(step / ((t[0].line.width + t[1].line.width) / 2.0 + 0.4 * size))
+        })
+    } else {
+        1.0
+    };
     let crowded = scale < SMALLEST;
     if flat && !crowded && scale < 1.0 && ax.x.rotation.is_none() {
         ticks[0].iter_mut().for_each(|t| t.line.shrink(scale));
@@ -369,7 +429,7 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64, agreed: Ag
 
     let label = [0, 1, 2].map(|i| {
         let axis = ax.axis(i);
-        (!axis.label.is_empty() && !ax.hide_axes && (flat || i < 3)).then(|| {
+        (!axis.label.is_empty() && !ax.hide_axes).then(|| {
             axis.label_font
                 .line(&axis.label, size, Weight::Regular, style)
         })
@@ -383,45 +443,79 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64, agreed: Ag
 
     // At the ends of lines stand their names, so that a legend would say them twice.
     let named = direct == Direct::Lines && ax.legend.as_ref().is_some_and(|l| l.handles.is_none());
-    let legend = legend::above(ax, style, w).filter(|_| !named);
+    let legend = legend::above(figure, number, style, w).filter(|_| !named);
 
-    let mut margin = [0.0_f64; 4];
-    let (mut beside, mut drop) = (0.0, TICK_GAP);
     for (i, marks) in ticks.iter_mut().enumerate() {
         if ax.axis(i).hide_labels {
-            marks
-                .iter_mut()
-                .for_each(|t| t.line = text::line("", size, Weight::Regular));
+            marks.iter_mut().for_each(|t| {
+                t.line = text::line("", size, Weight::Regular);
+                t.under.clear();
+            });
         }
     }
+    // Room that is needed left, above, right and below.
+    let mut margin = [0.0_f64; 4];
+    let (mut axes, mut names) = ([0.0_f64; 4], [0.0_f64; 4]);
+    let mut drop = 0.0;
     if flat {
-        let widest = ticks[1].iter().map(|t| t.line.width).fold(0.0, f64::max);
-        margin[0] = if widest > 0.0 { widest + TICK_GAP } else { 0.0 };
-        // Between the numbers and the name beside them, which is turned.
-        let name = label[1]
-            .as_ref()
-            .map_or(CAP * size, |l| across(l, ax.y.label_turn));
-        let name = name + (LINE + 0.2 - CAP) * size + ax.y.label_gap;
-        beside = margin[0] + name;
+        drop = plot.gap(0, !minor[0].is_empty());
         let down = |b: &Bars| b.height.iter().any(|h| *h < 0.0);
         if direct == Direct::Bars && ax.artists.iter().any(|a| a.get().is_some_and(down)) {
             drop += size;
         }
-        let mut below: f64 = 0.0;
-        for t in ticks[0].iter().filter(|t| t.line.width > 0.0) {
-            let (high, left) = turned(&t.line, rotation);
-            below = below.max(high + drop);
-            margin[0] = margin[0].max(left - t.unit * w);
-            let right = if rotation == 0.0 {
-                t.line.width / 2.0
-            } else if rotation < 0.0 {
-                t.line.width
-            } else {
-                0.0
-            };
-            margin[2] = margin[2].max(right - (1.0 - t.unit) * w);
+        for side in 0..2 {
+            // The numbers of y.
+            let edge = edge_of(1, side);
+            let at = plot.edge_at(edge, (w, h), 0.0);
+            if ax.y.side.has(side) {
+                let small = !minor[1].is_empty();
+                let bare = ticks[1].iter().chain(&minor[1]).all(Tick::is_bare);
+                let widest = ticks[1].iter().chain(&minor[1]).map(Tick::width);
+                let widest = widest.fold(0.0, f64::max);
+                let marks = if ticks[1].is_empty() {
+                    0.0
+                } else {
+                    plot.mark_lengths(1, small)[0]
+                };
+                let numbers = if bare {
+                    marks
+                } else {
+                    widest + plot.gap(1, small)
+                };
+                axes[edge] = (at + numbers).max(0.0);
+            }
+            // And of x, with how far they go beside the chart.
+            let edge = edge_of(0, side);
+            let at = plot.edge_at(edge, (w, h), 0.0);
+            if ax.x.side.has(side) {
+                let size = plot.text_size(0);
+                let mut below: f64 = 0.0;
+                for t in ticks[0].iter().chain(&minor[0]).filter(|t| !t.is_bare()) {
+                    let (high, left) = turned(&t.line, t.width(), rotation);
+                    below = below.max(at + high + t.depth(size) + drop);
+                    let right = if rotation == 0.0 {
+                        t.width() / 2.0
+                    } else if (rotation < 0.0) == (side == 0) {
+                        t.line.width * rotation.to_radians().cos()
+                    } else {
+                        0.0
+                    };
+                    let left = if side == 0 || rotation == 0.0 {
+                        left
+                    } else {
+                        0.0
+                    };
+                    margin[0] = margin[0].max(left - t.unit * w);
+                    margin[2] = margin[2].max(right - (1.0 - t.unit) * w);
+                }
+                if below <= 0.0 && !ticks[0].is_empty() {
+                    below = at + plot.mark_lengths(0, !minor[0].is_empty())[0];
+                } else if below > 0.0 {
+                    below += 0.2 * size;
+                }
+                axes[edge] = below.max(0.0);
+            }
         }
-        margin[3] = below + if below > 0.0 { 0.2 * size } else { 0.0 };
         match direct {
             Direct::Lines => {
                 margin[1] = CAP * size / 2.0;
@@ -433,16 +527,15 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64, agreed: Ag
                     let label = end_label(line, last.1, ax, limits, size);
                     margin[2] =
                         margin[2].max(label.width + size - (1.0 - limits.unit(0, last.0)) * w);
-                    let start = text::line(&written(first.1, limits, 1), size, Weight::Regular);
-                    margin[0] = margin[0].max(start.width + TICK_GAP - limits.unit(0, first.0) * w);
-                    beside = margin[0] + name;
+                    let start = text::line(&written(first.1, ax, limits, 1), size, Weight::Regular);
+                    axes[0] = axes[0].max(start.width + TICK_GAP - limits.unit(0, first.0) * w);
                 }
             }
             Direct::Bars if sideways => {
                 for bars in ax.artists.iter().filter_map(|a| a.get::<Bars>()) {
                     for i in (0..bars.x.len()).filter(|&i| bars.height[i].is_finite()) {
                         let beyond = (limits.unit(0, bars.height[i]) - 1.0) * w;
-                        let label = bar_label(bars, i, limits, size).width + 0.45 * size;
+                        let label = bar_label(bars, i, ax, limits, size).width + 0.45 * size;
                         margin[2] = margin[2].max(beyond + label);
                     }
                 }
@@ -450,22 +543,49 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64, agreed: Ag
             Direct::Bars => margin[1] = size,
             Direct::No => {}
         }
-        // Half of the highest number.
-        margin[1] = margin[1].max(
-            ticks[1]
-                .iter()
-                .map(|t| t.line.high() / 2.0 - (1.0 - t.unit) * h)
-                .fold(0.0, f64::max),
-        );
-        if let Some(label) = &label[0] {
-            margin[3] += label.high() + (LINE + 0.2 - CAP) * size + ax.x.label_gap;
+        // Half of the highest number, and of the lowest.
+        if ax.y.side != AxisSide::None {
+            for t in ticks[1].iter().filter(|t| !t.is_bare()) {
+                let half = (t.line.high() + t.depth(plot.text_size(1))) / 2.0;
+                margin[1] = margin[1].max(half - (1.0 - t.unit) * h);
+                margin[3] = margin[3].max(half - t.unit * h);
+            }
         }
-        if label[1].is_some() {
-            margin[0] = margin[0].max(beside);
+        // Marks may stand where no numbers do.
+        for i in 0..2 {
+            let marks = ax.axis(i).marks.side.unwrap_or(AxisSide::None);
+            let out = ax.axis(i).marks.way != TickWay::In && !ticks[i].is_empty();
+            for side in (0..2).filter(|s| out && marks.has(*s)) {
+                let edge = edge_of(i, side);
+                let length = plot.mark_lengths(i, !minor[i].is_empty())[0];
+                axes[edge] = axes[edge].max(plot.edge_at(edge, (w, h), 0.0) + length);
+            }
         }
-    }
-    if let View::Orbit(camera) = ax.view {
+        // The names of the axes, beyond their numbers.
+        for (i, label) in label.iter().take(2).enumerate() {
+            let own = ax.axis(i);
+            let side = own.label_side.unwrap_or(own.side);
+            let side = usize::from(side.has(1) && !side.has(0));
+            let edge = edge_of(i, side);
+            if let Some(line) = label {
+                let gap = if axes[edge] == 0.0 && i == 1 {
+                    TICK_GAP
+                } else {
+                    0.0
+                };
+                let high = if i == 1 {
+                    across(line, own.label_turn)
+                } else {
+                    line.high()
+                };
+                axes[edge] += gap + high + (LINE + 0.2 - CAP) * size + own.label_gap;
+                names[edge] = axes[edge];
+            }
+        }
+    } else if let View::Orbit(camera) = ax.view {
         margin = around::margin(camera, (w, h), &ticks, &label, size);
+    } else {
+        margin = polar::margin(&plot, (w, h), &ticks, &label);
     }
     let shown = ax
         .artists
@@ -482,34 +602,106 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64, agreed: Ag
         .map(|(i, a)| (i, a.side(style)))
         .filter(|s| s.1 > 0.0)
         .collect();
-    if !sides.is_empty() {
-        margin[2] =
-            margin[2].max(SIDE_GAP) + sides.iter().map(|s| s.1 + SIDE_GAP).sum::<f64>() - SIDE_GAP;
-    }
-    if let Some((block, at)) = legend::inside(ax, style, (w, h)) {
+    if let Some((_, block, at)) = legend::inside(figure, number, style, (w, h)) {
         let beyond = [-at.x, -at.y, at.x + block.w - w, at.y + block.h - h];
         (0..4).for_each(|i| margin[i] = margin[i].max(beyond[i]));
     }
-    if let Some(block) = &legend {
-        margin[1] += block.h + legend::UNDER * size;
-    }
-    if !title.is_empty() {
-        margin[1] += stacked(&title) + title_gap(ax, style);
-    }
-    Measure {
+    let title_high = if title.is_empty() {
+        0.0
+    } else {
+        stacked(&title) + title_gap(ax, style)
+    };
+    let mut measure = Measure {
+        title_high,
         ticks,
+        minor,
         rotation,
         scale,
         direct,
         title,
         label,
         legend,
-        beside,
+        axes,
+        names,
+        out: [0.0; 4],
         drop,
+        // A scale of its own, and not the same values in other units.
+        tinted: others
+            .into_iter()
+            .chain([ax])
+            .any(|ax| ax.over.as_ref().is_some_and(|o| o.warp.is_none())),
         sides,
         title_top: 0.0,
-        margin,
+        margin: [0.0; 4],
+        inner: margin,
         free: 0.0,
+    };
+    measure.add_up(style);
+    measure
+}
+
+impl Measure {
+    /// How wide everything beside the chart is that is not a part of its axes.
+    pub fn sides_width(&self) -> f64 {
+        self.sides.iter().map(|s| s.1 + SIDE_GAP).sum::<f64>() - SIDE_GAP
+    }
+
+    /// The margins, from the room that each thing needs.
+    fn add_up(&mut self, style: &Style) {
+        let [left, right, below, above] = self.axes;
+        let [l, a, r, b] = self.inner;
+        self.margin = [l.max(left), a.max(above), r.max(right), b.max(below)];
+        if !self.sides.is_empty() {
+            self.margin[2] = self.margin[2].max(SIDE_GAP) + self.sides_width();
+            if right > 0.0 {
+                self.margin[2] += SIDE_GAP;
+            }
+        }
+        let size = style.text_size;
+        if let Some(block) = &self.legend {
+            self.margin[1] += block.h + legend::UNDER * size;
+        }
+        if above > 0.0 && !(self.legend.is_none() && self.title.is_empty()) {
+            self.margin[1] += 0.3 * size;
+        }
+        self.margin[1] += self.title_high;
+    }
+}
+
+/// Between two axes at the same side of a chart.
+const AXES_APART: f64 = 12.0;
+
+/// Puts the axes of charts that lie over each other beside each other, and what stands beyond them beyond all.
+fn stack(figure: &Figure, measures: &mut [Measure], style: &Style) {
+    for base in 0..measures.len() {
+        let over = |i: &usize| *i != base && figure.base(*i) == base;
+        let others: Vec<usize> = (0..measures.len()).filter(over).collect();
+        if others.is_empty() {
+            continue;
+        }
+        for edge in 0..4 {
+            let mut used = measures[base].axes[edge];
+            for &i in &others {
+                let own = measures[i].axes[edge];
+                if own == 0.0 || figure.axes[i].frame[edge].at != EdgeAt::Side {
+                    used = used.max(own);
+                    continue;
+                }
+                let out = if used > 0.0 { used + AXES_APART } else { 0.0 };
+                let m = &mut measures[i];
+                m.out[edge] = out;
+                m.axes[edge] += out;
+                if m.names[edge] > 0.0 {
+                    m.names[edge] += out;
+                }
+                used = m.axes[edge];
+            }
+            measures[base].axes[edge] = used;
+        }
+        for &i in &others {
+            measures[i].add_up(style);
+        }
+        measures[base].add_up(style);
     }
 }
 
@@ -623,11 +815,19 @@ impl Tracks {
 
 /// As large as fits into the room of a chart with the aspect that it has to have.
 fn shape(room: &Rect, ax: &Axes, limits: &Limits) -> (f64, f64) {
+    if let View::Polar(polar) = ax.view {
+        let wanted = polar::aspect(polar, limits);
+        return (room.w.min(room.h / wanted), room.h.min(room.w * wanted));
+    }
     let Some(aspect) = ax.aspect.filter(|a| *a > 0.0 && ax.view == View::Flat) else {
         return (room.w, room.h);
     };
-    let [(x0, x1), (y0, y1), _] = limits.ends;
-    let wanted = (y1 - y0).abs() * aspect / (x1 - x0).abs();
+    // On other scales than the linear one it is the units along the axis that are equally long.
+    let long = |i: usize| {
+        let (lo, hi) = limits.ends[i];
+        (limits.scale(i).forward(hi) - limits.scale(i).forward(lo)).abs()
+    };
+    let wanted = long(1) * aspect / long(0);
     (room.w.min(room.h / wanted), room.h.min(room.w * wanted))
 }
 
@@ -641,9 +841,10 @@ fn measure_alike(pages: &[Page], i: usize, style: &Style, rects: &[Vec<Rect>]) -
         let pages = pages.par_iter().zip(rects);
         pages
             .map(|((figure, limits), rects)| {
-                let ax = figure.axes.get(i)?;
-                let (w, h) = shape(&rects[i], ax, &limits[i]);
-                let mut m = measure(ax, &limits[i], style, w, h, agreed);
+                figure.axes.get(i)?;
+                let base = figure.base(i);
+                let (w, h) = shape(&rects[i], &figure.axes[base], &limits[base]);
+                let mut m = measure((figure, i), &limits[i], style, (w, h), agreed);
                 m.free = rects[i].w - w;
                 Some(m)
             })
@@ -691,16 +892,24 @@ fn measure_alike(pages: &[Page], i: usize, style: &Style, rects: &[Vec<Rect>]) -
         all = of_all(agreed);
     }
 
-    let (mut margin, mut beside, mut drop) = ([0.0_f64; 4], 0.0_f64, 0.0_f64);
+    let (mut inner, mut axes, mut names) = ([0.0_f64; 4], [0.0_f64; 4], [0.0_f64; 4]);
+    let (mut drop, mut margin) = (0.0_f64, [0.0_f64; 4]);
     let free = all.iter().flatten().map(|m| m.free);
     let free = free.fold(f64::INFINITY, f64::min);
     for m in all.iter().flatten() {
-        (0..4).for_each(|k| margin[k] = margin[k].max(m.margin[k]));
-        (beside, drop) = (beside.max(m.beside), drop.max(m.drop));
+        let most = |all: &mut [f64; 4], own: &[f64; 4]| {
+            all.iter_mut().zip(own).for_each(|(a, b)| *a = a.max(*b));
+        };
+        most(&mut inner, &m.inner);
+        most(&mut axes, &m.axes);
+        most(&mut names, &m.names);
+        most(&mut margin, &m.margin);
+        drop = drop.max(m.drop);
     }
     let mut all: Vec<Measure> = all.into_iter().flatten().collect();
     for m in &mut all {
-        (m.margin, m.beside, m.drop, m.free) = (margin, beside, drop, free);
+        (m.inner, m.axes, m.names) = (inner, axes, names);
+        (m.margin, m.drop, m.free) = (margin, drop, free);
     }
     all
 }
@@ -883,8 +1092,8 @@ impl Desk<'_> {
             self.heads[k].push(head);
 
             let charts: Vec<usize> = (0..figure.axes.len())
-                .filter(|&i| figure.axes[i].panel == panel)
-                .filter(|&i| matches!(figure.axes[i].place, Spot::Cell(_)))
+                .filter(|&i| figure.under(i).panel == panel)
+                .filter(|&i| matches!(figure.under(i).place, Spot::Cell(_)))
                 .collect();
             let panels: Vec<usize> = (0..figure.panels.len())
                 .filter(|&i| figure.panels[i].parent == panel && panel.is_none_or(|p| p < i))
@@ -894,7 +1103,7 @@ impl Desk<'_> {
                 let (ax, m) = (&figure.axes[i], &self.measures[k][i]);
                 let mut margin = if ax.hidden { [0.0; 4] } else { m.margin };
                 margin[2] -= m.free;
-                let cell = match ax.place {
+                let cell = match figure.under(i).place {
                     Spot::Cell(cell) => cell,
                     _ => Cell::default(),
                 };
@@ -966,6 +1175,12 @@ impl Desk<'_> {
     fn put_free(&mut self) {
         for (k, (figure, limits)) in self.pages.iter().enumerate() {
             for (i, ax) in figure.axes.iter().enumerate() {
+                let base = figure.base(i);
+                if base < i {
+                    self.rects[k][i] = self.rects[k][base];
+                    self.measures[k][i].title_top = self.measures[k][base].title_top;
+                    continue;
+                }
                 let (within, part) = match ax.place {
                     Spot::Cell(_) => continue,
                     Spot::At(part) => {
@@ -1037,15 +1252,18 @@ pub fn arrange(pages: &[Page], style: &Style, area: Rect) -> Vec<Laid> {
                 .zip(measure_alike(pages, i, style, &desk.rects))
                 .for_each(|((page, _), m)| page.push(m));
         }
+        for ((figure, _), measures) in pages.iter().zip(&mut desk.measures) {
+            stack(figure, measures, style);
+        }
         desk.divide(None, &vec![area; pages.len()]);
         desk.put_free();
     }
     let charts = desk.rects.iter_mut().zip(pages).zip(&mut desk.measures);
     for ((rects, (figure, limits)), measures) in charts {
-        let charts = rects.iter_mut().zip(&figure.axes).zip(*limits);
-        for (((rect, ax), limits), m) in charts.zip(measures) {
+        for (i, (rect, m)) in rects.iter_mut().zip(measures).enumerate() {
+            let base = figure.base(i);
             // At the left, where the title is.
-            let (w, h) = shape(rect, ax, limits);
+            let (w, h) = shape(rect, &figure.axes[base], &limits[base]);
             let down = (rect.h - h) / 2.0;
             *rect = Rect::new(rect.x, rect.y + down, w, h);
             m.title_top += down;

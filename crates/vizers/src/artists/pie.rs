@@ -350,7 +350,7 @@ impl Artist for Wedge {
         marks.push(
             key,
             Shape {
-                clip,
+                clip: clip.clone(),
                 stroke: edge,
                 ..shape
             },
@@ -366,7 +366,7 @@ impl Artist for Wedge {
             marks.push(
                 key + 1e-6,
                 Shape {
-                    clip,
+                    clip: clip.clone(),
                     ..Shape::stroked(sides, line)
                 },
             );

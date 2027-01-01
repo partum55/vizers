@@ -4,15 +4,19 @@ import math
 
 import numers as nm
 
-from . import _vizers
+from . import _moments, _vizers
 
 
 def values(data):
-    """Numbers as an array of float64, or names as a list of strings."""
+    """Numbers as an array of float64, dates as `Dates`, or names as a list of strings."""
+    if isinstance(data, _moments.Dates):
+        return data
     if isinstance(data, str):
         raise TypeError("data is a sequence of numbers or of names, not one string")
+    if type(getattr(data, "dtype", None)).__name__ == "PeriodDtype":  # of pandas
+        data = getattr(data, "dt", data).to_timestamp()
     if not hasattr(data, "dtype"):
-        if not hasattr(data, "__len__"):
+        if _moments.is_date(data) or _moments.is_length(data) or not hasattr(data, "__len__"):
             data = list(data) if hasattr(data, "__iter__") else [data]
         if hasattr(data, "values") and not callable(data.values):  # a pandas Series of names
             data = data.values
@@ -20,6 +24,9 @@ def values(data):
             data = list(data)
             if data and all(isinstance(v, str) for v in data):
                 return data
+            found = _listed(data)
+            if found is not None:
+                return found
             if any(v is None for v in data):
                 data = [math.nan if v is None else v for v in data]
     kind = getattr(getattr(data, "dtype", None), "kind", "")
@@ -27,12 +34,29 @@ def values(data):
         items = data.tolist()
         if all(isinstance(v, str) for v in items):
             return items
+        found = _listed(items)
+        if found is not None:
+            return found
         data = [math.nan if v is None else float(v) for v in items]
     elif kind in ("M", "m"):
-        raise NotImplementedError("vizers has no axes of dates yet: pass the dates as strings")
+        return _moments.from_array(data)
     elif kind == "c":
         raise TypeError("complex numbers have no place on an axis")
     return nm.ascontiguousarray(nm.asarray(data, dtype=nm.float64))
+
+
+def _listed(data):
+    """A list of dates, or of lengths of time in days. `None` if it is neither."""
+    first = next((v for v in data if v is not None), None)
+    if _moments.is_date(first):
+        return _moments.from_list(data)
+    if _moments.is_length(first):
+        return nm.asarray([math.nan if v is None else v.total_seconds() / 86400 for v in data], dtype=nm.float64)
+    if getattr(getattr(first, "dtype", None), "kind", "") in ("M", "m"):  # a list of datetime64
+        parts = [values(v.reshape(1) if hasattr(v, "reshape") else [v]) for v in data]
+        days = [float(p[0]) for p in parts]
+        return _moments.Dates(days) if isinstance(parts[0], _moments.Dates) else nm.asarray(days)
+    return None
 
 
 def numbers(data):
@@ -41,6 +65,11 @@ def numbers(data):
     if isinstance(data, list):
         raise TypeError("this takes numbers, not names")
     return data.reshape(-1)
+
+
+def number(value):
+    """One number. A date is its days since 1970, and a length of time is in days."""
+    return float(value) if isinstance(value, (int, float)) else float(numbers([value])[0])
 
 
 def many(value):

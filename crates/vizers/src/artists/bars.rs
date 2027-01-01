@@ -5,6 +5,7 @@ use crate::data::{Bins, Data, Histogram, histogram};
 use crate::error::Result;
 use crate::geom::{Path, Point, Rect};
 use crate::layout::{Chart, Extent, Marks, Place};
+use crate::scale::Scale;
 use crate::scene::{Shape, Stroke};
 use crate::style::Style;
 use crate::tween;
@@ -79,21 +80,44 @@ impl Bars {
         Ok(self)
     }
 
-    /// Left edge, right edge, bottom and top of a bar, as it is drawn.
-    pub(crate) fn bar(&self, i: usize, default_width: f64) -> [f64; 4] {
-        let width = pick(&self.width, i).unwrap_or(default_width);
-        let left = if self.from_edge {
-            self.x[i]
-        } else {
-            self.x[i] - width / 2.0
+    /// The least distance between two bars on the scale of their axis.
+    pub(crate) fn step(&self, scale: &Scale) -> f64 {
+        let at: Vec<f64> = self.x.iter().map(|x| scale.forward(*x)).collect();
+        let steps = at.windows(2).map(|w| (w[1] - w[0]).abs());
+        let steps = steps.filter(|d| *d > 0.0 && d.is_finite());
+        steps.reduce(f64::min).unwrap_or(match scale {
+            Scale::Linear => 1.0,
+            // As wide as to double the number, or a part of the axis that is seen.
+            _ => 0.3,
+        })
+    }
+
+    /// The left edge, the right edge, the bottom and the top of every bar, as they are drawn. `scale` is that of the axis that
+    /// they stand on: where no width was given, all are equally wide on the page.
+    pub fn rects(&self, style: &Style, scale: &Scale) -> Vec<[f64; 4]> {
+        let usual = style.bar_width * self.step(scale);
+        let one = |i: usize| {
+            let (x, width) = (self.x[i], pick(&self.width, i));
+            let (left, right) = match width {
+                Some(width) if self.from_edge => (x, x + width),
+                Some(width) => (x - width / 2.0, x + width / 2.0),
+                None if *scale == Scale::Linear && self.from_edge => (x, x + usual),
+                None if *scale == Scale::Linear => (x - usual / 2.0, x + usual / 2.0),
+                None => {
+                    let at = scale.forward(x);
+                    let from = if self.from_edge { at } else { at - usual / 2.0 };
+                    (scale.back(from), scale.back(from + usual))
+                }
+            };
+            let bottom = pick(&self.bottom, i).unwrap_or(0.0);
+            let top = bottom + self.height[i];
+            if self.sideways {
+                [bottom, top, left, right]
+            } else {
+                [left, right, bottom, top]
+            }
         };
-        let bottom = pick(&self.bottom, i).unwrap_or(0.0);
-        let (right, top) = (left + width, bottom + self.height[i]);
-        if self.sideways {
-            [bottom, top, left, right]
-        } else {
-            [left, right, bottom, top]
-        }
+        (0..self.x.len()).map(one).collect()
     }
 }
 
@@ -118,10 +142,7 @@ impl Axes {
 
     /// How often values fall into each bin, as bars. Gives the counts too.
     pub fn hist(&mut self, data: impl Into<Data>, bins: Bins) -> Result<(Histogram, &mut Bars)> {
-        let data = match data.into() {
-            Data::Numbers(data) => data,
-            Data::Names(names) => names.iter().map(|n| self.x.place_of(n)).collect(),
-        };
+        let data = self.x.place(data.into());
         self.hist_in(&data, &bins, None, false)
     }
 
@@ -184,23 +205,31 @@ impl Artist for Bars {
         let along = usize::from(self.sideways);
         let given = if axis == along { &self.x } else { &self.height };
         given.iter().for_each(|&v| extent.add_whole(v));
-        for i in 0..self.x.len() {
-            let [left, right, bottom, top] = self.bar(i, scope.style.bar_width);
+        if axis > 1 {
+            extent.reach(0.0);
+        }
+        // Asked about the other axis, the width of the bars does not matter.
+        let scale = if axis == along {
+            scope.scale
+        } else {
+            &Scale::Linear
+        };
+        for [left, right, bottom, top] in self.rects(scope.style, scale) {
             match axis {
                 0 => [left, right].into_iter().for_each(|v| extent.reach(v)),
                 1 => [bottom, top].into_iter().for_each(|v| extent.reach(v)),
-                _ => extent.reach(0.0),
+                _ => {}
             }
         }
         if axis == along && !self.touching && !self.from_edge {
             // Half a step beside the first and the last bar.
-            let steps = self.x.windows(2).map(|w| (w[1] - w[0]).abs());
-            let step = steps.filter(|d| *d > 0.0).fold(1.0, f64::min);
-            self.x.iter().for_each(|x| {
-                [x - step / 2.0, x + step / 2.0]
-                    .into_iter()
-                    .for_each(|v| extent.reach(v))
-            });
+            let half = self.step(scale) / 2.0;
+            for x in &self.x {
+                let at = scale.forward(*x);
+                for v in [at - half, at + half] {
+                    extent.around(scale.back(v));
+                }
+            }
         }
         if axis != along {
             extent.to_zero();
@@ -210,8 +239,8 @@ impl Artist for Bars {
     }
 
     fn draw(&self, chart: &Chart, marks: &mut Marks) {
-        for i in 0..self.x.len() {
-            let b = self.bar(i, chart.style.bar_width);
+        let scale = chart.limits.scale(usize::from(self.sideways));
+        for (i, b) in self.rects(chart.style, scale).into_iter().enumerate() {
             let corners = [
                 [b[0], b[2], 0.0],
                 [b[1], b[2], 0.0],
@@ -227,13 +256,22 @@ impl Artist for Bars {
             }
             let mut points: Vec<Point> = places.iter().map(|p| p.0).collect();
             let width = (points[1].x - points[0].x).abs();
-            if self.touching && !self.sideways && chart.space.is_flat() && width > 3.0 {
+            if self.touching
+                && !self.sideways
+                && chart.space.is_flat()
+                && !chart.space.is_round()
+                && width > 3.0
+            {
                 // A sliver of the slide between neighbours.
                 let inset = if points[0].x < points[1].x { 0.5 } else { -0.5 };
                 for (k, p) in points.iter_mut().enumerate() {
                     p.x += if k == 0 || k == 3 { inset } else { -inset };
                 }
             }
+            let path = match chart.outline(&corners.map(|c| [c[0], c[1]])) {
+                Some(path) if chart.space.is_round() => path,
+                _ => Path::polygon(&points),
+            };
             let color = chart.area_color(pick(&self.colors, i), &self.common);
             let edge = self
                 .edge
@@ -245,7 +283,7 @@ impl Artist for Bars {
                 Shape {
                     clip,
                     stroke: edge,
-                    ..Shape::filled(Path::polygon(&points), color)
+                    ..Shape::filled(path, color)
                 },
             );
         }

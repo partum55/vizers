@@ -6,6 +6,7 @@ mod artists;
 mod axes;
 mod axis;
 mod backend;
+mod calendar;
 mod color;
 #[rustfmt::skip]
 mod color_names;
@@ -23,6 +24,7 @@ mod legend;
 mod matrix;
 mod norm;
 mod order;
+mod scale;
 mod scene;
 mod setters;
 mod space;
@@ -34,13 +36,14 @@ mod tween;
 
 pub use animation::{Animation, Film, Frame, Transition, frames};
 pub use artists::{
-    Area, Arrows, Artist, Bars, Bars3, Blend, Boxes, ColorBar, Common, Contours, ErrorBars, Heat,
-    Length, Levels, Line, LineLabels, Object, Pie, PieLabels, Pivot, Scatter, Scope, Shaded,
-    Shades, Sheet, Side, Stems, Surface, Violins, Wedge, Wires,
+    Area, Arrows, Artist, Bars, Bars3, Blend, Boxes, ColorBar, Common, Contours, ErrorBars, Every,
+    Heat, Length, Levels, Line, LineLabels, Object, Patch, Pie, PieLabels, Pivot, Scatter, Scope,
+    Shaded, Shades, Sheet, Side, Stems, Surface, Violins, Wedge, Wires,
 };
-pub use axes::{Align, Axes, Cell, Corner, Inset, Places, Spot};
-pub use axis::{Axis, Ticks};
+pub use axes::{Align, Axes, Cell, Corner, Edge, EdgeAt, Inset, Places, Spot};
+pub use axis::{Axis, AxisSide, End, Mark, TickMarks, TickWay};
 pub use backend::{About, FileFormat, Format, Image, pdf};
+pub use calendar::{Calendar, Date, Words, Zone};
 pub use color::{Color, Paint};
 pub use colormap::Colormap;
 pub use contour::{Curve, Grid};
@@ -55,10 +58,14 @@ pub use layout::{Chart, Extent, FaceLook, Limits, MarkerLook, Marks, Place};
 pub use legend::{Handle, Legend, Sample, Spacing};
 pub use matrix::Matrix;
 pub use norm::{FittedNorm, Norm, Spread};
-pub use scene::{Picture, Scene, Shape, Stroke};
-pub use space::{Camera, Placed, Space, View};
+pub use scale::{Beyond, Scale, Warp};
+pub use scene::{Clip, Picture, Scene, Shape, Stroke};
+pub use space::{Camera, Disc, Placed, Polar, Space, View};
 pub use stat::{
     Bandwidth, Baseline, BoxStats, Steps, ViolinStats, Whiskers, box_stats, violin_stats,
 };
-pub use style::{Dash, LineFormat, Look, Marker, Style};
+pub use style::{Dash, LineFormat, Look, Marker, Style, Turn};
 pub use text::{Cut, Glyph, Letters, Spelled, Weight, check as check_words};
+pub use ticks::dates::{Rhythm, Unit};
+pub use ticks::find::{Finder, Round, Ticks};
+pub use ticks::write::{Writer, Writing};

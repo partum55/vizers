@@ -79,7 +79,7 @@ impl TryFrom<&numers::Array> for Matrix {
             )));
         };
         match x.into() {
-            Data::Numbers(values) => Self::new(rows, cols, values),
+            Data::Numbers(values) | Data::Dates(values, _) => Self::new(rows, cols, values),
             Data::Names(_) => Err(Error::value("a matrix has numbers and not names")),
         }
     }

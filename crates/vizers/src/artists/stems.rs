@@ -68,7 +68,7 @@ impl Stems {
     }
 
     fn head(&self, chart: &Chart) -> MarkerLook {
-        let look = chart.style.look(self.common.series);
+        let look = chart.look(&self.common);
         let color = chart.color(self.marker_color.or(self.color), &self.common);
         let size = self.marker_size.unwrap_or(chart.style.marker_size);
         let mut marker = chart.marker(self.marker.unwrap_or(look.marker), size, color);
@@ -160,7 +160,13 @@ impl Artist for Stems {
                 .base_color
                 .map_or(muted, |c| chart.color(Some(c), &self.common));
             let line = Shape::stroked(Path::segment(a.0, b.0), Stroke::solid(color, 1.0));
-            marks.push(key, Shape { clip, ..line });
+            marks.push(
+                key,
+                Shape {
+                    clip: clip.clone(),
+                    ..line
+                },
+            );
         }
         if self.dash != Dash::None {
             let lines = Shape::stroked(lines, self.stroke(chart));

@@ -241,7 +241,10 @@ impl Artist for Violins {
                 pick(&self.width, i).unwrap_or(1.5 * chart.style.bar_width * row.step()) / 2.0;
             let ends = [[at - low * half, s.min], [at + high * half, s.max]];
             let clip = chart.clip(ends.into_iter().map(|[d, v]| row.turn(d, v)));
-            let mut push = |shape: Shape| marks.push(key, Shape { clip, ..shape });
+            let mut push = |shape: Shape| {
+                let clip = clip.clone();
+                marks.push(key, Shape { clip, ..shape });
+            };
             let across = |value: f64, width: f64| {
                 let line = [[at - low * width, value], [at + high * width, value]];
                 let mut path = Path::new();

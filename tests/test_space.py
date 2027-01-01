@@ -198,12 +198,13 @@ def test_colors(ax):
     assert "#440154" in _hex(ax, lambda: ax.plot_surface(x, y, nm.maximum(x, 0), cmap="viridis", shade=False))
     assert "#ff0000" in _hex(ax, lambda: ax.plot_surface(x, y, x, color="red", shade=False, edgecolor="none"))
     assert "#0000ff" in _hex(ax, lambda: ax.plot_surface(x, y, x, edgecolor="blue", linewidth=0.5))
+    before = svg(ax)
     with pytest.raises(ValueError):
         ax.plot_surface(x, y, x, cmap="viridis", color="red")
     with pytest.raises(ValueError):
         ax.plot_surface(x, y, x, cmap="no such map")
     # What failed left nothing behind.
-    assert ax.figure._core.svg(None, None) == svg(ax)
+    assert svg(ax) == before
 
 
 def _hex(ax, draw):
@@ -236,7 +237,7 @@ def test_ways_to_ask_for_space():
     assert all(hasattr(ax, "plot_surface") and isinstance(ax, plt.Axes) for ax in made)
     assert not hasattr(plt.figure().add_subplot(), "plot_surface")
     with pytest.raises(ValueError, match="projection"):
-        plt.figure().add_subplot(projection="polar")
+        plt.figure().add_subplot(projection="hammer")
     plt.close("all")
 
 

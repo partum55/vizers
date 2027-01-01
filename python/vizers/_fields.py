@@ -218,6 +218,8 @@ class Fields:
             raise TypeError("pcolormesh takes C, or X, Y and C")
         rows, cols, z = _matrix(args[-1], "C")
         x, y = args[:2] if len(args) == 3 else (range(cols + 1), range(rows + 1))
+        self._dated(0, x)
+        self._dated(1, y)
         index = self.figure._core.mesh(self._index, numbers(x), numbers(y), rows, cols, z)
         return self._add(QuadMesh, index, look)
 
@@ -254,6 +256,8 @@ class Fields:
             raise NotImplementedError("vizers has one line style for all contours")
         rows, cols, z = _matrix(args[-1], "Z")
         x, y = args[:2] if len(args) == 3 else (range(cols), range(rows))
+        self._dated(0, x)
+        self._dated(1, y)
         index = self.figure._core.contours(self._index, numbers(x), numbers(y), rows, cols, z, filled)
         return self._add(QuadContourSet, index, look)
 

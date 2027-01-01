@@ -3,10 +3,12 @@
 
 mod animation;
 mod artists;
+mod axes;
 mod convert;
 mod fields;
 mod layout;
 mod space;
+mod state;
 mod stats;
 
 use pyo3::exceptions::{PyIndexError, PyValueError};
@@ -14,6 +16,7 @@ use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 use vizers::{Axes, Axis, Background, FileFormat, Legend, LineFormat, Output, Scene, Share, Style};
 
+use crate::axes::guarded;
 use crate::convert::{Floats, align, background, fixed, size, style, wrong};
 
 #[pyclass(module = "vizers._vizers")]
@@ -21,6 +24,8 @@ pub struct Figure(pub vizers::Figure);
 
 impl Figure {
     pub fn axes(&mut self, i: usize) -> PyResult<&mut Axes> {
+        // Charts that lie over each other share the cycle of colours.
+        self.0.go_on(i);
         self.0
             .axes
             .get_mut(i)
@@ -39,10 +44,12 @@ impl Figure {
     /// What is drawn, in another style and on another background if they are given.
     fn scene(
         &self,
+        py: Python<'_>,
         look: Option<&Bound<'_, PyAny>>,
         behind: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Scene> {
-        Ok(self.0.render(&output(look, behind)?))
+        let (figure, output) = (&self.0, output(look, behind)?);
+        guarded(py, || figure.render(&output))
     }
 }
 
@@ -145,6 +152,8 @@ impl Figure {
             "title" => ax.title = value.extract()?,
             "title_align" => ax.title_align = align(&value.extract::<String>()?)?,
             "hide_axes" => ax.hide_axes = value.extract()?,
+            "zorder" => ax.zorder = value.extract()?,
+            "grid_over" => ax.grid_over = value.extract()?,
             "aspect" => ax.aspect = value.extract()?,
             "hidden" => ax.hidden = value.extract()?,
             "face" => {
@@ -183,6 +192,7 @@ impl Figure {
             "rotation" => axis.rotation = value.extract()?,
             "hide_labels" => axis.hide_labels = value.extract()?,
             "grid" => axis.grid = value.extract()?,
+            _ if axes::set(axis, key, value)? => {}
             _ => return Err(PyValueError::new_err(format!("an axis has no {key:?}"))),
         }
         Ok(())
@@ -195,12 +205,13 @@ impl Figure {
     }
 
     fn is_inverted(&mut self, ax: usize, axis: usize) -> PyResult<bool> {
-        Ok(self.axis(ax, axis)?.inverted)
+        Ok(self.axis(ax, axis)?.is_inverted())
     }
 
     /// Where an axis ends.
-    fn limits(&self, ax: usize, axis: usize) -> PyResult<(f64, f64)> {
-        let all = self.0.ends();
+    fn limits(&self, py: Python<'_>, ax: usize, axis: usize) -> PyResult<(f64, f64)> {
+        let figure = &self.0;
+        let all = guarded(py, || figure.ends())?;
         all.get(ax)
             .map(|ends| ends[axis.min(2)])
             .ok_or_else(|| PyIndexError::new_err("the figure has no such axes"))
@@ -227,9 +238,7 @@ impl Figure {
             ..output(style, background)?
         };
         let figure = &self.0;
-        let bytes = py
-            .detach(|| figure.to_bytes(format, &output))
-            .map_err(wrong)?;
+        let bytes = guarded(py, || figure.to_bytes(format, &output))?.map_err(wrong)?;
         Ok(PyBytes::new(py, &bytes))
     }
 }
@@ -250,7 +259,7 @@ fn pdf<'py>(
 ) -> PyResult<Bound<'py, PyBytes>> {
     let scenes = pages
         .iter()
-        .map(|(figure, style, background)| figure.scene(style.as_ref(), background.as_ref()))
+        .map(|(figure, style, background)| figure.scene(py, style.as_ref(), background.as_ref()))
         .collect::<PyResult<Vec<Scene>>>()?;
     let bytes = py.detach(|| vizers::pdf(&scenes, &info)).map_err(wrong)?;
     Ok(PyBytes::new(py, &bytes))
@@ -281,9 +290,14 @@ fn _vizers(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Figure>()?;
     m.add_class::<animation::Film>()?;
     fields::register(m)?;
+    state::register(m)?;
     m.add_function(wrap_pyfunction!(split_format, m)?)?;
     m.add_function(wrap_pyfunction!(check_style, m)?)?;
     m.add_function(wrap_pyfunction!(pdf, m)?)?;
+    m.add_function(wrap_pyfunction!(axes::tick_values, m)?)?;
+    m.add_function(wrap_pyfunction!(axes::written, m)?)?;
+    m.add_function(wrap_pyfunction!(axes::scaled, m)?)?;
+    m.add_function(wrap_pyfunction!(axes::check_language, m)?)?;
     m.add_function(wrap_pyfunction!(layout::mosaic, m)?)?;
     m.add_function(wrap_pyfunction!(animation::check_easing, m)?)?;
     m.add_function(wrap_pyfunction!(space::mapped, m)?)?;

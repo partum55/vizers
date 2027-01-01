@@ -77,7 +77,11 @@ impl ErrorBars {
                 ends.extend([from, to]);
                 path.extend(Path::segment(a, b));
                 if self.cap > 0.0 {
-                    let (dx, dy) = if axis == 0 {
+                    let long = (b.x - a.x).hypot(b.y - a.y);
+                    let (dx, dy) = if chart.space.is_round() && long > 0.0 {
+                        let by = self.cap / long;
+                        ((a.y - b.y) * by, (b.x - a.x) * by)
+                    } else if axis == 0 {
                         (0.0, self.cap)
                     } else {
                         (self.cap, 0.0)

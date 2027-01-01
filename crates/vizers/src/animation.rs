@@ -14,7 +14,7 @@ use crate::error::{Error, Result};
 use crate::figure::Figure;
 use crate::layout::{self, Limits};
 use crate::scene::Scene;
-use crate::tween::{Passage, mix};
+use crate::tween::Passage;
 
 /// A moment of an animation.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -172,11 +172,7 @@ fn between(a: &[Limits], b: &[Limits], t: f64) -> Vec<Limits> {
     let longer = if a.len() > b.len() { a } else { b };
     let mut all = longer.to_vec();
     for (limits, (a, b)) in all.iter_mut().zip(a.iter().zip(b)) {
-        for (end, (a, b)) in limits.ends.iter_mut().zip(a.ends.iter().zip(b.ends)) {
-            if *a != b {
-                *end = (mix(a.0, b.0, t), mix(a.1, b.1, t));
-            }
-        }
+        *limits = a.between(b, t);
     }
     all
 }
@@ -495,7 +491,11 @@ mod tests {
         let film = Film::new(&[figure.clone(), figure.clone()], 25.0).unwrap();
         assert!(film.to_bytes(Format::Gif).unwrap().starts_with(b"GIF89a"));
         assert!(film.to_bytes(Format::Apng).unwrap().starts_with(b"\x89PNG"));
-        assert_eq!(film.to_bytes(Format::Mp4).is_ok(), cfg!(feature = "mp4"));
+        assert!(
+            film.to_bytes(Format::Mp4)
+                .unwrap()
+                .starts_with(b"\0\0\0\x20ftyp")
+        );
         assert!(Format::of("a.webp".as_ref()).is_err());
         assert!(Film::new(&[], 25.0).is_err());
         assert!(Film::new(&[figure.clone()], f64::NAN).is_err());

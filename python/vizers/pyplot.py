@@ -4,14 +4,17 @@ import functools
 
 from . import _charts, style
 from ._figure import Axes, Figure
+from ._state import findobj as _findobj
+from ._state import getp, setp
 from .colors import colormaps as cm
 from .colors import get_cmap
 
 __all__ = [
-    "axes", "axis", "bar", "cla", "clf", "close", "cm", "figure", "gca", "gcf", "get_cmap", "get_fignums", "grid", "hist", "legend",
-    "plot",
-    "savefig", "scatter", "show", "style", "subplot", "subplots", "subplots_adjust", "suptitle", "tick_params",
-    "tight_layout", "title", "xlabel", "xlim", "xticks", "ylabel", "ylim", "yticks",
+    "axes", "axis", "bar", "cla", "clf", "close", "cm", "figure", "findobj", "gca", "gcf", "get", "get_cmap", "get_fignums",
+    "getp", "grid", "hist", "legend",
+    "plot", "polar", "rgrids",
+    "savefig", "scatter", "setp", "show", "style", "subplot", "subplots", "subplots_adjust", "suptitle", "thetagrids", "tick_params",
+    "tight_layout", "title", "twinx", "twiny", "xlabel", "xlim", "xscale", "xticks", "ylabel", "ylim", "yscale", "yticks",
 ]  # fmt: skip
 
 # The open figures by number, in the order they were last used, and the axes that functions without one go to.
@@ -170,6 +173,14 @@ def figaspect(arg):
     return min(max(height / float(arg), 4.0), 56.0), height
 
 
+get = getp
+
+
+def findobj(o=None, match=None, include_self=True):
+    """What is in a figure, the one in use if none is given: all, those of a class, or those that a function says yes to."""
+    return _findobj(gcf() if o is None else o, match, include_self)
+
+
 def show(block=None):
     """Shows all open figures, and forgets them."""
     for fig in list(_figures.values()):
@@ -242,8 +253,8 @@ def grid(visible=None, which="major", axis="both", **kwargs):
     gca().grid(visible, which, axis, **kwargs)
 
 
-def axis(arg=None):
-    return gca().axis(arg)
+def axis(arg=None, **kwargs):
+    return gca().axis(arg, **kwargs)
 
 
 def tick_params(axis="both", **kwargs):
@@ -258,12 +269,71 @@ def ylim(*args, **kwargs):
     return gca().set_ylim(*args, **kwargs) if args or kwargs else gca().get_ylim()
 
 
-def xticks(ticks=None, labels=None, **kwargs):
-    gca().set_xticks(ticks, labels, **kwargs)
+def xticks(ticks=None, labels=None, *, minor=False, **kwargs):
+    """Puts marks along `x`, and gives where they are and what is written there."""
+    if ticks is not None or labels is not None or kwargs:
+        gca().set_xticks(ticks, labels, minor=minor, **kwargs)
+    return gca().get_xticks(minor=minor), gca().get_xticklabels(minor)
 
 
-def yticks(ticks=None, labels=None, **kwargs):
-    gca().set_yticks(ticks, labels, **kwargs)
+def yticks(ticks=None, labels=None, *, minor=False, **kwargs):
+    """Puts marks along `y`, and gives where they are and what is written there."""
+    if ticks is not None or labels is not None or kwargs:
+        gca().set_yticks(ticks, labels, minor=minor, **kwargs)
+    return gca().get_yticks(minor=minor), gca().get_yticklabels(minor)
+
+
+def xscale(value, **kwargs):
+    gca().set_xscale(value, **kwargs)
+
+
+def yscale(value, **kwargs):
+    gca().set_yscale(value, **kwargs)
+
+
+def twinx(ax=None):
+    """Another chart over this one with the same `x`, which functions without one go to from now on."""
+    twin = (gca() if ax is None else ax).twinx()
+    sca(twin)
+    return twin
+
+
+def twiny(ax=None):
+    """Another chart over this one with the same `y`, which functions without one go to from now on."""
+    twin = (gca() if ax is None else ax).twiny()
+    sca(twin)
+    return twin
+
+
+def polar(*args, **kwargs):
+    """Lines around a middle: `polar(theta, r)`, with the angles in radians."""
+    ax = gca() if gcf().axes else axes(projection="polar")
+    if not hasattr(ax, "set_rgrids"):
+        raise ValueError("this chart is not polar: make another with subplot(projection='polar')")
+    return ax.plot(*args, **kwargs)
+
+
+def _polar_only(name):
+    ax = gca()
+    if not hasattr(ax, "set_rgrids"):
+        raise RuntimeError(f"{name} is for polar charts")
+    return ax
+
+
+def rgrids(radii=None, labels=None, angle=None, fmt=None, **kwargs):
+    """Circles at these values of a polar chart. Gives them and their words."""
+    ax = _polar_only("rgrids")
+    if radii is not None:
+        return ax.set_rgrids(radii, labels, angle, fmt, **kwargs)
+    return ax.get_yticks(), ax.get_yticklabels()
+
+
+def thetagrids(angles=None, labels=None, fmt=None, **kwargs):
+    """Spokes at these angles of a polar chart, in degrees. Gives them and their words."""
+    ax = _polar_only("thetagrids")
+    if angles is not None:
+        return ax.set_thetagrids(angles, labels, fmt, **kwargs)
+    return ax.get_xticks(), ax.get_xticklabels()
 
 
 def _of_axes(name):

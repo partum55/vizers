@@ -6,9 +6,8 @@ mod delta;
 mod file;
 pub(crate) mod film;
 mod gif;
-#[cfg(feature = "mp4")]
+mod h264;
 mod mp4;
-#[cfg(feature = "mp4")]
 mod mux;
 mod palette;
 mod pdf;

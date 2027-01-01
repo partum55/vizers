@@ -11,7 +11,7 @@ from . import _vizers
 from ._artist import only
 from ._figure import Figure
 
-__all__ = ["FuncAnimation", "Transition"]
+__all__ = ["ArtistAnimation", "FuncAnimation", "Transition"]
 
 # Names of matplotlib's writers. vizers needs none of them, so that they change nothing.
 _WRITERS = (None, "pillow", "ffmpeg", "imagemagick", "ffmpeg_file", "imagemagick_file")
@@ -116,6 +116,25 @@ class FuncAnimation(_Animation):
         fps = 1000 / self._interval if fps is None else float(fps)
         film = lambda: _vizers.Film.of_frames(self._draw(), fps, self._rest, style)
         self._save(film, filename, writer, dpi, transparent, facecolor, format)
+
+
+class ArtistAnimation(FuncAnimation):
+    """Shows the artists of one frame after those of another: `artists` has a list of them for each frame.
+
+    What is in no frame is there all the time. The other arguments are those of `FuncAnimation`.
+    """
+
+    def __init__(self, fig, artists, *, interval=200, repeat_delay=0, repeat=True, blit=False):
+        whole = lambda a: getattr(a, "_bars", a)  # a bar comes and goes with those of its call
+        frames = [[a] if hasattr(a, "_keys") else [whole(one) for one in a] for a in artists]
+        every = {id(a): a for frame in frames for a in frame}
+
+        def show(frame):
+            shown = {id(a) for a in frame}
+            for i, artist in every.items():
+                artist.set_visible(i in shown)
+
+        super().__init__(fig, show, frames, interval=interval, repeat_delay=repeat_delay, repeat=repeat, blit=blit)
 
 
 class Transition(_Animation):

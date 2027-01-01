@@ -157,7 +157,7 @@ impl Surface {
                     ..self.common.clone()
                 },
             )]),
-            (None, None) => shades(chart.style.look(self.common.series).area, chart.style.paper),
+            (None, None) => shades(chart.look(&self.common).area, chart.style.paper),
         }
     }
 }
@@ -255,7 +255,7 @@ impl Axes {
     fn sheet(&mut self, x: Data, y: Data, z: Data, columns: usize) -> Result<Sheet> {
         // Only numbers: names have no grid.
         let numbers = |data: Data, what: &str| match data {
-            Data::Numbers(v) => Ok(v),
+            Data::Numbers(v) | Data::Dates(v, _) => Ok(v),
             Data::Names(_) => Err(Error::value(format!("{what} of a surface is numbers"))),
         };
         let sheet = Sheet::new(

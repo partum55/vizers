@@ -7,7 +7,9 @@ use crate::font::Font;
 use crate::geom::Rect;
 use crate::grid::GridSpec;
 use crate::legend::Legend;
-use crate::space::View;
+use crate::scale::{Scale, Warp};
+use crate::space::{Polar, View};
+use crate::style::{Dash, Look, Style, Turn};
 
 /// One chart of a figure.
 #[derive(Clone, Debug, Default)]
@@ -27,10 +29,20 @@ pub struct Axes {
     pub hide_axes: bool,
     /// How long one unit of `y` is, in units of `x`; `None` fills the room that there is. 1 makes circles round.
     pub aspect: Option<f64>,
+    /// The lines around the chart: at the left, at the right, below and above.
+    pub frame: [Edge; 4],
+    /// Charts with more are drawn over those with less. Of two with the same the later one is above.
+    pub zorder: f64,
+    /// Whether the grid is over the data, and not behind it.
+    pub grid_over: bool,
+    /// Cycles of its own, each from a series on.
+    pub(crate) cycles: Vec<(usize, Vec<Turn>)>,
     /// In the order they came.
     pub artists: Vec<Box<dyn Artist>>,
     /// The axes, by its place in the figure, whose limits these are too.
     pub(crate) share: [Option<usize>; 2],
+    /// The axes over which this one lies.
+    pub(crate) over: Option<Over>,
     pub place: Spot,
     /// The [`Panel`](crate::Panel) that it is in, or `None` for the figure itself.
     pub panel: Option<usize>,
@@ -42,6 +54,41 @@ pub struct Axes {
     pub next_series: usize,
     /// Artists from this one on may still turn out to have a colour of their own, and then give their looks back.
     pub(crate) fresh: usize,
+}
+
+/// One of the lines around a chart. The numbers of an axis go with the line at their side.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Edge {
+    /// Whether it is drawn; `None` leaves it to the style, which has one line under the chart at most.
+    pub shown: Option<bool>,
+    pub color: Option<Color>,
+    /// In points.
+    pub width: Option<f64>,
+    pub at: EdgeAt,
+}
+
+/// Where a line around a chart is.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum EdgeAt {
+    /// At its side of the chart.
+    #[default]
+    Side,
+    /// So many points outside of it.
+    Out(f64),
+    /// At this part of the chart, from 0 at the left or below to 1.
+    Part(f64),
+    /// Where the other axis has this value.
+    Value(f64),
+}
+
+/// How a chart lies over another one.
+#[derive(Clone, Debug)]
+pub(crate) struct Over {
+    pub of: usize,
+    /// The axis that it has for itself: 0 or 1. The other is that of the chart under it.
+    pub axis: usize,
+    /// From the numbers of the chart under it to its own, if it is the same axis in other units.
+    pub warp: Option<Warp>,
 }
 
 /// Where a chart is.
@@ -165,6 +212,11 @@ impl Axes {
             place: self.place,
             panel: self.panel,
             share: self.share,
+            over: self.over.clone(),
+            view: match self.view {
+                View::Orbit(_) => View::Flat,
+                view => view,
+            },
             ..Self::default()
         };
     }
@@ -201,6 +253,34 @@ impl Axes {
             .any(|a| a.common().visible && a.is_sideways())
     }
 
+    /// The looks that the next artists take one after another, in place of those of the style. With none, the style's from its
+    /// first on. What is there keeps its look.
+    pub fn set_cycle<T: Into<Turn>>(&mut self, turns: impl IntoIterator<Item = T>) -> &mut Self {
+        self.settle();
+        let turns = turns.into_iter().map(Into::into).collect();
+        self.cycles.push((self.next_series, turns));
+        self
+    }
+
+    /// The look of series `i` in this style.
+    pub fn look(&self, style: &Style, i: usize) -> Look {
+        let Some((first, turns)) = self.cycles.iter().rfind(|c| c.0 <= i) else {
+            return style.look(i);
+        };
+        if turns.is_empty() {
+            return style.look(i - first);
+        }
+        let turn = turns[(i - first) % turns.len()].clone();
+        let look = style.look(0);
+        Look {
+            color: turn.color.unwrap_or(look.color),
+            area: turn.color.unwrap_or(look.area),
+            dash: turn.dash.unwrap_or(Dash::Solid),
+            marker: turn.marker.unwrap_or(look.marker),
+            hollow: false,
+        }
+    }
+
     /// The axis in this direction: 0, 1 or 2.
     pub(crate) fn axis(&self, i: usize) -> &Axis {
         [&self.x, &self.y, &self.z][i]
@@ -221,24 +301,36 @@ impl Axes {
         all.into_iter().map(written).collect()
     }
 
-    /// Data as numbers, with names put on their axis.
+    /// Data as numbers, with names put on their axis, and the axis told of dates.
     pub(crate) fn numbers(&mut self, x: Data, y: Data) -> Result<(Vec<f64>, Vec<f64>)> {
         same_length(("x", x.len()), ("y", y.len()))?;
-        let place = |data, axis: &mut Axis| match data {
-            Data::Numbers(v) => v,
-            Data::Names(names) => names.iter().map(|n| axis.place_of(n)).collect(),
-        };
-        Ok((place(x, &mut self.x), place(y, &mut self.y)))
+        Ok((self.x.place(x), self.y.place(y)))
     }
 
     pub(crate) fn heights(&mut self, z: Data, n: usize) -> Result<Vec<f64>> {
         same_length(("x", n), ("z", z.len()))?;
-        if self.view == View::Flat {
+        if !matches!(self.view, View::Orbit(_)) {
             self.view = View::Orbit(Default::default());
         }
-        Ok(match z {
-            Data::Numbers(z) => z,
-            Data::Names(names) => names.iter().map(|n| self.z.place_of(n)).collect(),
-        })
+        Ok(self.z.place(z))
+    }
+
+    /// Makes it a polar chart: `x` is an angle in radians, against the clock from three o'clock, and `y` is how far from the
+    /// middle.
+    pub fn polar(&mut self) -> &mut Polar {
+        if !matches!(self.view, View::Polar(_)) {
+            self.view = View::Polar(Polar::default());
+        }
+        match &mut self.view {
+            View::Polar(polar) => polar,
+            _ => unreachable!("it was just made one"),
+        }
+    }
+
+    /// Makes `x` and `y` logarithmic.
+    pub fn log_log(&mut self) -> &mut Self {
+        self.x.scale = Scale::log(10.0);
+        self.y.scale = Scale::log(10.0);
+        self
     }
 }

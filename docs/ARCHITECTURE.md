@@ -19,10 +19,22 @@ Figure ──layout──▶ Scene ──backend──▶ PNG, SVG, GIF, MP4
 | Backend | `backend` | One function from a `Scene` to bytes. It knows nothing of charts. |
 | Animation | `animation`, `tween`, `easing` | A figure as a function of time, and what is between two states of one. |
 
+## Axes
+
+- A `Scale` is two functions: from a number to its place and back. `Limits::unit` is the only one that calls them for a chart, so
+  an artist knows nothing of scales. Ends, margins and steps are found on the scale and not among the numbers.
+- A date is days since 1970 in UTC, as `f64`. What makes an axis one of dates is its `Calendar`: the time zone and the words.
+- `Ticks` says where marks are and `Writing` what stands at them. Without either, `layout/numbers.rs` tries round numbers, powers
+  or units of the calendar from fine to coarse, and takes the finest whose words have room.
+- A second axis is an `Axes` of its own that is `over` another and shares its place, its margins and one pair of limits. An axis
+  in other units has a `Warp` in place of data.
+- A polar chart is a `View`. `Space` bends points, and what is straight between two of them only in the data goes through
+  `chart.outline`, which puts points between.
+
 ## 3D
 
 - Lines and points carry an optional `z`, and every `Axes` has three axes. In a flat chart the third is unused.
-- An `Axes` has a `View`: `Flat`, or `Orbit(Camera)` with an azimuth, an elevation and a perspective.
+- An `Axes` has a `View`: `Flat`, `Polar`, or `Orbit(Camera)` with an azimuth, an elevation and a perspective.
 - Artists never compute a place on the page. They ask `Space::place([x, y, z])`, which answers with a point and a depth. So
   an artist written for two dimensions is drawn in three, and there is one code path for both.
 - In a flat view things are sorted by `zorder`. In an orbit `Marks::face`, `line` and `marker` keep their corners, and `order`
@@ -63,8 +75,13 @@ paint over the seams between them, so these can be seen as fine lines.
 | Format | Why it is there | How it stays small |
 | --- | --- | --- |
 | GIF | The one that PowerPoint, Google Slides and Keynote all play, and it can be transparent | One palette for all frames, in which the large areas are exact; each frame is only what changed |
-| MP4 | Smooth, small, all colours. H.264 by OpenH264 (BSD, compiled in), in a container that `backend/mux.rs` writes | Frames that repeat take a few bytes |
+| MP4 | Smooth, small, all colours. H.264 by `backend/h264`, in a container that `backend/mux.rs` writes | What stands still takes nothing, and what moves is found where it was |
 | Animated PNG | Smooth transparency on web pages | Each frame is only what changed |
+
+The encoder of H.264 is vizers' own, so that a build needs Rust and nothing else. It does what charts need and no more: one
+quality, movement by whole pixels, and no filter that would blur lines. FFmpeg and OpenH264 decode what it writes to exactly the
+pixels that it expects, and its files are about as large as those of OpenH264 at the same quality. H.264 itself is covered by
+patents in some countries, whoever writes the encoder.
 
 Not there: WebP, which no presentation program takes as a moving picture, and animated SVG, which none of them plays.
 

@@ -62,8 +62,8 @@ def test_files(tmp_path):
     assert "Львів" in (tmp_path / "b.svg").read_text("utf-8")
     fig.savefig(str(tmp_path / "bare"))
     assert (tmp_path / "bare.png").exists()
-    with pytest.raises(ValueError, match="png and svg"):
-        fig.savefig(tmp_path / "c.pdf")
+    with pytest.raises(ValueError, match="does not write"):
+        fig.savefig(tmp_path / "c.docx")
     with pytest.raises(OSError):
         fig.savefig(tmp_path / "no" / "such.png")
 

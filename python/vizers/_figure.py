@@ -5,39 +5,10 @@ import pathlib
 
 from . import _charts, _layout, _vizers
 from ._artist import BarContainer, Line2D, PathCollection, only, take
+from ._axis import Spines
 from ._data import flat, many, numbers, parse_format, values
 
 _style = "simple"
-
-
-class _Spine:
-    """The frame of a chart, which vizers does not draw: asking for none is always granted."""
-
-    def __init__(self, names):
-        self._names = names
-
-    def set_visible(self, visible):
-        if visible:
-            raise NotImplementedError("vizers draws no frame around a chart")
-        if "bottom" in self._names:
-            raise NotImplementedError("the line under the chart belongs to the style: take {'axis_line': False}")
-
-
-class _Spines:
-    def __getitem__(self, key):
-        names = (
-            [key] if isinstance(key, str) else ["left", "right", "top", "bottom"] if key == slice(None) else list(key)
-        )
-        for name in names:
-            if name not in ("left", "right", "top", "bottom"):
-                raise KeyError(name)
-        return _Spine(names)
-
-    def __getattr__(self, name):
-        try:
-            return self[name]
-        except KeyError:
-            raise AttributeError(name) from None
 
 
 class Axes(*_charts.MIXINS):
@@ -45,8 +16,9 @@ class Axes(*_charts.MIXINS):
 
     def __init__(self, figure, index):
         self.figure, self._index = figure, index
-        self.spines = _Spines()
         self._artists = []
+        self.spines = Spines(self)
+        self._start_axes()
 
     def _set(self, key, value):
         self.figure._core.set_axes(self._index, key, value)
@@ -63,13 +35,19 @@ class Axes(*_charts.MIXINS):
     def _add_one(self, kind, index, given):
         """The same for one of several that one call makes. After the last, `settle` says that the call is over."""
         label = given.get("label")
-        artist = kind(self, index, "" if label is None else str(label))
+        artist = kind.__new__(kind)
+        artist.axes, artist.figure, artist._index = self, self.figure, index
+        artist._label = "" if label is None else str(label)
+        return self._dress(artist, given)
+
+    def _dress(self, artist, given):
+        """Gives an artist that the core has its look."""
         try:
-            if label is not None:
-                given["label"] = str(label)
+            if given.get("label") is not None:
+                given["label"] = str(given["label"])
             artist._put_all(given)
         except BaseException:
-            artist._put("visible", False)  # half an artist is worse than none
+            artist.remove()  # half an artist is worse than none
             raise
         self._artists.append(artist)
         return artist
@@ -117,6 +95,7 @@ class Axes(*_charts.MIXINS):
         if width is not None:
             look["widths"] = numbers(width)
         if bottom is not None:
+            self._dated(1, bottom)
             look["bottom"] = numbers(bottom)
         look["from_edge"] = align == "edge"
         return self._add(BarContainer, self.figure._core.bars(self._index, flat(x), numbers(height)), look)
@@ -129,6 +108,7 @@ class Axes(*_charts.MIXINS):
             raise NotImplementedError("vizers takes a number of bins or their edges, not the name of a rule")
         bins = numbers(bins) if many(bins) else int(bins)
         data = values(x)
+        self._dated(0, x)
         if isinstance(data, list) or data.ndim > 1:
             raise NotImplementedError("hist takes one row of numbers: call it once for each data set")
         counts, edges, index = self.figure._core.histogram(self._index, data, bins, range, bool(density))
@@ -159,6 +139,9 @@ class Axes(*_charts.MIXINS):
         labels = rest.get("labels") or (args[-1] if args else None)
         if handles is not None:
             handles = list(handles)
+            for handle in handles:
+                if handle.axes is None:
+                    self._name_only(handle)
             for artist in self._artists:
                 if all(artist is not h for h in handles):
                     artist._put("label", "")
@@ -166,97 +149,17 @@ class Axes(*_charts.MIXINS):
             shown = handles or [a for a in self._artists if not a._label.startswith("_")]
             for artist, label in zip(shown, labels):
                 artist.set_label(label)
-        self._set("legend", "best" if loc in (None, 0) else loc)
+        place = "best" if loc in (None, 0) else loc
+        if handles is not None and any(h.axes is not self for h in handles):  # of a chart with the same `x`
+            names = [(h.axes._index, h._index, h._label) for h in handles]
+            return self.figure._core.legend_of(self._index, place, names)
+        self._set("legend", place)
 
     def get_legend_handles_labels(self):
         named = [a for a in self._artists if a._label and not a._label.startswith("_")]
         return named, [a._label for a in named]
 
     # ------------------------------------------------------------------------------------------------------- axes
-
-    def _set_limits(self, axis, low, high):
-        if high is None and low is not None and many(low):
-            low, high = low
-        self._axis(axis, "limits", tuple(None if v is None else float(v) for v in (low, high)))
-        return self.figure._core.limits(self._index, axis)
-
-    def set_xlim(self, left=None, right=None):
-        return self._set_limits(0, left, right)
-
-    def set_ylim(self, bottom=None, top=None):
-        return self._set_limits(1, bottom, top)
-
-    def get_xlim(self):
-        return self.figure._core.limits(self._index, 0)
-
-    def get_ylim(self):
-        return self.figure._core.limits(self._index, 1)
-
-    def _invert(self, axis):
-        self._axis(axis, "inverted", not self.figure._core.is_inverted(self._index, axis))
-
-    def invert_xaxis(self):
-        self._invert(0)
-
-    def invert_yaxis(self):
-        self._invert(1)
-
-    def _set_ticks(self, axis, ticks, labels, rotation=None, **rest):
-        only("set_ticks", [k for k in rest if k != "ha"])
-        if ticks is not None:
-            self._axis(axis, "ticks", numbers(ticks))
-        if labels is not None:
-            self.figure._core.set_tick_labels(self._index, axis, [str(v) for v in labels])
-        if rotation is not None:
-            self._rotate(axis, rotation)
-
-    def _rotate(self, axis, rotation):
-        if axis == 1:
-            raise NotImplementedError("vizers does not turn the labels of the y axis")
-        self._axis(0, "rotation", {"horizontal": 0.0, "vertical": 90.0}.get(rotation, rotation))
-
-    def set_xticks(self, ticks, labels=None, **rest):
-        self._set_ticks(0, ticks, labels, **rest)
-
-    def set_yticks(self, ticks, labels=None, **rest):
-        self._set_ticks(1, ticks, labels, **rest)
-
-    def set_xticklabels(self, labels, **rest):
-        self._set_ticks(0, None, labels, **rest)
-
-    def set_yticklabels(self, labels, **rest):
-        self._set_ticks(1, None, labels, **rest)
-
-    def tick_params(self, axis="both", labelrotation=None, rotation=None, labelbottom=None, labelleft=None, **rest):
-        only("tick_params", rest)
-        turn = labelrotation if labelrotation is not None else rotation
-        if turn is not None:
-            self._rotate(1 if axis == "y" else 0, turn)
-        for i, shown in enumerate((labelbottom, labelleft)):
-            if shown is not None:
-                self._axis(i, "hide_labels", not shown)
-
-    def grid(self, visible=None, which="major", axis="both", **rest):
-        """Draws or hides the lines behind the marks. Their look is the style's."""
-        only("grid", rest)
-        for i, name in enumerate("xy"):
-            if axis in ("both", name):
-                self._axis(i, "grid", visible is None or bool(visible))
-
-    def axis(self, arg=None):
-        if arg in ("off", False):
-            self._set("hide_axes", True)
-        elif arg in ("on", True):
-            self._set("hide_axes", False)
-        elif arg is not None and not isinstance(arg, str):
-            left, right, bottom, top = arg
-            self.set_xlim(left, right)
-            self.set_ylim(bottom, top)
-        elif arg in ("equal", "scaled"):
-            self.set_aspect("equal")
-        elif arg is not None:
-            raise NotImplementedError(f"vizers has no axis({arg!r}) yet")
-        return (*self.get_xlim(), *self.get_ylim())
 
     def set_aspect(self, aspect):
         """`"equal"` makes circles round; a number is how long a unit of `y` is, in units of `x`."""

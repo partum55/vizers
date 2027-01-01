@@ -202,7 +202,7 @@ impl Artist for Area {
         marks.push(
             key,
             Shape {
-                clip,
+                clip: clip.clone(),
                 stroke: edge,
                 ..Shape::filled(path, color)
             },
@@ -215,7 +215,7 @@ impl Artist for Area {
             marks.push(
                 key,
                 Shape {
-                    clip,
+                    clip: clip.clone(),
                     ..Shape::stroked(bottom, line)
                 },
             );
