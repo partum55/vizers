@@ -1,6 +1,6 @@
 # Third-party notices
 
-The font is under `fonts/OFL.txt`. Colour tables in `src/colormap/tables.rs` are by others:
+The fonts are under `fonts/OFL.txt`. The names of signs in `src/text/symbols.rs` are those that matplotlib's mathtext takes. Colour tables in `src/colormap/tables.rs` are by others:
 
 - `viridis`, `magma`, `inferno` and `plasma` are by Nathaniel Smith and Stéfan van der Walt, who waived all rights to them
   ([CC0](https://creativecommons.org/publicdomain/zero/1.0/)).

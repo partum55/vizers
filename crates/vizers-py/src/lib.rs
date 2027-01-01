@@ -6,6 +6,7 @@ mod artists;
 mod bins;
 mod convert;
 mod fields;
+mod layout;
 mod signals;
 mod space;
 mod stats;
@@ -15,9 +16,9 @@ mod triangles;
 use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
-use vizers::{Axes, Axis, Background, Legend, LineFormat, Output, Scene, Share, Style};
+use vizers::{Axes, Axis, Background, FileFormat, Legend, LineFormat, Output, Scene, Share, Style};
 
-use crate::convert::{Floats, align, background, size, style, wrong};
+use crate::convert::{Floats, align, background, fixed, size, style, wrong};
 
 #[pyclass(module = "vizers._vizers")]
 pub struct Figure(pub vizers::Figure);
@@ -30,7 +31,7 @@ impl Figure {
             .ok_or_else(|| PyIndexError::new_err("the figure has no such axes"))
     }
 
-    fn axis(&mut self, ax: usize, i: usize) -> PyResult<&mut Axis> {
+    pub fn axis(&mut self, ax: usize, i: usize) -> PyResult<&mut Axis> {
         let ax = self.axes(ax)?;
         Ok(match i {
             0 => &mut ax.x,
@@ -39,17 +40,23 @@ impl Figure {
         })
     }
 
+    /// What is drawn, in another style and on another background if they are given.
     fn scene(
         &self,
         look: Option<&Bound<'_, PyAny>>,
         behind: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Scene> {
-        Ok(self.0.render(&Output {
-            dpi: None,
-            style: look.map(style).transpose()?,
-            background: behind.map_or(Ok(Background::Clear), background)?,
-        }))
+        Ok(self.0.render(&output(look, behind)?))
     }
+}
+
+/// What a file has that the figure does not say itself.
+fn output(look: Option<&Bound<'_, PyAny>>, behind: Option<&Bound<'_, PyAny>>) -> PyResult<Output> {
+    Ok(Output {
+        style: look.map(style).transpose()?,
+        background: behind.map_or(Ok(Background::Own), background)?,
+        ..Output::default()
+    })
 }
 
 /// The number of the last artist.
@@ -76,7 +83,6 @@ impl Figure {
             }
             "dpi" => self.0.dpi = size(value)?,
             "style" => self.0.style = style(value)?,
-            "title" => self.0.title = value.extract()?,
             _ => return Err(PyValueError::new_err(format!("a figure has no {key:?}"))),
         }
         Ok(())
@@ -97,24 +103,14 @@ impl Figure {
         self.0.style.name.clone()
     }
 
-    /// A chart from one place of a grid to another, counted from 1.
-    fn add_subplot(
-        &mut self,
-        rows: usize,
-        columns: usize,
-        first: usize,
-        last: usize,
-    ) -> PyResult<usize> {
-        self.0
-            .add_subplot(rows, columns, first..=last)
-            .map_err(wrong)?;
-        Ok(self.0.axes.len() - 1)
-    }
-
     /// Empties the figure.
     fn clear(&mut self) {
         self.0.axes.clear();
+        self.0.panels.clear();
         self.0.title.clear();
+        self.0.labels = Default::default();
+        self.0.legend = None;
+        self.0.spacing = Default::default();
     }
 
     /// Empties one axes, which keeps its place.
@@ -160,6 +156,13 @@ impl Figure {
             "title_align" => ax.title_align = align(&value.extract::<String>()?)?,
             "hide_axes" => ax.hide_axes = value.extract()?,
             "aspect" => ax.aspect = value.extract()?,
+            "hidden" => ax.hidden = value.extract()?,
+            "face" => {
+                ax.face = match value.is_none() {
+                    true => None,
+                    false => Some(fixed(value)?).filter(|c| c.a > 0),
+                }
+            }
             "legend" => {
                 ax.legend = Some(Legend::named(&value.extract::<String>()?).map_err(wrong)?);
             }
@@ -213,28 +216,54 @@ impl Figure {
             .ok_or_else(|| PyIndexError::new_err("the figure has no such axes"))
     }
 
-    #[pyo3(signature = (dpi=None, style=None, background=None))]
-    fn png<'py>(
+    /// The bytes of a file: see `FORMATS`.
+    #[pyo3(signature = (format, dpi=None, style=None, background=None, quality=None, info=Vec::new()))]
+    #[allow(clippy::too_many_arguments)] // they are those of `savefig`
+    fn file<'py>(
         &self,
         py: Python<'py>,
+        format: &str,
         dpi: Option<f64>,
         style: Option<&Bound<'py, PyAny>>,
         background: Option<&Bound<'py, PyAny>>,
+        quality: Option<u8>,
+        info: Vec<(String, String)>,
     ) -> PyResult<Bound<'py, PyBytes>> {
-        let scene = self.scene(style, background)?;
-        let dpi = dpi.unwrap_or(self.0.dpi);
-        let bytes = py.detach(|| scene.to_png(dpi)).map_err(wrong)?;
+        let format = FileFormat::named(format).map_err(wrong)?;
+        let output = Output {
+            dpi,
+            quality,
+            info,
+            ..output(style, background)?
+        };
+        let figure = &self.0;
+        let bytes = py
+            .detach(|| figure.to_bytes(format, &output))
+            .map_err(wrong)?;
         Ok(PyBytes::new(py, &bytes))
     }
+}
 
-    #[pyo3(signature = (style=None, background=None))]
-    fn svg(
-        &self,
-        style: Option<&Bound<'_, PyAny>>,
-        background: Option<&Bound<'_, PyAny>>,
-    ) -> PyResult<String> {
-        Ok(self.scene(style, background)?.to_svg())
-    }
+/// A page of a PDF: a figure, and the style and the background that it is drawn with.
+type Page<'py> = (
+    PyRef<'py, Figure>,
+    Option<Bound<'py, PyAny>>,
+    Option<Bound<'py, PyAny>>,
+);
+
+/// A PDF with a page for each figure.
+#[pyfunction]
+fn pdf<'py>(
+    py: Python<'py>,
+    pages: Vec<Page<'py>>,
+    info: Vec<(String, String)>,
+) -> PyResult<Bound<'py, PyBytes>> {
+    let scenes = pages
+        .iter()
+        .map(|(figure, style, background)| figure.scene(style.as_ref(), background.as_ref()))
+        .collect::<PyResult<Vec<Scene>>>()?;
+    let bytes = py.detach(|| vizers::pdf(&scenes, &info)).map_err(wrong)?;
+    Ok(PyBytes::new(py, &bytes))
 }
 
 /// The colour, the line style and the marker of a format such as `"r--o"`, as they are written there.
@@ -258,6 +287,7 @@ fn _vizers(m: &Bound<'_, PyModule>) -> PyResult<()> {
         .replace("-rc.", "rc");
     m.add("__version__", version)?;
     m.add("STYLES", Style::NAMES)?;
+    m.add("FORMATS", FileFormat::NAMES)?;
     m.add_class::<Figure>()?;
     m.add_class::<triangles::Triangles>()?;
     m.add_class::<animation::Film>()?;
@@ -266,6 +296,8 @@ fn _vizers(m: &Bound<'_, PyModule>) -> PyResult<()> {
     signals::register(m)?;
     m.add_function(wrap_pyfunction!(split_format, m)?)?;
     m.add_function(wrap_pyfunction!(check_style, m)?)?;
+    m.add_function(wrap_pyfunction!(pdf, m)?)?;
+    m.add_function(wrap_pyfunction!(layout::mosaic, m)?)?;
     m.add_function(wrap_pyfunction!(animation::check_easing, m)?)?;
     Ok(())
 }

@@ -1,0 +1,350 @@
+//! Where the names and samples of a legend go.
+
+use super::draw::{Chart, write};
+use crate::artists::Artist;
+use crate::axes::{Align, Axes};
+use crate::figure::Figure;
+use crate::geom::{Path, Point, Rect};
+use crate::legend::{Legend, Sample, Spacing};
+use crate::scene::{Shape, Stroke};
+use crate::style::Style;
+use crate::text::{self, Weight};
+
+/// A series in a legend.
+struct Entry {
+    line: text::Line,
+    sample: Sample,
+    handle: f64,
+    /// Where its baseline begins, from the left top corner of the legend.
+    at: Point,
+}
+
+/// A legend that knows how large it is.
+pub struct Block {
+    entries: Vec<Entry>,
+    title: Option<(text::Line, Point)>,
+    pub w: f64,
+    pub h: f64,
+    size: f64,
+    /// Between a sample and its name.
+    beside: f64,
+}
+
+/// What is named in a chart, with its names.
+fn named(axes: &Axes, sample: impl Fn(usize) -> Sample) -> Vec<(String, Sample)> {
+    let artists = axes.artists.iter().enumerate();
+    artists
+        .filter(|(_, a)| a.common().is_named())
+        .map(|(i, a)| (a.common().label.clone(), sample(i)))
+        .collect()
+}
+
+/// The names in the legend of a chart.
+pub fn of_axes(legend: &Legend, axes: &Axes) -> Vec<(String, Sample)> {
+    given(legend).unwrap_or_else(|| named(axes, Sample::Artist))
+}
+
+/// The legend of a figure or a panel: the names in all its charts, each once.
+pub fn of_panel(
+    legend: &Legend,
+    figure: &Figure,
+    panel: Option<usize>,
+    style: &Style,
+    width: f64,
+) -> Option<Block> {
+    let all = figure.axes.iter().enumerate();
+    let all = all.filter(|(_, ax)| !ax.hidden && figure.is_within(ax.panel, panel));
+    let names = given(legend).unwrap_or_else(|| {
+        let mut names: Vec<(String, Sample)> = Vec::new();
+        for name in all.flat_map(|(k, ax)| named(ax, |i| Sample::Of(k, i))) {
+            if names.iter().all(|known| known.0 != name.0) {
+                names.push(name);
+            }
+        }
+        names
+    });
+    // In rows over or under the charts, and in a column beside them.
+    let flows = matches!(
+        (legend.inside, legend.anchor),
+        (None, _) | (Some((Align::Center, Align::Left | Align::Right)), None)
+    );
+    let width = flows.then_some(width);
+    Block::new(
+        legend,
+        names,
+        figure.axes.first()?,
+        &figure.axes,
+        style,
+        width,
+    )
+}
+
+fn given(legend: &Legend) -> Option<Vec<(String, Sample)>> {
+    let handles = legend.handles.as_ref()?;
+    Some(
+        handles
+            .iter()
+            .map(|h| (h.label.clone(), h.sample.clone()))
+            .collect(),
+    )
+}
+
+/// The artist that a sample is of.
+fn artist<'a>(sample: &'a Sample, axes: &'a Axes, all: &'a [Axes]) -> Option<&'a dyn Artist> {
+    match sample {
+        Sample::Artist(i) => axes.artists.get(*i),
+        Sample::Of(k, i) => all.get(*k)?.artists.get(*i),
+        Sample::Own(own) => Some(own),
+    }
+    .map(|a| &**a)
+}
+
+impl Block {
+    /// Names in rows that are no wider than `width`, or in columns if so many are asked for.
+    pub fn new(
+        legend: &Legend,
+        mut names: Vec<(String, Sample)>,
+        axes: &Axes,
+        all: &[Axes],
+        style: &Style,
+        width: Option<f64>,
+    ) -> Option<Self> {
+        if legend.reversed {
+            names.reverse();
+        }
+        let size = legend.font.points(style.text_size, style);
+        let Spacing {
+            rows,
+            columns,
+            sample,
+            beside,
+            around,
+        } = legend.spacing;
+        let pad = around.unwrap_or(if width.is_some() { 0.0 } else { 0.5 }) * size;
+        let between = columns.unwrap_or(1.3) * size;
+        let beside = beside.map_or(7.0, |b| b * size);
+        let mut entries: Vec<Entry> = names
+            .into_iter()
+            .filter_map(|(label, of)| {
+                let usual = artist(&of, axes, all)?.sample_width(size);
+                Some(Entry {
+                    line: legend.font.line(&label, size, Weight::Regular, style),
+                    handle: sample.map_or(usual, |s| s * size),
+                    sample: of,
+                    at: Point::default(),
+                })
+            })
+            .collect();
+        if entries.is_empty() {
+            return None;
+        }
+        let wide = |e: &Entry| e.handle + beside + e.line.width;
+        let step = rows.map_or(1.45, |r| r + text::CAP + 0.1) * size;
+        let title = (!legend.title.is_empty()).then(|| {
+            legend
+                .title_font
+                .line(&legend.title, size, Weight::SemiBold, style)
+        });
+        let flows = width.filter(|_| legend.columns.is_none());
+        // Beside the names if they are in rows, and over them if they are in columns.
+        let (mut left, mut top) = (pad, pad);
+        if let Some(title) = &title {
+            if flows.is_some() {
+                left += title.width + between;
+            } else {
+                top += title.high() + (step - text::CAP * size).max(0.0);
+            }
+        }
+        let mut right = title.as_ref().map_or(0.0, |t| t.width);
+        // The rows, each with its entries.
+        let mut grid: Vec<Vec<usize>> = Vec::new();
+        if let Some(width) = flows {
+            let mut x = left;
+            for (i, entry) in entries.iter_mut().enumerate() {
+                match grid.last_mut() {
+                    Some(row) if x + wide(entry) <= width => row.push(i),
+                    _ => {
+                        x = left;
+                        grid.push(vec![i]);
+                    }
+                }
+                entry.at.x = x;
+                right = right.max(x + wide(entry));
+                x += wide(entry) + between;
+            }
+        } else {
+            let n = entries.len();
+            let columns = legend.columns.unwrap_or(1).clamp(1, n);
+            // As matplotlib does: down each column, and the first ones are longer if it does not come out even.
+            let (least, longer) = (n / columns, n % columns);
+            let (mut first, mut x) = (0, left);
+            for column in 0..columns {
+                let long = least + usize::from(column < longer);
+                let mut widest = 0.0_f64;
+                for i in first..first + long {
+                    entries[i].at.x = x;
+                    widest = widest.max(wide(&entries[i]));
+                    if grid.len() <= i - first {
+                        grid.push(Vec::new());
+                    }
+                    grid[i - first].push(i);
+                }
+                right = right.max(x + widest);
+                x += widest + between;
+                first += long;
+            }
+        }
+        let mut y = top;
+        let mut bottom = y;
+        for row in &grid {
+            let of_row = |f: fn(&text::Line) -> f64| {
+                row.iter().map(|&i| f(&entries[i].line)).fold(0.0, f64::max)
+            };
+            let (rise, fall) = (of_row(|l| l.rise), of_row(|l| l.fall));
+            for &i in row {
+                entries[i].at.y = y + rise;
+            }
+            bottom = y + rise + fall;
+            y = bottom + step - text::CAP * size;
+        }
+        let title = title.map(|line| {
+            let at = Point::new(pad, pad + line.rise);
+            (line, at)
+        });
+        if let Some((line, at)) = &title {
+            bottom = bottom.max(at.y + line.fall);
+        }
+        Some(Self {
+            entries,
+            title,
+            w: right + pad,
+            h: bottom + pad,
+            size,
+            beside,
+        })
+    }
+
+    /// Draws it with its left top corner at `at`.
+    pub fn draw(
+        &self,
+        legend: &Legend,
+        chart: &Chart,
+        all: &[Axes],
+        at: Point,
+        out: &mut Vec<Shape>,
+    ) {
+        let style = chart.style;
+        let framed = legend.inside.is_some() && !legend.bare;
+        if framed || legend.fill.is_some() || legend.edge.is_some() {
+            // Lines under the names fade, so that both can be read.
+            let fill = legend.fill.unwrap_or(style.paper);
+            let opacity = legend
+                .opacity
+                .unwrap_or(if legend.fill.is_some() { 1.0 } else { 0.85 });
+            out.push(Shape {
+                stroke: legend.edge.map(|c| Stroke {
+                    round: true,
+                    ..Stroke::solid(c, 1.0)
+                }),
+                ..Shape::filled(
+                    Path::rect(Rect::new(at.x, at.y, self.w, self.h)),
+                    fill.fade(opacity),
+                )
+            });
+        }
+        if let Some((line, from)) = &self.title {
+            let color = legend.title_font.paint(style.ink, style);
+            write(
+                out,
+                line,
+                Point::new(at.x + from.x, at.y + from.y),
+                0.0,
+                color,
+            );
+        }
+        let high = text::CAP * self.size;
+        for entry in &self.entries {
+            let p = Point::new(at.x + entry.at.x, at.y + entry.at.y);
+            // Beside the middle of a name with several lines.
+            let middle = p.y - entry.line.middle();
+            if let Some(artist) = artist(&entry.sample, chart.ax, all) {
+                let area = Rect::new(p.x, middle - high / 2.0, entry.handle, high);
+                artist.sample(chart, area, out);
+            }
+            let color = legend.font.paint(style.ink, style);
+            let from = Point::new(p.x + entry.handle + self.beside, p.y);
+            write(out, &entry.line, from, 0.0, color);
+        }
+    }
+
+    /// The left top corner that a legend has in or about a rectangle.
+    pub fn place(&self, legend: &Legend, r: Rect, size: f64) -> Point {
+        let part = |a| match a {
+            Align::Left => 0.0,
+            Align::Center => 0.5,
+            Align::Right => 1.0,
+        };
+        let corner = legend.inside.unwrap_or((Align::Right, Align::Left));
+        let (across, down) = (part(corner.0), part(corner.1));
+        let pad = 0.5 * size;
+        if let Some([x, y]) = legend.anchor {
+            return Point::new(
+                r.x + x * r.w - across * self.w,
+                r.bottom() - y * r.h - down * self.h,
+            );
+        }
+        Point::new(
+            r.x + pad + across * (r.w - self.w - 2.0 * pad),
+            r.y + pad + down * (r.h - self.h - 2.0 * pad),
+        )
+    }
+}
+
+impl Block {
+    /// The room that it needs left of the charts, above, right of and below them, if it does not lie on them.
+    pub fn sides(&self, legend: &Legend, size: f64) -> [f64; 4] {
+        let (wide, high) = (self.w + 1.3 * size, self.h + 0.9 * size);
+        match (legend.inside, legend.anchor) {
+            (None, _) | (Some((Align::Center, Align::Left)), None) => [0.0, high, 0.0, 0.0],
+            (Some((Align::Right, Align::Center)), None) => [0.0, 0.0, wide, 0.0],
+            (Some((Align::Left, Align::Center)), None) => [wide, 0.0, 0.0, 0.0],
+            (Some((Align::Center, Align::Right)), None) => [0.0, 0.0, 0.0, high],
+            _ => [0.0; 4],
+        }
+    }
+
+    /// Its left top corner about the charts of a figure: over them, or where `inside` and `anchor` put it.
+    pub fn beside(&self, legend: &Legend, whole: Rect, size: f64) -> Point {
+        let Some((across, down)) = legend.inside else {
+            return Point::new(whole.x, whole.y);
+        };
+        let at = self.place(legend, whole, size);
+        if legend.anchor.is_some() {
+            return at;
+        }
+        // At the edge of the figure there is room around it already.
+        let push = |a| match a {
+            Align::Left => -0.5 * size,
+            Align::Center => 0.0,
+            Align::Right => 0.5 * size,
+        };
+        Point::new(at.x + push(across), at.y + push(down))
+    }
+}
+
+/// The names above a chart, if they stand there.
+pub fn above(ax: &Axes, style: &Style, width: f64) -> Option<Block> {
+    let legend = ax.legend.as_ref().filter(|l| l.inside.is_none())?;
+    Block::new(legend, of_axes(legend, ax), ax, &[], style, Some(width))
+}
+
+/// The legend that is in a chart of this size or beside it, and where its left top corner is from that of the chart.
+pub fn inside(ax: &Axes, style: &Style, (w, h): (f64, f64)) -> Option<(Block, Point)> {
+    let legend = ax.legend.as_ref().filter(|l| l.inside.is_some())?;
+    let block = Block::new(legend, of_axes(legend, ax), ax, &[], style, None)?;
+    let at = block.place(legend, Rect::new(0.0, 0.0, w, h), style.text_size);
+    Some((block, at))
+}
+
+/// Room under a legend that stands above a chart, in sizes of its text.
+pub const UNDER: f64 = 1.45 + 0.35 - text::CAP;

@@ -93,10 +93,13 @@ impl Film {
         let mut film = self.0.clone();
         film.repeat = repeat;
         film.dpi = dpi.unwrap_or(film.dpi);
-        match background.map_or(Ok(Background::Clear), crate::convert::background)? {
+        match background.map_or(Ok(Background::Own), crate::convert::background)? {
             Background::Paper => drop_ref(film.background(film.paper)),
             Background::Color(color) if color.a > 0 => drop_ref(film.background(color)),
-            _ => {}
+            Background::Own => {}
+            Background::Clear | Background::Color(_) => {
+                film.shots.iter_mut().for_each(|s| s.0.background = None);
+            }
         }
         let bytes = py.detach(|| film.to_bytes(format)).map_err(wrong)?;
         Ok(PyBytes::new(py, &bytes))

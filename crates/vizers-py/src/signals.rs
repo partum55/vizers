@@ -49,8 +49,10 @@ fn how(given: How) -> PyResult<Spectral> {
 }
 
 /// Frequencies, the middles of the pieces, and a row for each piece.
+type Pieces = (Vec<f64>, Vec<f64>, Vec<Vec<f64>>);
+
 #[pyfunction]
-fn spectra(x: Floats, given: How) -> PyResult<(Vec<f64>, Vec<f64>, Vec<Vec<f64>>)> {
+fn spectra(x: Floats, given: How) -> PyResult<Pieces> {
     let found = vizers::spectra(&x.0, &how(given)?).map_err(wrong)?;
     Ok((found.frequencies, found.times, found.pieces))
 }

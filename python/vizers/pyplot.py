@@ -19,16 +19,24 @@ _figures = {}
 _axes = {}
 
 
-def figure(num=None, figsize=None, dpi=None, style=None):
-    """Makes a figure, or goes back to the open one with this number."""
+def figure(num=None, figsize=None, dpi=None, style=None, clear=False, **rest):
+    """Makes a figure, or goes back to the open one with this number or name."""
+    if isinstance(num, Figure):
+        num = getattr(num, "number", None)
+    name = num if isinstance(num, str) else ""
+    if name:
+        num = next((n for n, fig in _figures.items() if fig.get_label() == name), None)
     if num in _figures:
         fig = _figures.pop(num)
         if style is not None:
             fig.set_style(style)
+        if clear:
+            fig.clear()
     else:
-        fig = Figure(figsize, dpi, style)
+        fig = Figure(figsize, dpi, style, **rest)
         num = num if num is not None else max((n for n in _figures if isinstance(n, int)), default=0) + 1
         fig.number = num
+        fig.set_label(name)
     _figures[num] = fig
     return fig
 
@@ -48,34 +56,86 @@ def gca():
 
 def sca(ax):
     """Makes this the axes that functions without one go to."""
-    fig = ax.figure
+    fig = ax.figure._root
     if getattr(fig, "number", None) in _figures:
         _figures[fig.number] = _figures.pop(fig.number)
     _axes[id(fig)] = ax
 
 
-def subplots(nrows=1, ncols=1, *, sharex=False, sharey=False, squeeze=True, subplot_kw=None, **fig_kw):
+def subplots(
+    nrows=1,
+    ncols=1,
+    *,
+    sharex=False,
+    sharey=False,
+    squeeze=True,
+    width_ratios=None,
+    height_ratios=None,
+    subplot_kw=None,
+    gridspec_kw=None,
+    **fig_kw,
+):
     """A figure with a grid of charts. `style` is the one argument that matplotlib lacks."""
     fig = figure(**fig_kw)
-    return fig, fig.subplots(nrows, ncols, sharex=sharex, sharey=sharey, squeeze=squeeze, subplot_kw=subplot_kw)
+    return fig, fig.subplots(
+        nrows,
+        ncols,
+        sharex=sharex,
+        sharey=sharey,
+        squeeze=squeeze,
+        width_ratios=width_ratios,
+        height_ratios=height_ratios,
+        subplot_kw=subplot_kw,
+        gridspec_kw=gridspec_kw,
+    )
+
+
+_MOSAIC = (
+    "sharex", "sharey", "width_ratios", "height_ratios", "empty_sentinel", "subplot_kw", "per_subplot_kw", "gridspec_kw"
+)  # fmt: skip
+
+
+def subplot_mosaic(mosaic, **rest):
+    """A figure with charts by a pattern of their names, and a dict of them: `subplot_mosaic("AAB;CCB")`."""
+    grid = {k: rest.pop(k) for k in _MOSAIC if k in rest}
+    fig = figure(**rest)
+    return fig, fig.subplot_mosaic(mosaic, **grid)
+
+
+def subplot2grid(shape, loc, rowspan=1, colspan=1, fig=None, **rest):
+    """A chart in a grid of this shape, from a row and a column on."""
+    fig = gcf() if fig is None else fig
+    (row, column), grid = loc, fig.add_gridspec(*shape)
+    ax = fig.add_subplot(grid[row : row + rowspan, column : column + colspan], **rest)
+    sca(ax)
+    return ax
 
 
 def subplot(*args, **kwargs):
     fig = gcf()
     key = args or (1, 1, 1)
-    key = tuple(int(d) for d in str(key[0])) if len(key) == 1 else key
-    places = fig.__dict__.setdefault("_places", {})
-    if places.get(key) not in fig.axes:
-        places[key] = fig.add_subplot(*args, **kwargs)
-    sca(places[key])
-    return places[key]
-
-
-def axes(projection=None):
-    """New axes over the whole figure: `axes(projection="3d")`."""
-    ax = gcf().add_subplot(projection=projection)
+    key = tuple(int(d) for d in str(key[0])) if len(key) == 1 and isinstance(key[0], int) else key
+    if all(isinstance(k, (int, tuple)) for k in key):
+        places = fig.__dict__.setdefault("_places", {})
+        if places.get(key) not in fig.axes:
+            places[key] = fig.add_subplot(*args, **kwargs)
+        ax = places[key]
+    else:
+        ax = fig.add_subplot(*args, **kwargs)
     sca(ax)
     return ax
+
+
+def axes(arg=None, **kwargs):
+    """New axes over the whole figure, or at `[left, bottom, width, height]` in parts of it."""
+    ax = gcf().add_subplot(**kwargs) if arg is None else gcf().add_axes(arg, **kwargs)
+    sca(ax)
+    return ax
+
+
+def delaxes(ax=None):
+    """Takes a chart off its figure."""
+    (gca() if ax is None else ax).remove()
 
 
 def close(fig=None):
@@ -91,6 +151,23 @@ def close(fig=None):
 
 def get_fignums():
     return sorted(n for n in _figures if isinstance(n, int))
+
+
+def get_figlabels():
+    return [_figures[n].get_label() for n in get_fignums()]
+
+
+def fignum_exists(num):
+    """Whether a figure with this number or name is open."""
+    return num in _figures or isinstance(num, str) and num in get_figlabels()
+
+
+def figaspect(arg):
+    """A size in inches for this height by width, or for the shape of a matrix."""
+    if hasattr(arg, "shape") and arg.shape:
+        arg = arg.shape[0] / arg.shape[1]
+    height = 4.0
+    return min(max(height / float(arg), 4.0), 56.0), height
 
 
 def show(block=None):
@@ -120,8 +197,13 @@ def tight_layout(**_):
     """Does nothing: charts always make room for what is written."""
 
 
-def subplots_adjust(**_):
-    """Does nothing: charts always make room for what is written."""
+def subplots_adjust(left=None, bottom=None, right=None, top=None, wspace=None, hspace=None):
+    """Other distances between charts. What is written always has its room."""
+    gcf().subplots_adjust(left, bottom, right, top, wspace, hspace)
+
+
+def figlegend(*args, **kwargs):
+    gcf().legend(*args, **kwargs)
 
 
 def plot(*args, **kwargs):

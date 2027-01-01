@@ -3,7 +3,7 @@
 import os
 import pathlib
 
-from . import _charts, _vizers
+from . import _charts, _layout, _vizers
 from ._artist import BarContainer, Line2D, PathCollection, only, scatter_look, take
 from ._data import flat, many, numbers, parse_format, values
 
@@ -273,130 +273,61 @@ _KINDS = {None: Axes, "rectilinear": Axes} | {
 }
 
 
-class AxesGrid:
-    """The charts of `subplots`, indexed like the array that matplotlib gives."""
-
-    def __init__(self, rows):
-        self._rows = rows
-        self.shape = (len(rows), len(rows[0]))
-        self.ndim, self.size = 2, len(rows) * len(rows[0])
-
-    @property
-    def flat(self):
-        return iter(self.ravel())
-
-    def ravel(self):
-        return AxesRow([ax for row in self._rows for ax in row])
-
-    flatten = ravel
-
-    def tolist(self):
-        return [list(row) for row in self._rows]
-
-    def __len__(self):
-        return len(self._rows)
-
-    def __iter__(self):
-        return (AxesRow(row) for row in self._rows)
-
-    def __getitem__(self, key):
-        if not isinstance(key, tuple):
-            return AxesGrid(self._rows[key]) if isinstance(key, slice) else AxesRow(self._rows[key])
-        row, column = key
-        if isinstance(row, slice):
-            rows = [r[column] for r in self._rows[row]]
-            return AxesGrid(rows) if isinstance(column, slice) else AxesRow(rows)
-        return AxesRow(self._rows[row][column]) if isinstance(column, slice) else self._rows[row][column]
+# Arguments of `savefig` that have nothing to change.
+_IDLE = ("bbox_inches", "pad_inches", "bbox_extra_artists", "edgecolor", "orientation", "papertype", "backend")
 
 
-class AxesRow(tuple):
-    """One row or column of them."""
+def _background(transparent, facecolor):
+    """What is behind the charts of a file: a colour, `"paper"` for that of the style, or nothing."""
+    if transparent:
+        return "none"
+    if facecolor is not None and facecolor != "auto":
+        return facecolor
+    return "paper" if transparent is False else None
 
-    shape = property(lambda self: (len(self),))
-    size = property(len)
-    ndim = 1
-    flat = property(iter)
 
-    def ravel(self):
-        return self
+def _quality(given):
+    given = dict(given or {})
+    quality = given.pop("quality", None)
+    only("pil_kwargs", given)
+    return None if quality is None else int(quality)
 
-    flatten = ravel
 
-    def tolist(self):
-        return list(self)
-
-    def __getitem__(self, key):
-        found = tuple.__getitem__(self, key)
-        return AxesRow(found) if isinstance(key, slice) else found
+def _info(metadata):
+    """What a file says of itself. `None` leaves something out, as in matplotlib."""
+    return [(str(key), str(words)) for key, words in (metadata or {}).items() if words is not None]
 
 
 class Figure(*_charts.FIGURE_MIXINS):
     """A page with one or more charts."""
 
-    def __init__(self, figsize=None, dpi=None, style=None):
-        self._core = _vizers.Figure()
-        self.axes = []
+    def __init__(self, figsize=None, dpi=None, style=None, facecolor=None, **rest):
+        only("figure", [k for k in rest if k not in _layout._AUTOMATIC])
+        self._core, self._root = _vizers.Figure(), self
+        self._charts, self._parts = [], []
         self._core.set("style", _style if style is None else style)
         if figsize is not None:
             self._core.set("size", tuple(float(v) for v in figsize))
         if dpi is not None:
             self._core.set("dpi", float(dpi))
+        if facecolor is not None:
+            self.set_facecolor(facecolor)
 
-    # ------------------------------------------------------------------------------------------------------ parts
-
-    def _add(self, rows, columns, first, last, projection=None):
+    @staticmethod
+    def _kind(projection):
         if projection not in _KINDS:
             raise ValueError(f"no projection {projection!r}: there are {', '.join(map(repr, _KINDS))}")
-        axes = _KINDS[projection](self, self._core.add_subplot(rows, columns, first, last))
-        self.axes.append(axes)
-        return axes
+        return _KINDS[projection]
 
-    def add_subplot(self, *args, projection=None, **rest):
-        """`add_subplot(2, 3, 1)`, `add_subplot(231)` or `add_subplot(2, 3, (1, 2))` for a chart over two cells. With
-        `projection="3d"` it is a chart in space."""
-        only("add_subplot", rest)
-        if not args:
-            args = (1, 1, 1)
-        if len(args) == 1:
-            args = tuple(int(d) for d in str(args[0]))
-        if len(args) != 3:
-            raise ValueError("a place is rows, columns and a number, such as (2, 3, 1) or 231")
-        rows, columns, place = args
-        first, last = place if isinstance(place, tuple) else (place, place)
-        return self._add(rows, columns, first, last, projection)
-
-    def subplots(self, nrows=1, ncols=1, *, sharex=False, sharey=False, squeeze=True, subplot_kw=None):
-        if nrows < 1 or ncols < 1:
-            raise ValueError("a grid has at least one row and one column")
-        kind = dict(subplot_kw or {})
-        projection = kind.pop("projection", None)
-        only("subplot_kw", kind)
-        charts = [self._add(nrows, ncols, i, i, projection) for i in range(1, nrows * ncols + 1)]
-        for axis, share in enumerate((sharex, sharey)):
-            self._core.share_grid(charts[0]._index, axis, {True: "all", False: "none"}.get(share, share))
-        rows = [charts[i : i + ncols] for i in range(0, len(charts), ncols)]
-        if not squeeze:
-            return AxesGrid(rows)
-        if nrows == ncols == 1:
-            return rows[0][0]
-        if nrows == 1 or ncols == 1:
-            return AxesRow(charts)
-        return AxesGrid(rows)
-
-    def suptitle(self, t, **rest):
-        only("suptitle", rest)
-        self._core.set("title", str(t))
-
-    def clear(self):
+    def clear(self, keep_observers=False):
         self._core.clear()
-        self.axes = []
+        self._charts, self._parts = [], []
+        for name in ("_said", "_adjusted"):
+            self.__dict__.pop(name, None)
 
     clf = clear
 
     def tight_layout(self, **_):
-        """Does nothing: charts always make room for what is written."""
-
-    def subplots_adjust(self, **_):
         """Does nothing: charts always make room for what is written."""
 
     # -------------------------------------------------------------------------------------------------------- look
@@ -411,35 +342,82 @@ class Figure(*_charts.FIGURE_MIXINS):
     def get_size_inches(self):
         return self._core.size
 
+    def get_dpi(self):
+        return self._core.dpi
+
+    dpi = property(get_dpi, lambda self, dpi: self.set_dpi(dpi))
+
+    def get_figwidth(self):
+        return self._core.size[0]
+
+    def get_figheight(self):
+        return self._core.size[1]
+
+    def set_figwidth(self, val):
+        self.set_size_inches(val, self.get_figheight())
+
+    def set_figheight(self, val):
+        self.set_size_inches(self.get_figwidth(), val)
+
+    def get_facecolor(self):
+        """The colour behind all charts, as four numbers from 0 to 1. Without one it is transparent."""
+        return self._core.face or (0.0, 0.0, 0.0, 0.0)
+
+    def get_label(self):
+        return getattr(self, "_label", "")
+
+    def set_label(self, label):
+        self._label = str(label)
+
+    def get_figure(self, root=None):
+        return self
+
     def set_dpi(self, dpi):
         self._core.set("dpi", float(dpi))
 
     # ------------------------------------------------------------------------------------------------------- files
 
-    def savefig(self, fname, *, dpi=None, style=None, transparent=None, facecolor=None, format=None, bbox_inches=None):
-        """Writes a PNG or an SVG, transparent unless `facecolor` is given or `transparent=False`.
+    def savefig(
+        self,
+        fname,
+        *,
+        dpi=None,
+        style=None,
+        transparent=None,
+        facecolor=None,
+        format=None,
+        metadata=None,
+        pil_kwargs=None,
+        **rest,
+    ):
+        """Writes a file of the kind that its name ends in: PNG, PDF, SVG, SVGZ, EPS, PS, JPEG, TIFF, WebP, GIF or raw pixels.
 
-        `style` draws this one file in another style. `bbox_inches` changes nothing: nothing is ever cut off.
+        It is transparent unless `facecolor` is given, `transparent=False`, or the format can't be. Words stay words in a PDF.
+        `style` draws this one file in another style. `metadata` is what a PDF, PNG or SVG says of itself: `{"Title": "..."}`.
+        `pil_kwargs={"quality": 80}` is for a JPEG. `bbox_inches`, `pad_inches`, `edgecolor`, `orientation` and `backend` change
+        nothing: nothing is ever cut off, and there is no edge.
         """
+        only("savefig", [k for k in rest if k not in _IDLE])
         named = isinstance(fname, (str, os.PathLike))
         suffix = pathlib.PurePath(fname).suffix if named else ""
         kind = (format or suffix.lstrip(".") or "png").lower()
-        background = facecolor if facecolor is not None else "paper" if transparent is False else None
-        if kind == "png":
-            data = self._core.png(None if dpi in (None, "figure") else float(dpi), style, background)
-        elif kind == "svg":
-            data = self._core.svg(style, background).encode()
-        else:
-            raise ValueError(f"vizers writes png and svg, not {kind!r}")
+        data = self._core.file(
+            kind,
+            None if dpi in (None, "figure") else float(dpi),
+            style,
+            _background(transparent, facecolor),
+            _quality(pil_kwargs),
+            _info(metadata),
+        )
         if not named:
             fname.write(data)
             return
         path = pathlib.Path(fname)
-        (path if path.suffix else path.with_suffix("." + kind)).write_bytes(data)
+        (path if suffix else path.with_name(f"{path.name}.{kind}")).write_bytes(data)
 
     def _repr_png_(self):
         # Notebooks are light or dark, so the figure brings its own slide.
-        return self._core.png(None, None, "paper")
+        return self._core.file("png", background="paper")
 
     def show(self):
         """Shows the figure in a notebook, or in the computer's own viewer of pictures."""

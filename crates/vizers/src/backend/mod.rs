@@ -3,6 +3,7 @@
 
 mod apng;
 mod delta;
+mod file;
 pub(crate) mod film;
 mod gif;
 #[cfg(feature = "mp4")]
@@ -10,15 +11,19 @@ mod mp4;
 #[cfg(feature = "mp4")]
 mod mux;
 mod palette;
+mod pdf;
+mod postscript;
 mod raster;
 mod svg;
 
 use std::path::Path as FilePath;
 
+pub use file::{About, FileFormat};
 pub use film::Format;
+pub use pdf::pdf;
 pub use raster::Image;
 
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::scene::Scene;
 
 use raster::write_png;
@@ -36,27 +41,14 @@ impl Scene {
 
     /// The page as an SVG. Its text is outlines, so it needs no fonts.
     pub fn to_svg(&self) -> String {
-        svg::draw(self)
+        // Without words about itself there is nothing that can be wrong.
+        svg::draw(self, &[]).unwrap_or_default()
     }
 
-    /// Writes a file of the kind that its name ends in: `.png` or `.svg`.
+    /// Writes a file of the kind that its name ends in: see [`FileFormat`].
     pub fn save(&self, path: impl AsRef<FilePath>, dpi: f64) -> Result<()> {
         let path = path.as_ref();
-        let kind = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-        let bytes = match kind.as_str() {
-            "png" => self.to_png(dpi)?,
-            "svg" => self.to_svg().into_bytes(),
-            _ => {
-                return Err(Error::value(format!(
-                    "vizers writes .png and .svg, not {:?}",
-                    path.display().to_string()
-                )));
-            }
-        };
+        let bytes = self.to_bytes(FileFormat::of(path)?, dpi, &About::default())?;
         Ok(std::fs::write(path, bytes)?)
     }
 }

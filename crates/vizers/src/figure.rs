@@ -1,10 +1,16 @@
 use std::path::Path as FilePath;
 
-use crate::axes::{Axes, Cell, Places};
+use crate::axes::{Align, Axes, Cell, Inset, Places, Spot};
+use crate::backend::{About, FileFormat};
 use crate::color::Color;
 use crate::error::{Error, Result};
+use crate::font::Font;
+use crate::geom::Rect;
+use crate::grid::{Gaps, GridSpec, Panel, tiles};
 use crate::layout::{self, Limits};
+use crate::legend::Legend;
 use crate::scene::Scene;
+use crate::space::View;
 use crate::style::Style;
 
 /// Which charts of a grid have an axis together.
@@ -26,13 +32,19 @@ pub struct Output {
     /// Another style for this file.
     pub style: Option<Style>,
     pub background: Background,
+    /// Of a JPEG, from 1 to 100.
+    pub quality: Option<u8>,
+    /// What the file says of itself, such as its `Title`: PDF, PNG and SVG can.
+    pub info: Vec<(String, String)>,
 }
 
 /// What is behind the charts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Background {
-    /// Nothing: the slide shows through.
+    /// What the figure has: nothing, unless its [`face`](Figure::face) was set.
     #[default]
+    Own,
+    /// Nothing: the slide shows through.
     Clear,
     /// The colour of a slide that the style is made for.
     Paper,
@@ -64,6 +76,12 @@ impl Output {
         self.background = Background::Color(color);
         self
     }
+
+    /// What the file says of itself: `Output::new().info("Title", "Sales")`.
+    pub fn info(mut self, key: impl Into<String>, words: impl Into<String>) -> Self {
+        self.info.push((key.into(), words.into()));
+        self
+    }
 }
 
 /// A page with one or more charts.
@@ -76,7 +94,20 @@ pub struct Figure {
     pub style: Style,
     /// The title over all charts.
     pub title: String,
+    pub title_font: Font,
+    pub title_align: Align,
+    /// Under all charts, and left of them.
+    pub labels: [String; 2],
+    pub label_fonts: [Font; 2],
+    /// The names in all charts, together over them or beside them.
+    pub legend: Option<Legend>,
+    /// How the charts stand beside each other.
+    pub spacing: Gaps,
+    /// The colour behind all charts; `None` is transparent.
+    pub face: Option<Color>,
     pub axes: Vec<Axes>,
+    /// Parts of the page that divide their own room.
+    pub panels: Vec<Panel>,
 }
 
 impl Default for Figure {
@@ -86,7 +117,15 @@ impl Default for Figure {
             dpi: 200.0,
             style: Style::default(),
             title: String::new(),
+            title_font: Font::default(),
+            title_align: Align::Left,
+            labels: Default::default(),
+            label_fonts: Default::default(),
+            legend: None,
+            spacing: Gaps::default(),
+            face: None,
             axes: Vec::new(),
+            panels: Vec::new(),
         }
     }
 }
@@ -99,18 +138,118 @@ impl Figure {
 
     /// A page with a grid of charts, which [`ax`](Self::ax) counts row by row.
     pub fn subplots(rows: usize, columns: usize) -> Self {
+        Self::in_grid(&GridSpec::new(rows, columns)).unwrap_or_default()
+    }
+
+    /// The same with rows and columns of their own sizes.
+    pub fn in_grid(grid: &GridSpec) -> Result<Self> {
         let mut figure = Self::new();
-        for i in 0..rows * columns {
-            figure.axes.push(Axes {
-                cell: Cell {
-                    grid: [rows, columns],
-                    at: [i / columns, i % columns],
-                    span: [1, 1],
-                },
-                ..Axes::default()
-            });
+        for r in 0..grid.heights.len() {
+            for c in 0..grid.widths.len() {
+                figure.add_axes(grid.cell(r..r + 1, c..c + 1)?);
+            }
         }
-        figure
+        Ok(figure)
+    }
+
+    /// A page with a chart for each letter of a pattern, whose rows are lines: `"AAB\nCCB"`. They are counted in the order in
+    /// which their letters come, and a point is an empty place.
+    pub fn mosaic(pattern: &str) -> Result<Self> {
+        let rows: Vec<Vec<Option<char>>> = pattern
+            .split(['\n', ';'])
+            .map(str::trim)
+            .filter(|row| !row.is_empty())
+            .map(|row| row.chars().map(|c| (c != '.').then_some(c)).collect())
+            .collect();
+        let tiles = tiles(&rows)?;
+        let grid = GridSpec::new(rows.len(), rows[0].len());
+        let mut figure = Self::new();
+        for (_, tile) in tiles {
+            figure.add_axes(grid.cell(tile.rows, tile.columns)?);
+        }
+        Ok(figure)
+    }
+
+    /// Another chart, in a cell of a [`GridSpec`] or at a [`Spot`] of its own.
+    pub fn add_axes(&mut self, place: impl Into<Spot>) -> &mut Axes {
+        self.axes.push(Axes {
+            place: place.into(),
+            ..Axes::default()
+        });
+        let last = self.axes.len() - 1;
+        &mut self.axes[last]
+    }
+
+    /// A chart over chart `of`, at a rectangle in parts of it from its left top corner.
+    pub fn inset(&mut self, of: usize, rect: Rect) -> Result<&mut Axes> {
+        if of >= self.axes.len() {
+            return Err(Error::value("the figure has no such chart to lie over"));
+        }
+        let (view, panel) = (self.axes[of].view, self.axes[of].panel);
+        if view != View::Flat {
+            return Err(Error::value("a chart can't lie over one in space"));
+        }
+        let ax = self.add_axes(Spot::Inset(Inset {
+            of,
+            rect,
+            marked: false,
+        }));
+        ax.panel = panel;
+        Ok(ax)
+    }
+
+    /// Another part of the page that divides its own room, and its number. Charts are put into it by [`Axes::panel`].
+    pub fn add_panel(&mut self, panel: Panel) -> Result<usize> {
+        if panel.parent.is_some_and(|p| p >= self.panels.len()) {
+            return Err(Error::value("the figure has no such panel"));
+        }
+        self.panels.push(panel);
+        Ok(self.panels.len() - 1)
+    }
+
+    /// Whether a panel is another one or somewhere in it.
+    pub(crate) fn is_within(&self, mut panel: Option<usize>, other: Option<usize>) -> bool {
+        loop {
+            if panel == other {
+                return true;
+            }
+            // A parent comes before what is in it.
+            match panel.and_then(|i| self.panels.get(i).map(|p| (i, p.parent))) {
+                Some((i, parent)) if parent.is_none_or(|p| p < i) => panel = parent,
+                _ => return false,
+            }
+        }
+    }
+
+    /// The figure itself and its panels, in the order in which the layout comes to them.
+    pub(crate) fn panels_in_order(&self) -> Vec<Option<usize>> {
+        fn down(figure: &Figure, panel: Option<usize>, out: &mut Vec<Option<usize>>) {
+            out.push(panel);
+            for (i, p) in figure.panels.iter().enumerate() {
+                if p.parent == panel && panel.is_none_or(|p| p < i) {
+                    down(figure, Some(i), out);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        down(self, None, &mut out);
+        out
+    }
+
+    /// About how much of the page a chart has, across and down.
+    pub(crate) fn part_of(&self, ax: &Axes) -> (f64, f64) {
+        let size = |cell: Cell| (cell.columns.1 - cell.columns.0, cell.rows.1 - cell.rows.0);
+        let (mut w, mut h) = match ax.place {
+            Spot::Cell(cell) => size(cell),
+            Spot::At(rect) => (rect.w, rect.h),
+            Spot::Inset(inset) => (0.5 * inset.rect.w, 0.5 * inset.rect.h),
+        };
+        let mut panel = ax.panel;
+        while let Some((i, p)) = panel.and_then(|i| self.panels.get(i).map(|p| (i, p))) {
+            (w, h) = (w * size(p.cell).0, h * size(p.cell).1);
+            panel = p.parent.filter(|p| *p < i);
+        }
+        (w, h)
     }
 
     /// Another chart at a place of a grid, counted from 1 row by row, as in matplotlib's `add_subplot(2, 3, 1)`. A chart from one
@@ -121,8 +260,7 @@ impl Figure {
         columns: usize,
         place: impl Into<Places>,
     ) -> Result<&mut Axes> {
-        let cell = Cell::numbered(rows, columns, place)?;
-        self.add_axes(cell)
+        Ok(self.add_axes(Cell::numbered(rows, columns, place)?))
     }
 
     /// Gives charts of the grid of [`subplots`](Self::subplots) their `x` axes together, and the numbers only to the lowest.
@@ -137,29 +275,43 @@ impl Figure {
 
     /// The same for the grid that begins with chart `first`, along `x` (0) or `y` (1).
     pub fn share_grid(&mut self, first: usize, axis: usize, share: Share) -> &mut Self {
-        let Some(grid) = self.axes.get(first).map(|ax| ax.cell.grid) else {
+        let Some([rows, columns]) = self
+            .axes
+            .get(first)
+            .and_then(|ax| ax.cell())
+            .map(|c| c.grid)
+        else {
             return self;
         };
         if share == Share::None || axis > 1 {
             return self;
         }
-        let [rows, columns] = grid;
         for i in first..self.axes.len().min(first + rows * columns) {
-            let [row, column] = self.axes[i].cell.at;
+            let Some(cell) = self.axes[i].cell() else {
+                continue;
+            };
             let of = match share {
-                Share::Rows => row * columns,
-                Share::Columns => column,
+                Share::Rows => cell.at[0] * columns,
+                Share::Columns => cell.at[1],
                 _ => 0,
             };
             self.share(i, first + of, axis);
             // The numbers once for each column or row that they hold for.
-            let (inner, along) = if axis == 0 {
-                (row + 1 < rows, Share::Columns)
-            } else {
-                (column > 0, Share::Rows)
-            };
-            if inner && (share == Share::All || share == along) {
+            let along = [Share::Columns, Share::Rows][axis];
+            if !cell.is_outer(axis) && (share == Share::All || share == along) {
                 self.axes[i].axis_mut(axis).hide_labels = true;
+            }
+        }
+        self
+    }
+
+    /// Gives these charts one axis, along `x` (0) or `y` (1), with the numbers only at the edges of their grids.
+    pub fn share_all(&mut self, charts: &[usize], axis: usize) -> &mut Self {
+        for &i in charts {
+            self.share(i, charts[0], axis);
+            let ax = self.axes.get_mut(i);
+            if let Some(ax) = ax.filter(|ax| ax.cell().is_some_and(|c| !c.is_outer(axis))) {
+                ax.axis_mut(axis).hide_labels = true;
             }
         }
         self
@@ -177,23 +329,6 @@ impl Figure {
         self.ax(i)
             .set_box_aspect(sides.map(|(a, b)| (b - a).abs()))?;
         Ok(self)
-    }
-
-    /// Another chart, at a place of a grid. It may take several cells.
-    pub fn add_axes(&mut self, cell: Cell) -> Result<&mut Axes> {
-        let fits = |i: usize| cell.span[i] > 0 && cell.at[i] + cell.span[i] <= cell.grid[i];
-        if !(fits(0) && fits(1)) {
-            return Err(Error::value(format!(
-                "the grid of {} by {} has no such cell",
-                cell.grid[0], cell.grid[1]
-            )));
-        }
-        self.axes.push(Axes {
-            cell,
-            ..Axes::default()
-        });
-        let last = self.axes.len() - 1;
-        Ok(&mut self.axes[last])
     }
 
     /// The chart with this number, from 0.
@@ -225,23 +360,40 @@ impl Figure {
             .unwrap_or_default()
     }
 
+    /// Where the data of each chart is on the page, in points.
+    pub fn places(&self) -> Vec<Rect> {
+        layout::places(self, &self.limits(&self.style), &self.style)
+    }
+
     /// The figure as shapes, as a file with this has it.
     pub fn render(&self, output: &Output) -> Scene {
         let style = output.style.as_ref().unwrap_or(&self.style);
         let mut scene = self.scene_in(style);
         scene.background = match output.background {
+            Background::Own => scene.background,
             Background::Clear => None,
-            Background::Paper => Some(style.paper),
+            Background::Paper => scene.background.or(Some(style.paper)),
             Background::Color(color) => Some(color).filter(|c| c.a > 0),
         };
         scene
     }
 
+    /// The bytes of a file.
+    pub fn to_bytes(&self, format: FileFormat, output: &Output) -> Result<Vec<u8>> {
+        let about = About {
+            quality: output.quality,
+            info: output.info.clone(),
+        };
+        self.render(output)
+            .to_bytes(format, output.dpi.unwrap_or(self.dpi), &about)
+    }
+
     /// Writes a file like [`save`](Self::save), in another style, on a background or with other pixels:
     /// `figure.save_as("slide.png", &Output::new().style(Style::dark()).paper())`.
     pub fn save_as(&self, path: impl AsRef<FilePath>, output: &Output) -> Result<()> {
-        self.render(output)
-            .save(path, output.dpi.unwrap_or(self.dpi))
+        let path = path.as_ref();
+        let bytes = self.to_bytes(FileFormat::of(path)?, output)?;
+        Ok(std::fs::write(path, bytes)?)
     }
 
     /// Where the `x`, `y` and `z` axes of each chart end.
@@ -253,9 +405,9 @@ impl Figure {
         layout::limits(self, style)
     }
 
-    /// Writes a file of the kind that its name ends in: `.png` or `.svg`. The background is transparent; for another, see
-    /// [`save_as`](Self::save_as).
+    /// Writes a file of the kind that its name ends in: see [`FileFormat`]. The background is transparent where the format can
+    /// be; for another, see [`save_as`](Self::save_as).
     pub fn save(&self, path: impl AsRef<FilePath>) -> Result<()> {
-        self.scene().save(path, self.dpi)
+        self.save_as(path, &Output::new())
     }
 }
