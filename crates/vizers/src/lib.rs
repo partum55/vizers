@@ -36,7 +36,7 @@ pub use artists::{
 };
 pub use axes::{Align, Axes, Cell, Corner, Legend};
 pub use axis::{Axis, Ticks};
-pub use backend::{Format, Image};
+pub use backend::{FileFormat, Format, Image, Output, pdf};
 pub use color::{Color, Paint};
 pub use colormap::Colormap;
 pub use contour::{Curve, Grid};

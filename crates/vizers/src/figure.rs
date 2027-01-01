@@ -1,6 +1,7 @@
 use std::path::Path as FilePath;
 
 use crate::axes::{Axes, Cell};
+use crate::backend::{FileFormat, Output};
 use crate::error::{Error, Result};
 use crate::layout::{self, Limits};
 use crate::scene::Scene;
@@ -108,9 +109,16 @@ impl Figure {
         layout::limits(self, style)
     }
 
-    /// Writes a file of the kind that its name ends in: `.png` or `.svg`. The background is transparent; for another, set
-    /// [`Scene::background`] and write that.
+    /// Writes a file of the kind that its name ends in: see [`FileFormat`]. The background is transparent where the format can
+    /// be; for another, set [`Scene::background`] and write that.
     pub fn save(&self, path: impl AsRef<FilePath>) -> Result<()> {
-        self.scene().save(path, self.dpi)
+        let path = path.as_ref();
+        let output = Output {
+            dpi: self.dpi,
+            paper: self.style.paper,
+            ..Output::default()
+        };
+        let bytes = self.scene().to_bytes(FileFormat::of(path)?, &output)?;
+        Ok(std::fs::write(path, bytes)?)
     }
 }

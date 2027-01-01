@@ -2,6 +2,7 @@ use std::fmt::Write;
 
 use super::write_png;
 use crate::color::Color;
+use crate::error::{Error, Result};
 use crate::geom::{Path, Rect, Step};
 use crate::scene::{Picture, Scene, Shape};
 
@@ -115,12 +116,25 @@ fn image(picture: &Picture, more: &str) -> String {
     )
 }
 
-pub fn draw(scene: &Scene) -> String {
+/// The page, with its `Title` and `Description` if it has them.
+pub fn draw(scene: &Scene, info: &[(String, String)]) -> Result<String> {
     let (w, h) = (N(scene.width), N(scene.height));
     let mut out = format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\"{w}pt\" height=\"{h}pt\" \
          viewBox=\"0 0 {w} {h}\">\n"
     );
+    for (key, words) in info {
+        let tag = match key.as_str() {
+            "Title" => "title",
+            "Description" => "desc",
+            _ => {
+                return Err(Error::value(format!(
+                    "an SVG of vizers has no {key:?}: take Title or Description"
+                )));
+            }
+        };
+        let _ = writeln!(out, "<{tag}>{}</{tag}>", escape(words));
+    }
     if let Some(c) = scene.background {
         let _ = writeln!(
             out,
@@ -182,7 +196,7 @@ pub fn draw(scene: &Scene) -> String {
             writeln!(out, "</g>")
         };
     }
-    out + "</svg>\n"
+    Ok(out + "</svg>\n")
 }
 
 #[cfg(test)]

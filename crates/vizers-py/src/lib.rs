@@ -11,7 +11,7 @@ mod stats;
 use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
-use vizers::{Axes, Axis, Bins, Cell, Legend, Scene, Style, Ticks};
+use vizers::{Axes, Axis, Bins, Cell, Color, FileFormat, Legend, Output, Scene, Style, Ticks};
 
 use crate::convert::{Floats, align, fixed, size, style, wrong};
 
@@ -35,11 +35,12 @@ impl Figure {
         })
     }
 
+    /// What is drawn, and the colour of the slide that it is for.
     fn scene(
         &self,
         style_: Option<&Bound<'_, PyAny>>,
         background: Option<&Bound<'_, PyAny>>,
-    ) -> PyResult<Scene> {
+    ) -> PyResult<(Scene, Color)> {
         let style = match style_ {
             Some(s) => style(s)?,
             None => self.0.style.clone(),
@@ -50,7 +51,7 @@ impl Figure {
             Some(b) => Some(fixed(b)?).filter(|c| c.a > 0),
             None => None,
         };
-        Ok(scene)
+        Ok((scene, style.paper))
     }
 }
 
@@ -180,28 +181,58 @@ impl Figure {
             .ok_or_else(|| PyIndexError::new_err("the figure has no such axes"))
     }
 
-    #[pyo3(signature = (dpi=None, style=None, background=None))]
-    fn png<'py>(
+    /// The bytes of a file: see `FORMATS`.
+    #[pyo3(signature = (format, dpi=None, style=None, background=None, quality=None, info=Vec::new()))]
+    #[allow(clippy::too_many_arguments)] // they are those of `savefig`
+    fn file<'py>(
         &self,
         py: Python<'py>,
+        format: &str,
         dpi: Option<f64>,
         style: Option<&Bound<'py, PyAny>>,
         background: Option<&Bound<'py, PyAny>>,
+        quality: Option<u8>,
+        info: Vec<(String, String)>,
     ) -> PyResult<Bound<'py, PyBytes>> {
-        let scene = self.scene(style, background)?;
-        let dpi = dpi.unwrap_or(self.0.dpi);
-        let bytes = py.detach(|| scene.to_png(dpi)).map_err(wrong)?;
+        let format = FileFormat::named(format).map_err(wrong)?;
+        let (scene, paper) = self.scene(style, background)?;
+        let usual = Output::default();
+        let output = Output {
+            dpi: dpi.unwrap_or(self.0.dpi),
+            paper,
+            quality: quality.unwrap_or(usual.quality),
+            info,
+        };
+        let bytes = py
+            .detach(|| scene.to_bytes(format, &output))
+            .map_err(wrong)?;
         Ok(PyBytes::new(py, &bytes))
     }
+}
 
-    #[pyo3(signature = (style=None, background=None))]
-    fn svg(
-        &self,
-        style: Option<&Bound<'_, PyAny>>,
-        background: Option<&Bound<'_, PyAny>>,
-    ) -> PyResult<String> {
-        Ok(self.scene(style, background)?.to_svg())
-    }
+/// A page of a PDF: a figure, and the style and the background that it is drawn with.
+type Page<'py> = (
+    PyRef<'py, Figure>,
+    Option<Bound<'py, PyAny>>,
+    Option<Bound<'py, PyAny>>,
+);
+
+/// A PDF with a page for each figure.
+#[pyfunction]
+fn pdf<'py>(
+    py: Python<'py>,
+    pages: Vec<Page<'py>>,
+    info: Vec<(String, String)>,
+) -> PyResult<Bound<'py, PyBytes>> {
+    let scenes = pages
+        .iter()
+        .map(|(figure, style, background)| {
+            let drawn = figure.scene(style.as_ref(), background.as_ref())?;
+            Ok(drawn.0)
+        })
+        .collect::<PyResult<Vec<Scene>>>()?;
+    let bytes = py.detach(|| vizers::pdf(&scenes, &info)).map_err(wrong)?;
+    Ok(PyBytes::new(py, &bytes))
 }
 
 /// Counts and edges, as `numpy.histogram` gives them.
@@ -235,11 +266,13 @@ fn _vizers(m: &Bound<'_, PyModule>) -> PyResult<()> {
         .replace("-rc.", "rc");
     m.add("__version__", version)?;
     m.add("STYLES", Style::NAMES)?;
+    m.add("FORMATS", FileFormat::NAMES)?;
     m.add_class::<Figure>()?;
     m.add_class::<animation::Film>()?;
     fields::register(m)?;
     m.add_function(wrap_pyfunction!(histogram, m)?)?;
     m.add_function(wrap_pyfunction!(check_style, m)?)?;
+    m.add_function(wrap_pyfunction!(pdf, m)?)?;
     m.add_function(wrap_pyfunction!(animation::check_easing, m)?)?;
     m.add_function(wrap_pyfunction!(space::mapped, m)?)?;
     Ok(())

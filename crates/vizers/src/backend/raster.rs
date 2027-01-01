@@ -248,12 +248,26 @@ pub(super) fn pixel_size(dpi: f64) -> png::PixelDimensions {
 }
 
 pub(super) fn write_png(image: &Image, dpi: f64) -> Result<Vec<u8>> {
+    write_png_about(image, dpi, &[])
+}
+
+/// With what it says of itself.
+pub(super) fn write_png_about(
+    image: &Image,
+    dpi: f64,
+    info: &[(String, String)],
+) -> Result<Vec<u8>> {
     let wrong = |e: png::EncodingError| Error::value(format!("the PNG can't be written: {e}"));
     let mut out = Vec::new();
     let mut encoder = png::Encoder::new(&mut out, image.width, image.height);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
     encoder.set_pixel_dims(Some(pixel_size(dpi)));
+    for (key, words) in info {
+        encoder
+            .add_itxt_chunk(key.clone(), words.clone())
+            .map_err(wrong)?;
+    }
     let mut writer = encoder.write_header().map_err(wrong)?;
     writer.write_image_data(&image.pixels).map_err(wrong)?;
     writer.finish().map_err(wrong)?;

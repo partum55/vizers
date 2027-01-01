@@ -56,6 +56,23 @@ pub enum Step {
     Close,
 }
 
+impl Step {
+    /// A curve from `start` as one of the third degree, the only kind that PDF and PostScript have.
+    pub(crate) fn as_cubic(self, start: Point) -> Option<(Point, Point, Point)> {
+        let third = |end: Point, middle: Point| {
+            Point::new(
+                end.x + (middle.x - end.x) * 2.0 / 3.0,
+                end.y + (middle.y - end.y) * 2.0 / 3.0,
+            )
+        };
+        match self {
+            Self::Quad(a, b) => Some((third(start, a), third(b, a), b)),
+            Self::Cubic(a, b, c) => Some((a, b, c)),
+            _ => None,
+        }
+    }
+}
+
 /// Lines and curves, the only thing that is ever drawn: text comes here as outlines.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Path(pub Vec<Step>);

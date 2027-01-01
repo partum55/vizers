@@ -371,6 +371,31 @@ class AxesRow(tuple):
         return AxesRow(found) if isinstance(key, slice) else found
 
 
+# Arguments of `savefig` that have nothing to change.
+_IDLE = ("bbox_inches", "pad_inches", "bbox_extra_artists", "edgecolor", "orientation", "papertype", "backend")
+
+
+def _background(transparent, facecolor):
+    """What is behind the charts of a file: a colour, `"paper"` for that of the style, or nothing."""
+    if transparent:
+        return None
+    if facecolor is not None and facecolor != "auto":
+        return facecolor
+    return "paper" if transparent is False else None
+
+
+def _quality(given):
+    given = dict(given or {})
+    quality = given.pop("quality", None)
+    only("pil_kwargs", given)
+    return None if quality is None else int(quality)
+
+
+def _info(metadata):
+    """What a file says of itself. `None` leaves something out, as in matplotlib."""
+    return [(str(key), str(words)) for key, words in (metadata or {}).items() if words is not None]
+
+
 class Figure(*_charts.FIGURE_MIXINS):
     """A page with one or more charts."""
 
@@ -472,30 +497,47 @@ class Figure(*_charts.FIGURE_MIXINS):
 
     # ------------------------------------------------------------------------------------------------------- files
 
-    def savefig(self, fname, *, dpi=None, style=None, transparent=None, facecolor=None, format=None, bbox_inches=None):
-        """Writes a PNG or an SVG, transparent unless `facecolor` is given or `transparent=False`.
+    def savefig(
+        self,
+        fname,
+        *,
+        dpi=None,
+        style=None,
+        transparent=None,
+        facecolor=None,
+        format=None,
+        metadata=None,
+        pil_kwargs=None,
+        **rest,
+    ):
+        """Writes a file of the kind that its name ends in: PNG, PDF, SVG, SVGZ, EPS, PS, JPEG, TIFF, WebP, GIF or raw pixels.
 
-        `style` draws this one file in another style. `bbox_inches` changes nothing: nothing is ever cut off.
+        It is transparent unless `facecolor` is given, `transparent=False`, or the format can't be. Words stay words in a PDF.
+        `style` draws this one file in another style. `metadata` is what a PDF, PNG or SVG says of itself: `{"Title": "..."}`.
+        `pil_kwargs={"quality": 80}` is for a JPEG. `bbox_inches`, `pad_inches`, `edgecolor`, `orientation` and `backend` change
+        nothing: nothing is ever cut off, and there is no edge.
         """
+        only("savefig", [k for k in rest if k not in _IDLE])
         named = isinstance(fname, (str, os.PathLike))
         suffix = pathlib.PurePath(fname).suffix if named else ""
         kind = (format or suffix.lstrip(".") or "png").lower()
-        background = facecolor if facecolor is not None else "paper" if transparent is False else None
-        if kind == "png":
-            data = self._core.png(None if dpi in (None, "figure") else float(dpi), style, background)
-        elif kind == "svg":
-            data = self._core.svg(style, background).encode()
-        else:
-            raise ValueError(f"vizers writes png and svg, not {kind!r}")
+        data = self._core.file(
+            kind,
+            None if dpi in (None, "figure") else float(dpi),
+            style,
+            _background(transparent, facecolor),
+            _quality(pil_kwargs),
+            _info(metadata),
+        )
         if not named:
             fname.write(data)
             return
         path = pathlib.Path(fname)
-        (path if path.suffix else path.with_suffix("." + kind)).write_bytes(data)
+        (path if suffix else path.with_name(f"{path.name}.{kind}")).write_bytes(data)
 
     def _repr_png_(self):
         # Notebooks are light or dark, so the figure brings its own slide.
-        return self._core.png(None, None, "paper")
+        return self._core.file("png", background="paper")
 
     def show(self):
         """Shows the figure in a notebook, or in the computer's own viewer of pictures."""
