@@ -33,6 +33,7 @@ mod text;
 mod ticks;
 mod tween;
 mod value;
+mod window;
 
 pub use animation::{Animation, Film, Frame, Transition, frames};
 pub use artists::{
@@ -66,3 +67,6 @@ pub use stat::{
 pub use style::{Border, Dash, Fonts, LegendLook, LineFormat, Look, Marker, Style};
 pub use text::{Cut, Glyph, Letters, Spelled, Weight, check as check_words};
 pub use value::Value;
+#[cfg(feature = "window")]
+pub use window::Screen;
+pub use window::{Act, Button, Key, Viewer};

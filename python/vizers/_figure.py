@@ -365,6 +365,48 @@ def _info(metadata):
     return [(str(key), str(words)) for key, words in (metadata or {}).items() if words is not None]
 
 
+class _Canvas:
+    """The little of matplotlib's canvas that programs call by themselves."""
+
+    def __init__(self, figure):
+        self.figure = self.manager = None
+        self.figure, self.manager = figure, self
+
+    def draw(self):
+        """Does nothing: a figure is drawn when it is shown or written."""
+
+    draw_idle = draw
+
+    def flush_events(self):
+        from .pyplot import pause
+
+        pause(0.0)
+
+    def get_width_height(self):
+        return tuple(round(v * self.figure.dpi) for v in self.figure.get_size_inches())
+
+    def set_window_title(self, title):
+        self.figure.set_label(title)
+
+    def get_window_title(self):
+        return self.figure.get_label()
+
+    def buffer_rgba(self):
+        """The pixels of the figure: rows, columns, and red, green, blue and alpha, as bytes."""
+        w, h = self.get_width_height()
+        return memoryview(self.figure._core.file("raw")).cast("B", (h, w, 4))
+
+    tostring_rgba = buffer_rgba
+
+    def print_figure(self, filename, **how):
+        self.figure.savefig(filename, **how)
+
+    def __getattr__(self, name):
+        if name.startswith("_"):
+            raise AttributeError(name)
+        raise NotImplementedError(f"vizers has no canvas.{name}: its window keeps its keys and clicks to itself")
+
+
 class Figure(*_charts.FIGURE_MIXINS):
     """A page with one or more charts."""
 
@@ -373,6 +415,7 @@ class Figure(*_charts.FIGURE_MIXINS):
         self._made = rcParams._core.copy()
         self._core, self._root = _vizers.Figure(self._made, style), self
         self._charts, self._parts = [], []
+        self._animation = None  # the last one that was made of it, which its window plays
         if figsize is not None:
             self._core.set("size", tuple(float(v) for v in figsize))
         if dpi is not None:
@@ -471,6 +514,10 @@ class Figure(*_charts.FIGURE_MIXINS):
     def get_figure(self, root=None):
         return self
 
+    @property
+    def canvas(self):
+        return _Canvas(self)
+
     def set_dpi(self, dpi):
         self._core.set("dpi", float(dpi))
 
@@ -519,8 +566,12 @@ class Figure(*_charts.FIGURE_MIXINS):
         # Notebooks are light or dark, so the figure brings its own slide.
         return self._core.file("png", background="paper")
 
-    def show(self):
-        """Shows the figure in a notebook, or in the computer's own viewer of pictures."""
+    def show(self, warn=True):
+        """Shows the figure in a notebook or in a window, and waits until that is closed.
+
+        In the window the left button moves a chart or turns one in space, the wheel zooms, the right button draws a box to zoom
+        to, and F1 tells the keys. Limits and cameras stay as they were in the end.
+        """
         from ._show import show
 
-        show(self)
+        show([self])

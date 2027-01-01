@@ -14,6 +14,7 @@ use crate::error::{Error, Result};
 use crate::figure::Figure;
 use crate::layout::{self, Limits};
 use crate::scene::Scene;
+use crate::space::View;
 use crate::tween::{Passage, mix};
 
 /// A moment of an animation.
@@ -76,6 +77,12 @@ impl<F: Fn(&mut Figure, Frame) -> Result<()>> Animation<F> {
         (0..self.frames).map(|i| self.figure(i)).collect()
     }
 
+    /// All frames as figures, each with the seconds that it is shown. They are for a [`Viewer`](crate::Viewer).
+    pub fn timed(&self) -> Result<Vec<(Figure, f64)>> {
+        let figures = self.figures()?.into_iter();
+        Ok(figures.map(|f| (f, 1.0 / self.fps)).collect())
+    }
+
     /// All frames as shapes, with axes that stand still: see [`frames`].
     pub fn scenes(&self) -> Result<Vec<Scene>> {
         Ok(frames(&self.figures()?))
@@ -118,8 +125,8 @@ impl Transition {
         }
     }
 
-    /// Its frames.
-    pub fn film(&self) -> Result<Film> {
+    /// All frames with the limits of their charts and the seconds that they are shown.
+    fn shots(&self) -> Result<Vec<(Figure, Vec<Limits>, f64)>> {
         check_fps(self.fps)?;
         for (what, v) in [("seconds", self.seconds), ("hold", self.hold)] {
             if !(v.is_finite() && v >= 0.0) {
@@ -150,6 +157,31 @@ impl Transition {
             let still = self.hold.max(1.0 / self.fps);
             shots.push((state.clone(), limits[i].clone(), still));
         }
+        Ok(shots)
+    }
+
+    /// All frames as figures, each with the seconds that it is shown. They are for a [`Viewer`](crate::Viewer).
+    pub fn timed(&self) -> Result<Vec<(Figure, f64)>> {
+        let shots = self.shots()?.into_iter();
+        Ok(shots
+            .map(|(mut figure, limits, seconds)| {
+                for (ax, limits) in figure.axes.iter_mut().zip(limits) {
+                    for (i, (a, b)) in limits.ends.into_iter().enumerate() {
+                        if i < 2 || ax.view != View::Flat {
+                            ax.axis_mut(i).set_limits(Some(a), Some(b));
+                        }
+                    }
+                }
+                (figure, seconds)
+            })
+            .collect())
+    }
+
+    /// Its frames.
+    pub fn film(&self) -> Result<Film> {
+        let shots = self.shots()?;
+        let first = &self.states[0];
+        let style = &first.style;
         let pages: Vec<_> = shots.iter().map(|s| (&s.0, &s.1[..])).collect();
         let scenes = layout::scenes(&pages, style);
         Ok(Film {

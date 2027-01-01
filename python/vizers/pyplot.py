@@ -1,8 +1,9 @@
 """matplotlib.pyplot's functions: `import vizers.pyplot as plt`."""
 
 import functools
+import time
 
-from . import _charts, style  # noqa: F401
+from . import _charts, _show, style  # noqa: F401
 from ._fields import ScalarMappable
 from ._figure import Axes, Figure
 from ._settings import cycler, rc, rc_context, rcdefaults, rcParams, rcParamsDefault  # noqa: F401 (pyplot has them)
@@ -183,12 +184,21 @@ def delaxes(ax=None):
 def close(fig=None):
     """Forgets the figure in use, one by its number, or with "all" every one."""
     if fig == "all":
+        for gone in _figures.values():
+            _show.close(gone)
         _figures.clear()
     elif _figures:
         number = gcf().number if fig is None else getattr(fig, "number", fig)
         if isinstance(number, str):
             number = next((n for n, f in _figures.items() if f.get_label() == number), None)
-        _figures.pop(number, None)
+        if number in _figures:
+            _show.close(_figures.pop(number))
+
+
+def _forget(fig):
+    """Its window was closed."""
+    if _figures.get(fig.number) is fig:
+        del _figures[fig.number]
 
 
 def get_fignums():
@@ -212,11 +222,58 @@ def figaspect(arg):
     return min(max(height / float(arg), 4.0), 56.0), height
 
 
+_interactive = False
+
+
 def show(block=None):
-    """Shows all open figures, and forgets them."""
-    for fig in list(_figures.values()):
-        fig.show()
-    close("all")
+    """Shows all open figures in windows, or in the notebook, and waits until the windows are closed.
+
+    With `block=False`, or after `ion()`, it does not wait: the windows then work while `pause` runs.
+    """
+    figures = list(_figures.values())
+    for fig in _show.show(figures, block=not _interactive if block is None else block):
+        _forget(fig)
+
+
+def pause(interval):
+    """Shows the open figures as they are by now, and lets their windows work for so many seconds."""
+    if _figures and not _show.in_notebook() and _show.has_screen():
+        figures = list(_figures.values())
+        _show.open_windows(figures)
+        for fig in _show.run(figures, interval):
+            _forget(fig)
+    else:
+        time.sleep(interval)
+
+
+def draw():
+    """Shows what the figure in use is by now, if it has a window."""
+    if _interactive:
+        pause(0.001)
+
+
+draw_if_interactive = draw
+
+
+def ion():
+    """From now on `show` does not wait."""
+    global _interactive
+    _interactive = True
+
+
+def ioff():
+    """From now on `show` waits until the windows are closed."""
+    global _interactive
+    _interactive = False
+
+
+def isinteractive():
+    return _interactive
+
+
+def switch_backend(newbackend):
+    """`"agg"` and the others of matplotlib that only write files open no windows. All the rest are the windows of vizers."""
+    rcParams["backend"] = newbackend
 
 
 def clf():
@@ -321,4 +378,4 @@ def _of_axes(name):
 for _name in _charts.PYPLOT:
     globals()[_name] = _of_axes(_name)
 
-__all__ = [_name for _name in globals() if not _name.startswith("_") and _name not in ("annotations", "functools")]
+__all__ = [_name for _name in globals() if not _name.startswith("_") and _name not in ("functools", "time")]

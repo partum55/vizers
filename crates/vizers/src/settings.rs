@@ -15,7 +15,7 @@ use crate::grid::GridSpec;
 use crate::style::{Dash, LegendLook, Look, Marker, Style};
 use crate::value::Value;
 
-/// matplotlib's settings that vizers lacks, each with what it is set to there.
+/// matplotlib's settings that vizers lacks or has no use for, each with what it is set to there.
 const LACKING: &str = include_str!("matplotlibrc");
 
 /// Settings that vizers takes, and that change nothing here. Some are about windows and programs that it does without, and
@@ -158,7 +158,8 @@ const FIGURE: [&str; 9] = [
 ];
 
 /// What is only kept for who asks for it, with what it is at first: the defaults of arguments.
-const KEPT: [(&str, &str); 4] = [
+const KEPT: [(&str, &str); 5] = [
+    ("backend", "auto"),
     ("errorbar.capsize", "0"),
     ("hist.bins", "10"),
     ("legend.loc", "best"),
@@ -1085,7 +1086,7 @@ savefig.transparent: False
     #[test]
     fn what_matplotlib_has_is_told_apart_from_what_vizers_has() {
         for (key, _) in lacking() {
-            assert!(!Settings::has(key) && !is_idle(key), "{key}");
+            assert!(!Settings::has(key), "{key}");
         }
         assert!(lacking().count() > 100);
     }

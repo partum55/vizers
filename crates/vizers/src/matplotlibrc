@@ -1,4 +1,14 @@
+agg.path.chunksize: 0
+animation.bitrate: -1
+animation.codec: h264
+animation.convert_args: -layers, OptimizePlus
+animation.convert_path: convert
+animation.ffmpeg_args: 
+animation.ffmpeg_path: ffmpeg
+animation.frame_format: png
+animation.writer: ffmpeg
 axes.autolimit_mode: data
+axes.axisbelow: line
 axes.formatter.limits: -5, 6
 axes.formatter.min_exponent: 0
 axes.formatter.offset_threshold: 4
@@ -8,6 +18,7 @@ axes.formatter.useoffset: True
 axes.grid.which: major
 axes.labelpad: 4.0
 axes.titley: None
+axes.unicode_minus: True
 axes.xmargin: 0.05
 axes.ymargin: 0.05
 axes.zmargin: 0.05
@@ -22,6 +33,8 @@ axes3d.trackballsize: 0.667
 axes3d.xaxis.panecolor: 0.95, 0.95, 0.95, 0.5
 axes3d.yaxis.panecolor: 0.9, 0.9, 0.9, 0.5
 axes3d.zaxis.panecolor: 0.925, 0.925, 0.925, 0.5
+backend: auto
+backend_fallback: True
 boxplot.bootstrap: None
 boxplot.boxprops.color: black
 boxplot.boxprops.linestyle: -
@@ -71,11 +84,22 @@ date.autoformatter.month: %Y-%m
 date.autoformatter.second: %H:%M:%S
 date.autoformatter.year: %Y
 date.converter: auto
+date.epoch: 1970-01-01T00:00:00
 date.interval_multiples: True
+docstring.hardcopy: False
 errorbar.capthick: None
 errorbar.elinewidth: None
+figure.autolayout: False
+figure.constrained_layout.h_pad: 0.04167
+figure.constrained_layout.hspace: 0.02
+figure.constrained_layout.use: False
+figure.constrained_layout.w_pad: 0.04167
+figure.constrained_layout.wspace: 0.02
+figure.edgecolor: white
 figure.frameon: True
 figure.hooks: 
+figure.max_open_warning: 20
+figure.raise_window: True
 figure.subplot.bottom: 0.11
 figure.subplot.hspace: 0.2
 figure.subplot.left: 0.125
@@ -104,10 +128,28 @@ grid.minor.linewidth: None
 hatch.color: edge
 hatch.linewidth: 1.0
 image.aspect: equal
+image.composite_image: True
 image.interpolation: auto
 image.interpolation_stage: auto
 image.lut: 256
 image.origin: upper
+image.resample: True
+interactive: False
+keymap.back: left, c, backspace, MouseButton.BACK
+keymap.copy: ctrl+c, cmd+c
+keymap.forward: right, v, MouseButton.FORWARD
+keymap.fullscreen: f, ctrl+f
+keymap.grid: g
+keymap.grid_minor: G
+keymap.help: f1
+keymap.home: h, r, home
+keymap.pan: p
+keymap.quit: ctrl+w, cmd+w, q
+keymap.quit_all: 
+keymap.save: s, ctrl+s
+keymap.xscale: k, L
+keymap.yscale: l
+keymap.zoom: o
 legend.borderaxespad: 0.5
 legend.borderpad: 0.4
 legend.columnspacing: 2.0
@@ -121,6 +163,7 @@ legend.markerscale: 1.0
 legend.numpoints: 1
 legend.scatterpoints: 1
 legend.shadow: False
+lines.antialiased: True
 lines.color: C0
 lines.dash_capstyle: butt
 lines.dash_joinstyle: round
@@ -133,6 +176,7 @@ lines.markerfacecolor: auto
 lines.scale_dashes: True
 lines.solid_capstyle: projecting
 lines.solid_joinstyle: round
+macosx.window_mode: system
 markers.fillstyle: full
 mathtext.bf: sans:bold
 mathtext.bfit: sans:italic:bold
@@ -144,25 +188,57 @@ mathtext.it: sans:italic
 mathtext.rm: sans
 mathtext.sf: sans
 mathtext.tt: monospace
+patch.antialiased: True
 patch.edgecolor: black
 patch.facecolor: C0
 patch.force_edgecolor: False
 patch.linewidth: 1.0
 path.effects: 
+path.simplify: True
+path.simplify_threshold: 0.111111111111
 path.sketch: None
+path.snap: True
 pcolor.shading: auto
+pcolormesh.snap: True
+pdf.compression: 6
+pdf.fonttype: 3
+pdf.inheritcolor: False
+pdf.use14corefonts: False
+pgf.preamble: 
+pgf.rcfonts: True
+pgf.texsystem: xelatex
 polaraxes.grid: True
+ps.distiller.res: 6000
+ps.fonttype: 3
+ps.papersize: letter
+ps.useafm: False
+ps.usedistiller: None
+savefig.bbox: None
+savefig.directory: ~
+savefig.edgecolor: auto
+savefig.orientation: portrait
+savefig.pad_inches: 0.1
 scatter.edgecolors: face
 svg.fonttype: path
 svg.hashsalt: None
 svg.id: None
 svg.image_inline: True
+text.antialiased: True
+text.hinting: default
+text.hinting_factor: None
+text.kerning_factor: None
 text.language: None
 text.latex.engine: latex
 text.latex.preamble: 
 text.parse_math: True
 text.usetex: False
 timezone: UTC
+tk.window_focus: False
+toolbar: toolbar2
+webagg.address: 127.0.0.1
+webagg.open_in_browser: True
+webagg.port: 8988
+webagg.port_retries: 50
 xaxis.labellocation: center
 xtick.alignment: center
 xtick.direction: out

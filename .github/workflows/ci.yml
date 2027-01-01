@@ -82,3 +82,10 @@ jobs:
         run: uv run --no-sync ruff check && uv run --no-sync ruff format --check
       - name: Tests
         run: uv run --no-sync python -m pytest -q -p no:cacheprovider
+      - name: Windows on a screen that nobody sees
+        if: runner.os == 'Linux'
+        env:
+          VIZERS_TEST_WINDOW: 1
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q xvfb libxkbcommon-x11-0
+          xvfb-run uv run --no-sync python -m pytest -q -p no:cacheprovider tests/test_window.py

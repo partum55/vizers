@@ -110,7 +110,7 @@ writers = _Writers(
 class Animation:
     """What all animations have."""
 
-    _repeat = True
+    _repeat, _playing = True, True
 
     def _film(self, style=None, fps=None):
         raise NotImplementedError
@@ -165,10 +165,16 @@ class Animation:
         kind = rcParams["animation.html"]
         return {"html5": self.to_html5_video, "jshtml": self.to_jshtml}.get(kind, lambda: None)()
 
-    def pause(self):
-        """There is nothing to stop: a file plays as its player lets it."""
+    def _timed(self):
+        """The frames for a window, each with its seconds."""
+        raise NotImplementedError
 
-    resume = pause
+    def pause(self):
+        """Lets a window show the first frame until the space bar is pressed. Files always play."""
+        self._playing = False
+
+    def resume(self):
+        self._playing = True
 
 
 class _Frames(Animation):
@@ -179,16 +185,24 @@ class _Frames(Animation):
             raise ValueError("the interval is a number of milliseconds over zero")
         self._fig, self._interval = fig, interval
         self._repeat, self._rest = bool(repeat), (repeat_delay or 0) / 1000
-        self._drawn = None
+        self._drawn, fig._root._animation = None, self
 
-    def _film(self, style=None, fps=None):
+    def _all(self):
         # Each frame is made once, however many files are saved: `func` may count on that.
         if self._drawn is None:
             self._drawn = self._draw()
             if not self._drawn:
                 raise ValueError("an animation needs at least one frame")
+        return self._drawn
+
+    def _timed(self):
+        frames = self._all()
+        return [(f, self._interval / 1000 + self._rest * (i == len(frames) - 1)) for i, f in enumerate(frames)]
+
+    def _film(self, style=None, fps=None):
+        frames = self._all()
         fps = 1000 / self._interval if fps is None else float(fps)
-        return _vizers.Film.of_frames(self._drawn, fps, self._rest, style)
+        return _vizers.Film.of_frames(frames, fps, self._rest, style)
 
     def save(
         self,
@@ -332,7 +346,7 @@ class Transition(Animation):
             raise ValueError(
                 "a transition needs something to go to: a function that changes the figure, or another figure"
             )
-        self._states = [fig._core.snapshot()]
+        first, self._states = fig._root, [fig._core.snapshot()]
         for change in changes:
             if isinstance(change, Figure):
                 fig = change
@@ -343,6 +357,10 @@ class Transition(Animation):
             self._states.append(fig._core.snapshot())
         self._timing = float(seconds), float(hold), easing, float(fps)
         self._repeat = bool(repeat)
+        first._animation = self
+
+    def _timed(self):
+        return _vizers.transition_frames(self._states, *self._timing)
 
     def _film(self, style=None, fps=None):
         seconds, hold, easing, usual = self._timing

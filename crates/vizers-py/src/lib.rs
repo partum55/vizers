@@ -9,6 +9,7 @@ mod layout;
 mod settings;
 mod space;
 mod stats;
+mod window;
 
 use std::path::PathBuf;
 
@@ -361,5 +362,12 @@ fn _vizers(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(layout::mosaic, m)?)?;
     m.add_function(wrap_pyfunction!(animation::check_easing, m)?)?;
     m.add_function(wrap_pyfunction!(space::mapped, m)?)?;
+    m.add_function(wrap_pyfunction!(window::find_screen, m)?)?;
+    m.add_function(wrap_pyfunction!(window::show_figure, m)?)?;
+    m.add_function(wrap_pyfunction!(window::show_frames, m)?)?;
+    m.add_function(wrap_pyfunction!(window::run_windows, m)?)?;
+    m.add_function(wrap_pyfunction!(window::closed_windows, m)?)?;
+    m.add_function(wrap_pyfunction!(window::close_window, m)?)?;
+    m.add_function(wrap_pyfunction!(window::transition_frames, m)?)?;
     Ok(())
 }

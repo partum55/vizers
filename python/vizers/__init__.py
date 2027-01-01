@@ -14,10 +14,12 @@ from ._settings import (
     rcParams,
     rcParamsDefault,
 )  # fmt: skip
+from ._show import backend as get_backend
 from ._vizers import __version__
 from .colors import colormaps
+from .pyplot import switch_backend as use
 
 __all__ = [
-    "Axes", "Cycler", "Figure", "RcParams", "__version__", "animation", "colormaps", "colors", "cycler", "pyplot", "rc",
-    "rcParams", "rcParamsDefault", "rc_context", "rc_file", "rc_params_from_file", "rcdefaults", "style",
+    "Axes", "Cycler", "Figure", "RcParams", "__version__", "animation", "colormaps", "colors", "cycler", "get_backend", "pyplot", "rc",
+    "rcParams", "rcParamsDefault", "rc_context", "rc_file", "rc_params_from_file", "rcdefaults", "style", "use",
 ]  # fmt: skip
