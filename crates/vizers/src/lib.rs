@@ -21,14 +21,16 @@ mod norm;
 mod order;
 mod scene;
 mod space;
+mod stat;
 mod style;
 mod text;
 mod ticks;
 
 pub use animation::{Animation, Frame, frames};
 pub use artists::{
-    Arrows, Artist, Bars, Blend, ColorBar, Common, Contours, Heat, Length, Levels, Line,
-    LineLabels, Object, Pivot, Scatter, Scope, Shaded, Shades,
+    Area, Arrows, Artist, Bars, Bars3, Blend, Boxes, ColorBar, Common, Contours, ErrorBars, Heat,
+    Length, Levels, Line, LineLabels, Object, Pie, PieLabels, Pivot, Scatter, Scope, Shaded,
+    Shades, Sheet, Side, Stems, Surface, Violins, Wedge, Wires,
 };
 pub use axes::{Align, Axes, Cell, Corner, Legend};
 pub use axis::{Axis, Ticks};
@@ -45,4 +47,7 @@ pub use matrix::Matrix;
 pub use norm::{FittedNorm, Norm, Spread};
 pub use scene::{Picture, Scene, Shape, Stroke};
 pub use space::{Camera, Placed, Space, View};
+pub use stat::{
+    Bandwidth, Baseline, BoxStats, Steps, ViolinStats, Whiskers, box_stats, violin_stats,
+};
 pub use style::{Dash, Look, Marker, Style};

@@ -1,6 +1,8 @@
 //! What is drawn in space: faces, lines and markers, cut at the limits, lit, and put in an order in which each can be painted
 //! over the last.
 
+use std::collections::HashMap;
+
 use super::draw::{Chart, MarkerLook, Marks};
 use crate::color::Color;
 use crate::geom::{Path, Point};
@@ -17,6 +19,9 @@ pub(super) struct Bodies {
     items: Vec<Item>,
     /// By the keys of the items: the look, and for faces the whole outline.
     looks: Vec<Shape>,
+    /// The line around faces that have one, and where it goes. It is not in the look, since a part of a face has it only on
+    /// its outer sides.
+    edges: HashMap<usize, (Stroke, Vec<Point>)>,
     /// How many items each look was given to.
     parts: Vec<usize>,
     group: u32,
@@ -70,15 +75,30 @@ impl Bodies {
                         .iter()
                         .take_while(|p| p.key == item.key && !p.cut)
                         .count();
+                    let edge = self.edges.get(&item.key);
                     if whole == self.parts[item.key] && !look.path.is_empty() {
                         next = i + whole;
-                        out.push(look.clone());
-                    } else if let Body::Face(corners) = &item.shape {
-                        let path = Path::polygon(&corners.iter().map(on_page).collect::<Vec<_>>());
                         out.push(Shape {
-                            path,
+                            stroke: edge.map(|e| e.0.clone()).or(look.stroke.clone()),
                             ..look.clone()
                         });
+                    } else if let Body::Face(corners) = &item.shape {
+                        let corners: Vec<Point> = corners.iter().map(on_page).collect();
+                        out.push(Shape {
+                            path: Path::polygon(&corners),
+                            ..look.clone()
+                        });
+                        if let Some((stroke, outline)) = edge {
+                            let mut path = Path::new();
+                            for (a, b) in sides(&corners) {
+                                if sides(outline).any(|o| on_side(a, o) && on_side(b, o)) {
+                                    path.extend(Path::segment(a, b));
+                                }
+                            }
+                            if !path.is_empty() {
+                                out.push(Shape::stroked(path, stroke.clone()));
+                            }
+                        }
                     }
                 }
                 Body::Line(ends, _) => {
@@ -110,6 +130,22 @@ impl Bodies {
 
 fn on_page(p: &P3) -> Point {
     Point::new(p.x, p.y)
+}
+
+fn sides(corners: &[Point]) -> impl Iterator<Item = (Point, Point)> + '_ {
+    (0..corners.len()).map(|i| (corners[i], corners[(i + 1) % corners.len()]))
+}
+
+/// Whether a point is on the line between two others, to less than can be seen.
+fn on_side(p: Point, (a, b): (Point, Point)) -> bool {
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let long = dx.hypot(dy);
+    if long < 1e-9 {
+        return near(p, a);
+    }
+    let along = ((p.x - a.x) * dx + (p.y - a.y) * dy) / long;
+    let off = ((p.x - a.x) * dy - (p.y - a.y) * dx) / long;
+    off.abs() < 1e-3 && (-1e-3..=long + 1e-3).contains(&along)
 }
 
 fn near(a: Point, b: Point) -> bool {
@@ -202,9 +238,10 @@ impl Chart<'_> {
         P3::new(placed.point.x, placed.point.y, -placed.depth)
     }
 
-    /// How much light falls on a face through these points, from 0 to 1. Light comes from above and over the left shoulder of
+    /// How much light falls on a face through these points, from 0 to 1. `side` is 1 if they go against the clock as they are
+    /// seen, -1 if with it, and 0 if that can't be said. Light comes from above and over the left shoulder of
     /// whoever looks, so a chart that turns is lit from the same side all the way.
-    fn light(&self, corners: &[Unit]) -> f64 {
+    fn light(&self, corners: &[Unit], side: f64) -> f64 {
         let View::Orbit(camera) = self.space.view else {
             return 1.0;
         };
@@ -233,9 +270,7 @@ impl Chart<'_> {
             );
             [ce * ca, ce * sa, se]
         };
-        let viewer = toward(camera.azimuth, camera.elevation);
         // The side that is seen is the one that is lit.
-        let side = dot(normal, viewer).signum();
         let lamp = toward(camera.azimuth - 40.0, 55.0);
         0.5 + 0.5 * side * dot(normal, lamp) / long
     }
@@ -278,8 +313,20 @@ impl Marks {
         if units.len() < 3 {
             return;
         }
+        let eyes: Vec<P3> = units.iter().map(|&u| chart.eye(u)).collect();
+        // Halves with no size, as at the poles of a ball, have no side.
+        let (mut with, mut against) = (false, false);
+        for i in 1..eyes.len() - 1 {
+            let (a, b, c) = (eyes[0], eyes[i], eyes[i + 1]);
+            let turn = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
+            // On the page `y` goes down, so what goes against the clock has a negative area.
+            with |= turn > 1e-6;
+            against |= turn < -1e-6;
+        }
         let fill = if look.shade {
-            lit(look.fill, chart.light(&units))
+            // A face that is seen from both sides at once, at a fold, gets what is between them.
+            let side = f64::from(i8::from(against) - i8::from(with));
+            lit(look.fill, chart.light(&units, side))
         } else {
             look.fill
         };
@@ -287,13 +334,15 @@ impl Marks {
             round: true,
             ..Stroke::solid(fill, SEAM)
         });
-        let eyes: Vec<P3> = units.iter().map(|&u| chart.eye(u)).collect();
         let mut shape = Shape {
-            stroke: look.edge.clone().or(seam),
+            stroke: seam,
             ..Shape::filled(Path::new(), fill)
         };
+        let outline: Vec<Point> = eyes.iter().map(on_page).collect();
+        let edge = look.edge.clone().map(|stroke| (stroke, outline));
         if !units.iter().all(|&u| inside(u)) {
             let key = self.bodies.look(shape);
+            self.bodies.edges.extend(edge.map(|e| (key, e)));
             for i in 1..units.len() - 1 {
                 let part = cut_face(vec![units[0], units[i], units[i + 1]]);
                 if part.len() > 2 {
@@ -304,12 +353,11 @@ impl Marks {
             return;
         }
         // On the side where a face turns away one half is seen from the front and one from behind: no single outline.
-        let turn = |a: P3, b: P3, c: P3| (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
-        let turns = || (1..eyes.len() - 1).map(|i| turn(eyes[0], eyes[i], eyes[i + 1]));
-        if turns().all(|t| t > 0.0) || turns().all(|t| t < 0.0) {
+        if with != against {
             shape.path = Path::polygon(&eyes.iter().map(on_page).collect::<Vec<_>>());
         }
         let key = self.bodies.look(shape);
+        self.bodies.edges.extend(edge.map(|e| (key, e)));
         for i in 1..eyes.len() - 1 {
             self.bodies
                 .item(Body::Face(vec![eyes[0], eyes[i], eyes[i + 1]]), key);
@@ -328,6 +376,7 @@ impl Marks {
         ));
         let half = stroke.width / 2.0;
         let units: Vec<Option<Unit>> = points.iter().map(|&v| chart.unit(v)).collect();
+        let units = thinned(chart, units);
         // How far along the dashes the line is, on the page.
         let mut along = 0.0;
         for pair in units.windows(2) {
@@ -369,6 +418,35 @@ impl Marks {
             key,
         );
     }
+}
+
+/// A line without the points that are too near to the last one to be seen apart. What overlaps is compared pair by pair, and
+/// of thousands of points in one place each would be compared with all others.
+fn thinned(chart: &Chart, units: Vec<Option<Unit>>) -> Vec<Option<Unit>> {
+    const NEAR: f64 = 0.3;
+    if units.len() < 1000 {
+        return units;
+    }
+    let mut out: Vec<Option<Unit>> = Vec::new();
+    let mut last: Option<P3> = None;
+    for (i, &unit) in units.iter().enumerate() {
+        let Some(u) = unit else {
+            out.push(None);
+            last = None;
+            continue;
+        };
+        let p = chart.eye(u);
+        // The last point before a gap and at the end stays.
+        let ends = units.get(i + 1).is_none_or(Option::is_none);
+        let near = last.is_some_and(|q| {
+            (p.x - q.x).abs() < NEAR && (p.y - q.y).abs() < NEAR && (p.z - q.z).abs() < NEAR
+        });
+        if ends || !near {
+            out.push(unit);
+            last = Some(p);
+        }
+    }
+    out
 }
 
 /// The dashes of a pattern on a piece of a line of this length, which begins `along` into it.

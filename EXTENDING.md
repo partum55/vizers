@@ -51,18 +51,19 @@ its class a `ScalarMappable`. `artists/arrows.rs` is the example to copy.
 
 ## 3D
 
-`ax.view = View::Orbit(Camera { .. })` makes a chart 3D; `self.heights(z, n)` in an `Axes` method does it and checks `z`. In
-`draw`, when `chart.space.is_flat()` is false, give the data and not places on the page:
+`ax.view = View::Orbit(Camera { .. })` makes a chart 3D; `self.heights(z, n)` in an `Axes` method does it and checks `z`. Give
+`Marks` the geometry and it finds what hides what, cuts at the limits and lights the faces:
 
 | Need | Call |
 | --- | --- |
-| a face | `marks.face(chart, &corners, &FaceLook { fill, edge, shade })` |
-| a line | `marks.line(chart, &points, &stroke)` |
-| markers | `chart.markers(..)`, as in a flat chart |
-| to skip what is beyond the limits | `chart.holds([x, y, z])` |
+| a flat piece, by its corners in the data | `marks.face(chart, &corners, &FaceLook { fill, edge, shade })` |
+| a line that can pass behind things | `marks.line(chart, &points, &stroke)` |
+| a marker | `marks.marker(chart.place(v, 0.0)?, &look)`, or `chart.markers(..)` as in a flat chart |
+| one thing over another at the same depth | `marks.next_layer()` between them |
 
-They are cut at the limits and where they meet, and drawn in an exact order: see `order.rs`. Walls, ticks and labels are in
-`layout/draw.rs`, `walls`. What an artist that knows only flat charts pushes is as deep as its key.
+A shape given to `marks.push` in space counts as one flat mark at the depth of its key. `chart.holds([x, y, z])` says whether a
+point is inside the limits. Walls are in `layout/draw.rs`, the words around them in `layout/around.rs`, and the order in
+`order.rs`.
 
 ## Frames
 

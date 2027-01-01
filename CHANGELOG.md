@@ -13,4 +13,7 @@ All notable changes to this project will be documented in this file.
 - Colour maps under matplotlib's names, one of its own for each style, and norms: linear, log, symlog, power, two slopes,
   centered and boundaries.
 - PNG with transparency and its size in inches, and SVG with text as outlines.
-- In Rust, 3D lines and points in an exact order, and animated PNG.
+- Box plots, violins, error bars, bands, stacked areas, pies and rings, bars that lie, steps and stems.
+- Charts in space with `projection="3d"`: lines, points, surfaces, wireframes and boxes. What is in front hides what is behind,
+  also where surfaces cross, in PNG and SVG alike.
+- In Rust, animated PNG.
