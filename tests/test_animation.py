@@ -78,6 +78,32 @@ def test_an_mp4_is_opaque():
         waves().save(io.BytesIO(), format="mp4", transparent=True)
 
 
+def test_an_mp4_shows_what_was_drawn():
+    """Decoded by FFmpeg. Everything that an encoder has is in it: what stands, moves, comes, fades and is new."""
+    av = pytest.importorskip("av")
+    fig, (left, right) = plt.subplots(1, 2, figsize=(5, 3), dpi=65)
+    points = left.scatter(nm.arange(8), nm.arange(8), c=[f"C{i}" for i in range(8)], s=90)
+    noise = np.random.default_rng(0).random((12, 12))
+    image = right.imshow(noise)
+
+    def draw(i):
+        points.set_offsets(np.column_stack([np.arange(8), (np.arange(8) * (i + 1)) % 9]))
+        image.set_data(np.roll(noise, i, 1) if i < 8 else noise.T)
+
+    animation = FuncAnimation(fig, draw, 14, interval=200)
+    _, drawn = play(animation, "png", transparent=False)
+    file = io.BytesIO()
+    animation.save(file, format="mp4")
+    file.seek(0)
+    frames = [f.to_ndarray(format="rgb24") for f in av.open(file).decode(video=0)]
+    assert len(frames) == len(drawn) == 14
+    for frame, (wanted, _) in zip(frames, drawn):
+        wanted = np.asarray(wanted.convert("RGB")).astype(float)
+        off = (frame[: wanted.shape[0], : wanted.shape[1]] - wanted) ** 2
+        # Half of the pixels have no colour of their own in a video, so that edges differ.
+        assert 10 * np.log10(255**2 / off.mean()) > 33
+
+
 def test_repeat_delay_and_once():
     _, frames = play(waves(repeat_delay=1000, repeat=False))
     image, _ = play(waves(repeat=False))

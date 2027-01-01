@@ -63,8 +63,8 @@ Matrices, contours and arrows, with colour bars:
 
 ## Quick start
 
-vizers is not on PyPI or crates.io yet, so it is built from source. That needs Rust 1.89+, a C++ compiler (for the video
-encoder) and [uv](https://docs.astral.sh/uv/).
+vizers is not on PyPI or crates.io yet, so it is built from source. That needs Rust 1.89+ and
+[uv](https://docs.astral.sh/uv/), and nothing else.
 
 ```bash
 uv add git+https://github.com/partum55/vizers
@@ -123,6 +123,5 @@ install, and the axes stand still while the data moves. [More](docs/animations.p
 
 ## License
 
-[MIT](LICENSE). The built-in font is under the [SIL Open Font License](crates/vizers/fonts/OFL.txt), some colour maps are by
-[others](crates/vizers/THIRD_PARTY.md), and the video encoder in the Python package,
-[OpenH264](https://github.com/cisco/openh264), is under [BSD-2-Clause](crates/vizers-py/licenses/OpenH264.txt).
+[MIT](LICENSE). The built-in font is under the [SIL Open Font License](crates/vizers/fonts/OFL.txt), and some colour maps are by
+[others](crates/vizers/THIRD_PARTY.md).
