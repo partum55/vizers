@@ -14,6 +14,11 @@ pub struct Color {
 
 impl Color {
     /// From `0xRRGGBB`.
+    /// Every name that [`parse`](Self::parse) knows, with its colour.
+    pub fn names() -> impl Iterator<Item = (&'static str, u32)> {
+        NAMES.into_iter()
+    }
+
     pub const fn hex(rgb: u32) -> Self {
         Self {
             r: (rgb >> 16) as u8,

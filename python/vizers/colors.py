@@ -71,6 +71,41 @@ def _hsv(data, back):
     return numbers(_vizers.hsv(flat, back)).reshape(data.shape)
 
 
+# The names that colours have, in the groups of matplotlib.
+_NAMES = {name: f"#{rgb:06x}" for name, rgb in _vizers.COLOR_NAMES}
+BASE_COLORS = {name: to_rgb(name) for name in "bgrcmykw"}
+TABLEAU_COLORS = {
+    f"tab:{name}": _NAMES[f"tab:{name}"]
+    for name in ("blue", "orange", "green", "red", "purple", "brown", "pink", "gray", "olive", "cyan")
+}
+CSS4_COLORS = {name: rgb for name, rgb in _NAMES.items() if len(name) > 1 and ":" not in name}
+
+
+class _Sequences:
+    """Colours for kinds and not for numbers, by the name of their map: `color_sequences["tab10"]`."""
+
+    _names = tuple(
+        n for n in _vizers.COLORMAPS if n[0].isupper() and n[-1] in "1238t" or n.startswith(("tab", "okabe"))
+    )
+
+    def __getitem__(self, name):
+        if name not in self._names:
+            raise KeyError(name)
+        return [c[:3] for c in Colormap.named(name).colors]
+
+    def __iter__(self):
+        return iter(self._names)
+
+    def __len__(self):
+        return len(self._names)
+
+    def __contains__(self, name):
+        return name in self._names
+
+
+color_sequences = _Sequences()
+
+
 class ListedColormap(Colormap):
     """These colours, with sharp steps between them."""
 

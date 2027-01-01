@@ -19,6 +19,7 @@ def use(style):
     `{"base": "dark", "axes.titlesize": "x-large"}`, or a list of these.
 
     `"default"` takes back all settings. Your own styles are files `name.mplstyle` in the folders that `folders()` names.
+    The names of matplotlib's styles, such as `"ggplot"`, give their colours and what is behind the data.
     """
     styles = [style] if isinstance(style, (str, os.PathLike, Mapping)) else style
     new = rcParams._core.copy()
@@ -51,7 +52,7 @@ def reload_library():
 
 def _library():
     library = {}
-    for name in _vizers.style_names():
+    for name in [*_vizers.style_names(), *_vizers.their_styles()]:
         library[name] = RcParams()
         library[name]._core.use_style(name)
     return library

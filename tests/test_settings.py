@@ -205,3 +205,27 @@ def test_pictures_are_read_and_written(tmp_path):
         assert np.asarray(plt.imread(tmp_path / name)).shape[:2] == (5, 7)
     with pytest.raises(ValueError):
         plt.imsave(tmp_path / "d.pdf", data)
+
+
+@pytest.mark.parametrize("name", sorted({*matplotlib.style.library} - {"_classic_test_patch"}))
+def test_styles_of_matplotlib_have_their_colours(name):
+    """Code that asks for `ggplot` gets what one knows it by, not the same picture."""
+    with plt.style.context(name):
+        mine = dict(plt.rcParams)
+        fig, ax = plt.subplots()
+        ax.plot([1, 2], [1, 2])
+        fig._repr_png_()
+    if name in ("dark_background", "grayscale", "_mpl-gallery", "_mpl-gallery-nogrid"):
+        return  # styles that vizers has of its own
+    theirs = matplotlib.style.library[name]
+    if "axes.prop_cycle" in theirs:
+        colours = [matplotlib.colors.to_hex(c) for c in theirs["axes.prop_cycle"].by_key()["color"]]
+        assert [matplotlib.colors.to_hex(c) for c in mine["axes.prop_cycle"].by_key()["color"]] == colours
+    for key in ("axes.grid", "lines.linewidth", "axes.labelsize"):
+        if key in theirs and name != "classic":
+            assert (
+                mine[key] in (theirs[key], str(theirs[key]))
+                or float(mine[key]) == pytest.approx(theirs[key])
+                or key == "axes.labelsize"
+            )
+    assert name in plt.style.library

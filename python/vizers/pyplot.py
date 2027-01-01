@@ -3,21 +3,28 @@
 import functools
 import time
 
-from . import _charts, _show, style  # noqa: F401
+from . import (  # noqa: F401
+    _charts,
+    _show,
+    cm,
+    style,
+)
 from ._fields import ScalarMappable
 from ._figure import Axes, Figure
 from ._settings import cycler, rc, rc_context, rcdefaults, rcParams, rcParamsDefault  # noqa: F401 (pyplot has them)
 from ._state import findobj as _findobj
 from ._state import getp, setp  # noqa: F401
-from .colors import colormaps as cm  # noqa: F401
-from .colors import get_cmap
+from .colors import Normalize, color_sequences, colormaps, get_cmap  # noqa: F401
+from .gridspec import GridSpec, SubplotSpec  # noqa: F401
 from .image import imread, imsave  # noqa: F401
+from .lines import Line2D  # noqa: F401
+from .patches import Circle, Polygon, Rectangle  # noqa: F401
 
 # The open figures by number, in the order they were last used.
 _figures = {}
 
 
-def figure(num=None, figsize=None, dpi=None, style=None, clear=False, **rest):  # noqa: F811
+def figure(num=None, figsize=None, dpi=None, *, style=None, clear=False, FigureClass=Figure, **rest):  # noqa: F811
     """Makes a figure, or goes back to the open one with this number or name."""
     if isinstance(num, Figure):
         num = getattr(num, "number", None)
@@ -31,7 +38,9 @@ def figure(num=None, figsize=None, dpi=None, style=None, clear=False, **rest):  
         if clear:
             fig.clear()
     else:
-        fig = Figure(figsize, dpi, style, **rest)
+        if style is not None:
+            rest["style"] = style
+        fig = FigureClass(figsize=figsize, dpi=dpi, **rest)
         num = num if num is not None else max((n for n in _figures if isinstance(n, int)), default=0) + 1
         fig.number = num
         fig.set_label(name)
@@ -70,6 +79,14 @@ def sci(im):
     """Makes this the artist that `clim`, `set_cmap` and `colorbar` are about."""
     sca(im.axes)
     im.figure._root._mappable = im
+
+
+def colorbar(mappable=None, cax=None, ax=None, **kwargs):
+    """A bar that says which colour is which number: of `mappable`, or of what was drawn last that has such colours."""
+    mappable = mappable or gci()
+    if mappable is None:
+        raise RuntimeError("there is nothing here that draws numbers as colours")
+    return gcf().colorbar(mappable, cax, ax, **kwargs)
 
 
 def clim(vmin=None, vmax=None):

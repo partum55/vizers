@@ -5,6 +5,7 @@ import sys
 from . import _vizers
 from ._artist import only
 from ._data import many
+from ._fields import FigureFields
 from ._text import FigureWriting
 
 
@@ -109,6 +110,11 @@ class GridSpec(GridSpecBase):
         edges = {"left": left, "bottom": bottom, "right": right, "top": top}
         super().__init__(nrows, ncols, **rest, **edges)
         self.figure = figure
+
+    left = property(lambda self: self._edges["left"])
+    bottom = property(lambda self: self._edges["bottom"])
+    right = property(lambda self: self._edges["right"])
+    top = property(lambda self: self._edges["top"])
 
     def _panel_in(self, figure):
         if self._space == [None, None] and not any(v is not None for v in self._edges.values()):
@@ -535,7 +541,7 @@ def _ratios_too(gridspec_kw, widths, heights):
     return grid
 
 
-class SubFigure(FigureWriting, Layout):
+class SubFigure(FigureWriting, FigureFields, Layout):
     """A part of a figure, which divides its own room."""
 
     def __init__(self, parent, panel):

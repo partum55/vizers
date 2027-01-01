@@ -1,6 +1,7 @@
 //! From a figure to shapes: the limits of the axes, the room that words need, and then every line and letter.
 
 mod around;
+mod bars;
 mod bodies;
 mod draw;
 mod legend;

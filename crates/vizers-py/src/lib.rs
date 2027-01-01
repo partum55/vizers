@@ -218,7 +218,7 @@ impl Figure {
             "face" => {
                 ax.face = match value.is_none() {
                     true => None,
-                    false => Some(fixed(value)?).filter(|c| c.a > 0),
+                    false => Some(fixed(value)?),
                 }
             }
             "legend" => {
@@ -366,6 +366,12 @@ fn style_names() -> Vec<String> {
     built_in.chain(Style::own_names()).collect()
 }
 
+/// The names of matplotlib's styles that vizers has too.
+#[pyfunction]
+fn their_styles() -> Vec<&'static str> {
+    Style::their_names()
+}
+
 /// Where your own styles are.
 #[pyfunction]
 fn style_folders() -> Vec<PathBuf> {
@@ -391,6 +397,7 @@ fn _vizers(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(write_image, m)?)?;
     m.add_function(wrap_pyfunction!(read_image, m)?)?;
     m.add_function(wrap_pyfunction!(style_names, m)?)?;
+    m.add_function(wrap_pyfunction!(their_styles, m)?)?;
     m.add_function(wrap_pyfunction!(style_folders, m)?)?;
     m.add_function(wrap_pyfunction!(layout::mosaic, m)?)?;
     m.add_function(wrap_pyfunction!(animation::check_easing, m)?)?;

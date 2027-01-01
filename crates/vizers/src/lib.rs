@@ -42,10 +42,10 @@ pub use animation::{Animation, Film, Frame, Transition, frames};
 pub use arrow::{Arrow, Body, Tip, Way};
 pub use artists::{
     Across, Area, ArrowKey, Arrows, Artist, BarLabels, Bars, Bars3, Blend, Boxes, ColorBar, Common,
-    Contours, Endless, ErrorBars, Every, Ground, Guide, Heat, KeyGround, KeySide, Length, Levels,
-    Line, LineLabels, LineLook, Object, Panel, PanelShape, Patch, Patches, Pie, PieLabels, Pivot,
-    Pointer, Scatter, Scope, Segments, Shaded, Shades, Sheet, Side, Spot, Stems, Surface, Table,
-    TableCell, TablePlace, Text, Toward, Up, Violins, Wedge, WedgeWords, Wires,
+    Contours, Edge, Endless, ErrorBars, Every, Ground, Guide, Heat, KeyGround, KeySide, Length,
+    Levels, Line, LineLabels, LineLook, Object, Panel, PanelShape, Patch, Patches, Pie, PieLabels,
+    Pivot, Pointer, Scale, Scatter, Scope, Segments, Shaded, Shades, Sheet, Side, Spot, Stems,
+    Surface, Table, TableCell, TablePlace, Text, Toward, Up, Violins, Wedge, WedgeWords, Wires,
 };
 pub use axes::{Align, Axes, Cell, Corner, Inset, Places, Site};
 pub use axis::{Axis, Ticks};

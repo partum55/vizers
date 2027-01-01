@@ -18,6 +18,9 @@ use crate::value::Value;
 /// matplotlib's settings that vizers lacks or has no use for, each with what it is set to there.
 const LACKING: &str = include_str!("matplotlibrc");
 
+/// Styles by the names that matplotlib gave them.
+const NAMED: &str = include_str!("named.mplstyle");
+
 /// Settings that vizers takes, and that change nothing here. Some are about windows and programs that it does without, and
 /// the rest ask for what it does anyway: it makes room for words, cuts off nothing, and writes real minus signs.
 const IDLE: [&str; 43] = [
@@ -286,6 +289,13 @@ impl Settings {
                 return Ok(Some(lack));
             }
         }
+        // However it was written, it is read as a cycle, with colours that say what they are.
+        let value = match key {
+            "axes.prop_cycle" => {
+                Value::Cycle(value.cycle()?.into_iter().map(named_colors).collect())
+            }
+            _ => value,
+        };
         self.said.insert(key.into(), value);
         Ok(None)
     }
@@ -901,6 +911,13 @@ impl Style {
         names
     }
 
+    /// The names of the styles that code written for matplotlib asks for, such as `ggplot`. Each changes some colours and what is
+    /// behind the data.
+    pub fn their_names() -> Vec<&'static str> {
+        let heads = NAMED.lines().filter_map(|line| line.strip_prefix('['));
+        heads.filter_map(|line| line.strip_suffix(']')).collect()
+    }
+
     /// What is in the file of a style, by its path or its name.
     fn file(name: &str) -> Result<String> {
         if name.ends_with(".mplstyle") || name.contains(['/', '\\']) {
@@ -910,16 +927,21 @@ impl Style {
             .into_iter()
             .map(|folder| folder.join(format!("{name}.mplstyle")))
             .find(|path| path.is_file());
-        match found {
-            Some(path) => Ok(std::fs::read_to_string(path)?),
-            None => {
+        let theirs = || {
+            let after = NAMED.split_once(&format!("\n[{name}]\n"))?.1;
+            Some(after.split_once("\n[").map_or(after, |parts| parts.0))
+        };
+        match (found, theirs()) {
+            (Some(path), _) => Ok(std::fs::read_to_string(path)?),
+            (None, Some(text)) => Ok(text.into()),
+            (None, None) => {
                 let names: Vec<String> = Self::NAMES
                     .iter()
                     .map(|n| n.to_string())
                     .chain(Self::own_names())
                     .collect();
                 Err(Error::value(format!(
-                    "no style {name:?}: there are {}",
+                    "no style {name:?}: there are {}, and some of matplotlib's, such as ggplot",
                     names.join(", ")
                 )))
             }
@@ -946,6 +968,19 @@ impl Style {
         settings.style.name = stem.unwrap_or(name).into();
         Ok(settings.style)
     }
+}
+
+/// The colours of a cycle as `#348abd`, where a file has only `348ABD`.
+fn named_colors((name, mut values): (String, Vec<Value>)) -> (String, Vec<Value>) {
+    for value in values.iter_mut().filter(|_| name == "color") {
+        if let (Ok(text), Ok(color)) = (value.text(), value.color())
+            && text.len() == 6
+            && text.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            *value = color.into();
+        }
+    }
+    (name, values)
 }
 
 /// matplotlib's short names.
@@ -1089,5 +1124,18 @@ savefig.transparent: False
             assert!(!Settings::has(key), "{key}");
         }
         assert!(lacking().count() > 100);
+    }
+
+    #[test]
+    fn styles_that_matplotlib_named_are_whole() {
+        let names = Style::their_names();
+        assert!(names.len() > 20 && names.contains(&"ggplot"), "{names:?}");
+        for name in names {
+            let mut settings = Settings::new();
+            assert_eq!(settings.use_style(name).unwrap(), Vec::<String>::new());
+            assert_eq!(Style::named(name).unwrap().name, name);
+        }
+        let error = Style::named("gplot").unwrap_err().to_string();
+        assert!(error.contains("simple, dark, mono, minimal"), "{error}");
     }
 }

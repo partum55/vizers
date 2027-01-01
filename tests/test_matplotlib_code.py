@@ -153,6 +153,18 @@ fig, ax = plt.subplots()
 im = ax.imshow(np.diag(x), cmap='Blues', vmin=0, vmax=5, origin='lower', extent=[0, 1, 0, 1], aspect='auto')
 fig.colorbar(im, ax=ax, label='n', shrink=0.8, fraction=0.046, pad=0.04, ticks=[0, 5])
 """,
+    "bars at all sides": "fig, ax = plt.subplots(2, 2); [fig.colorbar(a.imshow(np.eye(3)), location=s, label='L') for a, s in "
+    "zip(ax.flat, ('left', 'right', 'top', 'bottom'))]",
+    "a bar in its own axes": "fig, (a, c) = plt.subplots(1, 2, width_ratios=[20, 1]); bar = fig.colorbar(a.imshow(np.eye(3)), cax=c); "
+    "bar.ax.set_ylabel('L', rotation=-90, va='bottom')",
+    "a bar for several": "fig, ax = plt.subplots(2, 2); im = [a.pcolormesh(np.eye(4)) for a in ax.flat][-1]; "
+    "fig.colorbar(im, ax=ax, shrink=.6); fig.colorbar(ax[0, 0].collections[0], ax=ax[0, :], location='top')",
+    "a bar alone": "fig, ax = plt.subplots("
+    "figsize=(6, 1)); fig.colorbar(plt.cm.ScalarMappable(plt.Normalize(5, 10), 'cool'), cax=ax, orientation='horizontal', label='Units')",
+    "a mappable for lines": "fig, ax = plt.subplots(); norm = plt.Normalize(0, 4); [ax.plot(x, k * x, color=plt.cm.viridis("
+    "norm(k))) for k in range(5)]; sm = plt.cm.ScalarMappable(norm=norm, cmap='viridis'); sm.set_array([]); fig.colorbar(sm, ax=ax)",
+    "behind the data": "ax = plt.gca(); ax.set_facecolor('#ff0000'); assert ax.get_facecolor() == (1, 0, 0, 1)",
+    "colours for kinds": "[plt.plot(x, x + k, color=plt.cm.tab10(k)) for k in range(10)]; assert len(plt.colormaps['Set2'].colors) == 8",
     "a smooth matrix": "plt.imshow(np.outer(x, x), interpolation='bilinear', cmap=plt.cm.viridis, alpha=.9); plt.matshow(np.eye(2))",
     "cells": "m = plt.pcolormesh(x, x, np.outer(x, x), shading='auto', cmap='RdBu_r', norm='linear'); plt.colorbar(m)",
     "cells with lines": "plt.pcolormesh(np.eye(4), edgecolors='k', linewidths=1)",
@@ -289,8 +301,7 @@ NOT_YET = {
     "a sketch": "plt.plot(x, x, marker='$a$')",
     "vertices of a table": "plt.table([['a']], edges='BRTL')",
     "gouraud": "plt.pcolormesh(x, x, np.eye(5), shading='gouraud')",
-    "a bar below": "plt.colorbar(plt.imshow(np.eye(3)), orientation='horizontal')",
-    "a bar of its own": "fig, ax = plt.subplots(1, 2); fig.colorbar(ax[0].imshow(np.eye(3)), cax=ax[1])",
+    "two bars": "im = plt.imshow(np.eye(3)); plt.colorbar(im); plt.colorbar(im)",
     "jet": "plt.imshow(np.eye(3), cmap='jet')",
     "streamplot": "plt.streamplot(x, x, np.ones((5, 5)), np.ones((5, 5)))",
     "log scale": "plt.plot(x, x); plt.yscale('log')",

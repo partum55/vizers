@@ -48,7 +48,7 @@ pub use line::{Every, Line};
 pub use patch::Patch;
 pub use patches::{Patches, Pointer};
 pub use pie::{Pie, PieLabels, Wedge, WedgeWords};
-pub use scale::{ColorBar, Shaded, Shades};
+pub use scale::{ColorBar, Edge, Scale, Shaded, Shades};
 pub use scatter::Scatter;
 pub use segments::Segments;
 pub use stems::Stems;
@@ -122,7 +122,12 @@ pub trait Artist: Object + Debug + Send + Sync {
         false
     }
 
-    /// The room that it needs beside the chart, such as for a colour bar.
+    /// The bar of its colours, if it has one.
+    fn bar(&self) -> Option<&ColorBar> {
+        None
+    }
+
+    /// The room that it needs beside the chart, such as for a colour bar. It is for the height of a bar that lies.
     fn side(&self, _style: &Style) -> f64 {
         0.0
     }

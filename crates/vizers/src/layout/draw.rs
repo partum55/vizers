@@ -4,7 +4,6 @@ use std::cell::OnceCell;
 
 use rayon::prelude::*;
 
-use super::around;
 use super::bodies::Bodies;
 use super::legend;
 use super::limits::Limits;
@@ -12,6 +11,7 @@ use super::measure::{
     Direct, Head, Measure, PAD, Page, SIDE_GAP, TICK_GAP, arrange, bar_label, end_label, line_ends,
     page_rect, stacked, title_gap, written,
 };
+use super::{around, bars};
 use crate::artists::{self, Bars, Common, Line, Text};
 use crate::axes::{Align, Axes, Site};
 use crate::color::{Color, Paint};
@@ -88,6 +88,7 @@ pub fn scenes(pages: &[Page], style: &Style) -> Vec<Scene> {
                 }
                 chart.draw(&mut shapes);
             }
+            bars::draw(figure, &charts, style, &mut shapes);
             let whole = Rect::new(0.0, 0.0, page.w, page.h);
             artists::on_figure(&figure.texts, style, whole, &mut shapes);
             Scene {
@@ -447,7 +448,7 @@ impl Chart<'_> {
                 .face
                 .filter(|_| self.space.is_flat() && !self.ax.hide_axes)
         };
-        self.ax.face.or_else(usual)
+        self.ax.face.or_else(usual).filter(|c| c.a > 0)
     }
 
     /// The colour that the data is seen on.
@@ -465,6 +466,11 @@ impl Chart<'_> {
             .position(|a| a.get::<Text>().is_some_and(|t| std::ptr::eq(t, text)))?;
         let places = self.texts.get_or_init(|| artists::places(self, all));
         places.get(i)?.as_ref()
+    }
+
+    /// The room that is taken left, above, right and below.
+    pub(super) fn margin(&self) -> [f64; 4] {
+        self.m.margin
     }
 
     /// Where the room under the chart ends.

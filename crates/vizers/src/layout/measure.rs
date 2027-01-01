@@ -4,8 +4,8 @@ use rayon::prelude::*;
 
 use super::around;
 use super::legend::{self, Block};
-use super::limits::Limits;
-use crate::artists::{Artist, Bars, Line};
+use super::{bars, limits::Limits};
+use crate::artists::{Artist, Bars, ColorBar, Line};
 use crate::axes::{Align, Axes, Cell, Site};
 use crate::axis::Ticks;
 use crate::color::Color;
@@ -489,6 +489,7 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64, agreed: Ag
     let below = shown.clone().map(|(_, a)| a.below(style, w));
     let below = below.fold(0.0, f64::max);
     let sides: Vec<(usize, f64)> = shown
+        .filter(|(_, a)| !a.bar().is_some_and(ColorBar::is_apart))
         .map(|(i, a)| (i, a.side(style)))
         .filter(|s| s.1 > 0.0)
         .collect();
@@ -530,6 +531,8 @@ struct Item {
     cell: Cell,
     /// Room that is needed left, above, right and below.
     margin: [f64; 4],
+    /// How much of that is for colour bars, at the outside.
+    beyond: [f64; 4],
 }
 
 impl Item {
@@ -548,8 +551,8 @@ struct Tracks {
     lines: Vec<f64>,
     /// Where the charts begin and end at each line.
     places: Vec<(f64, f64)>,
-    /// The room before each line.
-    before: Vec<f64>,
+    /// The room before each line that what is written needs, without that of colour bars.
+    written: Vec<f64>,
 }
 
 impl Tracks {
@@ -576,12 +579,13 @@ impl Tracks {
         lines.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
         let n = lines.len();
         let mut before = vec![0.0_f64; n];
-        let mut after = before.clone();
+        let (mut after, mut written) = (before.clone(), before.clone());
         before[0] = least[0];
         after[n - 1] = least[1];
         for item in items {
             let [first, last] = item.ends(direction).map(|l| Self::find(&lines, l));
             before[first] = before[first].max(item.margin[sides[0]]);
+            written[first] = written[first].max(item.margin[sides[0]] - item.beyond[sides[0]]);
             after[last] = after[last].max(item.margin[sides[1]]);
         }
         // What lies between two charts at each line: what is written there, and some distance.
@@ -615,7 +619,7 @@ impl Tracks {
             direction,
             lines,
             places,
-            before,
+            written,
         }
     }
 
@@ -627,9 +631,9 @@ impl Tracks {
         (first.0, last.1 - first.0)
     }
 
-    /// The room before the line at which it begins.
+    /// The room for what is written before the line at which it begins.
     fn room(&self, item: &Item) -> f64 {
-        self.before[Self::find(&self.lines, item.ends(self.direction)[0])]
+        self.written[Self::find(&self.lines, item.ends(self.direction)[0])]
     }
 }
 
@@ -870,6 +874,8 @@ struct Desk<'a> {
     rects: Vec<Vec<Rect>>,
     measures: Vec<Vec<Measure>>,
     heads: Vec<Vec<Head>>,
+    /// The room that colour bars need beyond what is written around each chart.
+    beyond: Vec<[f64; 4]>,
 }
 
 impl Desk<'_> {
@@ -913,15 +919,22 @@ impl Desk<'_> {
                 let (ax, m) = (&figure.axes[i], &self.measures[k][i]);
                 let mut margin = if ax.hidden { [0.0; 4] } else { m.margin };
                 margin[2] -= m.free;
+                let beyond = self.beyond.get(i).copied().unwrap_or_default();
+                (0..4).for_each(|side| margin[side] += beyond[side]);
                 let cell = match ax.place {
                     Site::Cell(cell) => cell,
                     _ => Cell::default(),
                 };
-                items.push(Item { cell, margin });
+                items.push(Item {
+                    cell,
+                    margin,
+                    beyond,
+                });
             }
             items.extend(panels.iter().map(|&i| Item {
                 cell: figure.panels[i].cell,
                 margin: [0.0; 4],
+                beyond: [0.0; 4],
             }));
             let spacing = match panel {
                 None => figure.spacing,
@@ -1043,7 +1056,16 @@ pub fn arrange(pages: &[Page], style: &Style, area: Rect) -> Vec<Laid> {
         rects: pages.iter().map(first).collect(),
         measures: Vec::new(),
         heads: Vec::new(),
+        beyond: Vec::new(),
     };
+    for (figure, _) in pages {
+        let room = bars::room(figure, style);
+        desk.beyond
+            .resize(desk.beyond.len().max(room.len()), [0.0; 4]);
+        for (most, own) in desk.beyond.iter_mut().flatten().zip(room.iter().flatten()) {
+            *most = most.max(*own);
+        }
+    }
     let most = desk.rects.iter().map(Vec::len).max().unwrap_or(0);
     // What fits depends on the size, and the size on what is written. Three rounds settle it.
     for _ in 0..3 {

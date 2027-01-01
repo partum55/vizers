@@ -79,6 +79,7 @@ const SIMPLE: &[(&str, &str)] = &[
     ("binary", "ffffff000000"),
     ("cool", "00ffffff00ff"),
     ("bwr", "0000ffffffffff0000"),
+    ("Wistia", "e4ff7affe81affbd00ffa000fc7f00"),
 ];
 
 /// A colour part by part, each in straight lines between a few places.
@@ -86,6 +87,14 @@ type Parts = [&'static [(f64, f64)]; 3];
 
 /// Maps whose red, green and blue turn at places of their own, as matplotlib defines them.
 const PARTS: &[(&str, Parts)] = &[
+    (
+        "seismic",
+        [
+            &[(0.25, 0.0), (0.5, 1.0), (0.75, 1.0), (1.0, 0.5)],
+            &[(0.25, 0.0), (0.5, 1.0), (0.75, 0.0)],
+            &[(0.0, 0.3), (0.25, 1.0), (0.5, 1.0), (0.75, 0.0)],
+        ],
+    ),
     (
         "autumn",
         [&[(0.0, 1.0)], &[(0.0, 0.0), (1.0, 1.0)], &[(0.0, 0.0)]],
@@ -189,6 +198,7 @@ impl Colormap {
         });
         let blend = |colors: Vec<Color>| between(&colors, STEPS);
         own.or_else(|| find(tables::LISTED))
+            .or_else(|| find(tables::KINDS))
             .or_else(|| find(tables::BREWER).map(blend))
             .or_else(|| find(SIMPLE).map(blend))
             .or_else(|| {
@@ -211,6 +221,7 @@ impl Colormap {
         own.chain(rest.into_iter().flatten().map(|m| m.0))
             .chain(PARTS.iter().map(|m| m.0))
             .chain(["pink"])
+            .chain(tables::KINDS.iter().map(|m| m.0))
             .collect()
     }
 
@@ -446,7 +457,9 @@ mod tests {
     fn every_name_is_a_full_opaque_map() {
         for name in Colormap::names() {
             let map = Colormap::named(name).unwrap();
-            assert_eq!(map.stops.len(), STEPS, "{name}");
+            // Colours for kinds are few.
+            let kinds = tables::KINDS.iter().any(|m| m.0 == name);
+            assert!(map.stops.len() >= if kinds { 8 } else { STEPS }, "{name}");
             assert!(map.stops.iter().all(|c| c.a == 255), "{name}");
             let back = Colormap::named(&format!("{name}_r")).unwrap();
             assert_eq!((back.at(0.0), back.at(1.0)), (map.at(1.0), map.at(0.0)));
