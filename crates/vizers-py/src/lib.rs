@@ -136,7 +136,10 @@ impl Figure {
                 let inside = place
                     .map(|(x, y)| Ok::<_, PyErr>((align(&x)?, align(&y)?)))
                     .transpose()?;
-                ax.legend = Some(Legend { inside });
+                ax.legend = Some(Legend {
+                    inside,
+                    ..Legend::default()
+                });
             }
             _ => return Err(PyValueError::new_err(format!("an axes has no {key:?}"))),
         }

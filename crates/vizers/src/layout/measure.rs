@@ -3,9 +3,10 @@
 use rayon::prelude::*;
 
 use super::around;
+use super::legend::{self, Block};
 use super::limits::Limits;
 use crate::artists::{Artist, Bars, Line};
-use crate::axes::{Axes, Cell, Legend};
+use crate::axes::{Axes, Cell};
 use crate::axis::{Axis, Ticks};
 use crate::figure::Figure;
 use crate::geom::Rect;
@@ -51,7 +52,8 @@ pub struct Measure {
     pub direct: Direct,
     pub title: Vec<text::Line>,
     pub label: [Option<text::Line>; 3],
-    pub legend: Vec<Vec<Entry>>,
+    /// The legend above the chart.
+    pub legend: Option<Block>,
     /// From the left edge of the chart to the far side of the label of `y`.
     pub beside: f64,
     /// Room between the chart and the words at the ticks of `x`.
@@ -66,36 +68,6 @@ pub struct Measure {
     free: f64,
 }
 
-/// A series in a legend.
-pub struct Entry {
-    pub line: text::Line,
-    pub artist: usize,
-    pub handle: f64,
-}
-
-impl Entry {
-    pub const GAP: f64 = 7.0;
-
-    pub fn width(&self) -> f64 {
-        self.handle + Self::GAP + self.line.width
-    }
-}
-
-pub fn entries(ax: &Axes, style: &Style) -> Vec<Entry> {
-    let named = ax
-        .artists
-        .iter()
-        .enumerate()
-        .filter(|(_, a)| a.common().is_named());
-    named
-        .map(|(artist, a)| Entry {
-            line: text::line(&a.common().label, style.text_size, Weight::Regular),
-            artist,
-            handle: a.sample_width(style.text_size),
-        })
-        .collect()
-}
-
 /// `across` says that the words stand beside each other, and not over each other.
 fn axis_ticks(
     axis: &Axis,
@@ -106,10 +78,10 @@ fn axis_ticks(
     style: &Style,
 ) -> Vec<Tick> {
     let (lo, hi) = limits.ends[i];
-    let size = style.text_size;
+    let size = axis.tick_font.points(style.text_size, style);
     let tick = |v: f64, words: &str| Tick {
         unit: limits.unit(i, v),
-        line: text::line(words, size, Weight::Regular),
+        line: axis.tick_font.line(words, size, Weight::Regular, style),
     };
     let named = |at: &[f64], words: &[String]| -> Vec<Tick> {
         at.iter()
@@ -159,20 +131,21 @@ fn axis_ticks(
     }
 }
 
-/// Breaks text into lines no wider than `width`, at spaces and where it says so.
-pub fn wrap(words: &str, size: f64, weight: Weight, width: f64) -> Vec<text::Line> {
+/// Breaks text into lines no wider than `width`, at spaces and where it says so, but not inside a formula.
+pub fn wrap(words: &str, size: f64, cut: impl Into<text::Cut>, width: f64) -> Vec<text::Line> {
+    let cut = cut.into();
     let mut lines = Vec::new();
     for part in words.lines() {
-        let mut row = text::line("", size, weight);
-        for word in part.split(' ') {
+        let mut row = text::line("", size, cut);
+        for word in text::parts(part) {
             let longer = if row.text.is_empty() {
-                word.into()
+                word.clone()
             } else {
                 format!("{} {word}", row.text)
             };
-            let next = text::line(&longer, size, weight);
+            let next = text::line(&longer, size, cut);
             if next.width > width && !row.text.is_empty() {
-                lines.push(std::mem::replace(&mut row, text::line(word, size, weight)));
+                lines.push(std::mem::replace(&mut row, text::line(&word, size, cut)));
             } else {
                 row = next;
             }
@@ -180,6 +153,12 @@ pub fn wrap(words: &str, size: f64, weight: Weight, width: f64) -> Vec<text::Lin
         lines.push(row);
     }
     lines
+}
+
+/// How high lines are over each other, each with the room that words take.
+pub fn stacked(lines: &[text::Line]) -> f64 {
+    let high = lines.iter().map(|l| l.over() + LINE * l.size() + l.fall);
+    high.sum()
 }
 
 /// The first and the last point of a line that can be seen, with what is written there.
@@ -278,15 +257,15 @@ fn direct(ax: &Axes, limits: &Limits, (w, h): (f64, f64), style: &Style) -> Dire
 }
 
 /// How high a tick label is when turned, and how far it goes to the left of its tick.
-fn turned(width: f64, degrees: f64, size: f64) -> (f64, f64) {
+fn turned(line: &text::Line, degrees: f64) -> (f64, f64) {
     let (sin, cos) = degrees.to_radians().sin_cos();
-    let height = width * sin.abs() + CAP * size * cos.abs();
+    let height = line.width * sin.abs() + line.high() * cos.abs();
     (
         height,
         if degrees == 0.0 || degrees.abs() > 80.0 {
-            width * cos.abs() / 2.0
+            line.width * cos.abs() / 2.0
         } else if sin > 0.0 {
-            width * cos
+            line.width * cos
         } else {
             0.0
         },
@@ -299,6 +278,18 @@ struct Agreed {
     direct: Option<Direct>,
     rotation: Option<f64>,
     scale: f64,
+}
+
+/// Between the title and what is under it.
+pub fn title_gap(ax: &Axes, style: &Style) -> f64 {
+    ax.title_gap
+        .unwrap_or(0.35 * ax.title_font.points(style.title_size, style))
+}
+
+/// How much room a name beside the chart takes across. It is turned to go up unless told otherwise.
+fn across(line: &text::Line, turn: Option<f64>) -> f64 {
+    let (sin, cos) = turn.unwrap_or(90.0).to_radians().sin_cos();
+    line.width * cos.abs() + line.high() * sin.abs()
 }
 
 fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64, agreed: Agreed) -> Measure {
@@ -357,8 +348,8 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64, agreed: Ag
     });
     let crowded = scale < SMALLEST;
     if flat && !crowded && scale < 1.0 && ax.x.rotation.is_none() {
-        ticks[0].iter_mut().for_each(|t| t.line.shrink(scale, 1.0));
-        ticks[1].iter_mut().for_each(|t| t.line.shrink(scale, 0.5));
+        ticks[0].iter_mut().for_each(|t| t.line.shrink(scale));
+        ticks[1].iter_mut().for_each(|t| t.line.shrink(scale));
     }
     let rotation =
         ax.x.rotation
@@ -366,32 +357,22 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64, agreed: Ag
             .unwrap_or(if crowded && flat { 35.0 } else { 0.0 });
 
     let label = [0, 1, 2].map(|i| {
-        let words = &ax.axis(i).label;
-        (!words.is_empty() && !ax.hide_axes && (flat || i < 3))
-            .then(|| text::line(words, size, Weight::Regular))
+        let axis = ax.axis(i);
+        (!axis.label.is_empty() && !ax.hide_axes && (flat || i < 3)).then(|| {
+            axis.label_font
+                .line(&axis.label, size, Weight::Regular, style)
+        })
     });
     let title = if ax.title.is_empty() {
         Vec::new()
     } else {
-        wrap(&ax.title, style.title_size, Weight::SemiBold, w)
+        let size = ax.title_font.points(style.title_size, style);
+        wrap(&ax.title, size, ax.title_font.cut(Weight::SemiBold), w)
     };
 
-    // The legend above, in as many rows as it takes.
-    let mut legend: Vec<Vec<Entry>> = Vec::new();
-    if matches!(ax.legend, Some(Legend { inside: None })) && direct != Direct::Lines {
-        let mut used = 0.0;
-        for entry in entries(ax, style) {
-            let more = entry.width() + 1.3 * size;
-            match legend.last_mut() {
-                Some(row) if used + entry.width() <= w => row.push(entry),
-                _ => {
-                    used = 0.0;
-                    legend.push(vec![entry]);
-                }
-            }
-            used += more;
-        }
-    }
+    // At the ends of lines stand their names, so that a legend would say them twice.
+    let named = direct == Direct::Lines && ax.legend.as_ref().is_some_and(|l| l.handles.is_none());
+    let legend = legend::above(ax, style, w).filter(|_| !named);
 
     let mut margin = [0.0_f64; 4];
     let (mut beside, mut drop) = (0.0, TICK_GAP);
@@ -405,14 +386,19 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64, agreed: Ag
     if flat {
         let widest = ticks[1].iter().map(|t| t.line.width).fold(0.0, f64::max);
         margin[0] = if widest > 0.0 { widest + TICK_GAP } else { 0.0 };
-        beside = margin[0] + (LINE + 0.2) * size;
+        // Between the numbers and the name beside them, which is turned.
+        let name = label[1]
+            .as_ref()
+            .map_or(CAP * size, |l| across(l, ax.y.label_turn));
+        let name = name + (LINE + 0.2 - CAP) * size + ax.y.label_gap;
+        beside = margin[0] + name;
         let down = |b: &Bars| b.height.iter().any(|h| *h < 0.0);
         if direct == Direct::Bars && ax.artists.iter().any(|a| a.get().is_some_and(down)) {
             drop += size;
         }
         let mut below: f64 = 0.0;
         for t in ticks[0].iter().filter(|t| t.line.width > 0.0) {
-            let (high, left) = turned(t.line.width, rotation, size);
+            let (high, left) = turned(&t.line, rotation);
             below = below.max(high + drop);
             margin[0] = margin[0].max(left - t.unit * w);
             let right = if rotation == 0.0 {
@@ -438,7 +424,7 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64, agreed: Ag
                         margin[2].max(label.width + size - (1.0 - limits.unit(0, last.0)) * w);
                     let start = text::line(&written(first.1, limits, 1), size, Weight::Regular);
                     margin[0] = margin[0].max(start.width + TICK_GAP - limits.unit(0, first.0) * w);
-                    beside = margin[0] + (LINE + 0.2) * size;
+                    beside = margin[0] + name;
                 }
             }
             Direct::Bars if sideways => {
@@ -457,11 +443,11 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64, agreed: Ag
         margin[1] = margin[1].max(
             ticks[1]
                 .iter()
-                .map(|t| CAP * size / 2.0 - (1.0 - t.unit) * h)
+                .map(|t| t.line.high() / 2.0 - (1.0 - t.unit) * h)
                 .fold(0.0, f64::max),
         );
-        if label[0].is_some() {
-            margin[3] += LINE * size + 0.2 * size;
+        if let Some(label) = &label[0] {
+            margin[3] += label.high() + (LINE + 0.2 - CAP) * size + ax.x.label_gap;
         }
         if label[1].is_some() {
             margin[0] = margin[0].max(beside);
@@ -489,11 +475,15 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64, agreed: Ag
         margin[2] =
             margin[2].max(SIDE_GAP) + sides.iter().map(|s| s.1 + SIDE_GAP).sum::<f64>() - SIDE_GAP;
     }
-    if !legend.is_empty() {
-        margin[1] += legend.len() as f64 * 1.45 * size + 0.35 * size;
+    if let Some((block, at)) = legend::inside(ax, style, (w, h)) {
+        let beyond = [-at.x, -at.y, at.x + block.w - w, at.y + block.h - h];
+        (0..4).for_each(|i| margin[i] = margin[i].max(beyond[i]));
+    }
+    if let Some(block) = &legend {
+        margin[1] += block.h + legend::UNDER * size;
     }
     if !title.is_empty() {
-        margin[1] += title.len() as f64 * LINE * style.title_size + 0.35 * style.title_size;
+        margin[1] += stacked(&title) + title_gap(ax, style);
     }
     Measure {
         ticks,

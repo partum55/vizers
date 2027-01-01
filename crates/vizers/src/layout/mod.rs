@@ -3,6 +3,7 @@
 mod around;
 mod bodies;
 mod draw;
+mod legend;
 mod limits;
 mod measure;
 
