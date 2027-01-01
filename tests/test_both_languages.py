@@ -68,7 +68,7 @@ def shapes():
     ax.set_aspect("equal")
     ax.add_patch(patches.Rectangle((0, 0), 3, 1.5, angle=20, label="a"))
     ax.add_patch(patches.Circle((5, 1), 1, fc="gold", ec="k", lw=2))
-    ax.add_patch(patches.Wedge((2, 4), 1.2, 30, 300, width=0.5, fc="crimson"))
+    ax.add_patch(patches.Wedge((2, 4), 1.2, 30, 300, width=0.5, color="crimson", alpha=0.8))
     ax.add_patch(patches.Arc((6, 4), 2, 1, theta1=0, theta2=200, ec="crimson", lw=2, ls="--"))
     ax.add_patch(patches.Polygon([(6, 2), (9, 2.5), (8, 3)], alpha=0.5))
     ax.set_xbound(-1, 8)

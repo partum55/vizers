@@ -29,9 +29,9 @@ class Patch(PatchState, Artist):
         self._make("nothing", (), given)
 
     def _make(self, kind, place, given):
+        # `color` is that of the inside, and of the line where there is one. A line on a see-through shape of its own colour would
+        # only be seen as a darker rim.
         look = take(type(self).__name__, given, self._keys)
-        if "color" in given:
-            look.setdefault("edge", given["color"])
         self._wait((kind, [float(v) for v in place]), look)
 
     def _put_outline(self, kind, place):
