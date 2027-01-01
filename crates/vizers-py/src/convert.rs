@@ -4,7 +4,7 @@ use pyo3::buffer::PyBuffer;
 use pyo3::exceptions::{PyOSError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
-use vizers::{Align, Color, Dash, Data, Error, Look, Marker, Paint, Style};
+use vizers::{Align, Color, Colormap, Dash, Data, Error, Look, Marker, Paint, Style};
 
 /// An error of the core as the exception that Python has for it.
 pub fn wrong(e: Error) -> PyErr {
@@ -136,6 +136,16 @@ pub fn style(value: &Bound<'_, PyAny>) -> PyResult<Style> {
             "marker_size" => style.marker_size = size(&v)?,
             "halo" => style.halo = size(&v)?,
             "bar_width" => style.bar_width = size(&v)?,
+            "colormap" => {
+                style.colormap = Colormap::named(&v.extract::<String>()?)
+                    .map_err(wrong)?
+                    .name
+            }
+            "diverging" => {
+                style.diverging = Colormap::named(&v.extract::<String>()?)
+                    .map_err(wrong)?
+                    .name
+            }
             _ => return Err(PyValueError::new_err(format!("a style has no {key:?}"))),
         }
     }
