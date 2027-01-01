@@ -46,6 +46,12 @@ impl Bars {
         Ok(self)
     }
 
+    /// A line around each bar, and its width in points.
+    pub fn edge(&mut self, color: Color, width: f64) -> &mut Self {
+        self.edge = Some((color, width));
+        self
+    }
+
     /// The width of all bars, in units of the axis.
     pub fn width(&mut self, width: f64) -> &mut Self {
         self.width = vec![width];
@@ -92,15 +98,19 @@ impl Bars {
 }
 
 impl Axes {
-    /// Bars of these heights, in the middle over `x`.
+    /// Bars of these heights, in the middle over `x`. One height does for all.
     pub fn bar(&mut self, x: impl Into<Data>, height: impl Into<Data>) -> Result<&mut Bars> {
-        let (x, height) = self.numbers(x.into(), height.into())?;
+        let x = x.into();
+        let height = height.into().for_all(x.len());
+        let (x, height) = self.numbers(x, height)?;
         Ok(self.add_bars(x, height))
     }
 
     /// Bars that lie, at `y` on the axis of names, from zero to `width`.
     pub fn barh(&mut self, y: impl Into<Data>, width: impl Into<Data>) -> Result<&mut Bars> {
-        let (width, y) = self.numbers(width.into(), y.into())?;
+        let y = y.into();
+        let width = width.into().for_all(y.len());
+        let (width, y) = self.numbers(width, y)?;
         let bars = self.add_bars(y, width);
         bars.sideways = true;
         Ok(bars)
@@ -112,7 +122,18 @@ impl Axes {
             Data::Numbers(data) => data,
             Data::Names(names) => names.iter().map(|n| self.x.place_of(n)).collect(),
         };
-        let histogram = histogram(&data, &bins, None, false)?;
+        self.hist_in(&data, &bins, None, false)
+    }
+
+    /// The same for the values in a range, and with `density` as parts of an area of 1.
+    pub fn hist_in(
+        &mut self,
+        data: &[f64],
+        bins: &Bins,
+        range: Option<(f64, f64)>,
+        density: bool,
+    ) -> Result<(Histogram, &mut Bars)> {
+        let histogram = histogram(data, bins, range, density)?;
         let bars = self.hist_bars(&histogram);
         Ok((histogram, bars))
     }
@@ -152,6 +173,10 @@ impl Artist for Bars {
 
     fn common_mut(&mut self) -> &mut Common {
         &mut self.common
+    }
+
+    fn has_own_color(&self) -> bool {
+        !self.colors.is_empty()
     }
 
     fn extent(&self, axis: usize, scope: Scope, extent: &mut Extent) {

@@ -1,4 +1,4 @@
-use super::group::{Row, edge, on};
+use super::group::{self, Row, edge, on};
 use super::{Artist, Common, Scope, common_setters, one_or_each, pick, same_length};
 use crate::axes::Axes;
 use crate::color::{Color, Paint};
@@ -19,6 +19,10 @@ pub struct Boxes {
     stats: Vec<Option<BoxStats>>,
     /// Where the boxes stand: 1, 2, ... at first.
     pub at: Vec<f64>,
+    /// Their names at the axis, in place of the numbers of their places.
+    pub names: Vec<String>,
+    /// Whether the axis has a mark for each of them.
+    pub ticks: bool,
     /// One for all or one for each, in units of the axis; empty for the width of the style.
     pub width: Vec<f64>,
     /// One for all or one for each.
@@ -70,6 +74,17 @@ impl Boxes {
         Ok(self)
     }
 
+    /// A name for each group, written at the axis.
+    pub fn names<S: Into<String>>(
+        &mut self,
+        names: impl IntoIterator<Item = S>,
+    ) -> Result<&mut Self> {
+        let names: Vec<String> = names.into_iter().map(Into::into).collect();
+        group::one_for_each_group(names.len(), self.groups.len())?;
+        self.names = names;
+        Ok(self)
+    }
+
     pub fn widths(&mut self, widths: Vec<f64>) -> Result<&mut Self> {
         one_or_each("widths", widths.len(), self.groups.len())?;
         self.width = widths;
@@ -112,6 +127,8 @@ impl Axes {
         let (width, colors, line_width, median_color, median_width) = Default::default();
         Ok(self.add(Boxes {
             at: (1..=groups.len()).map(|i| i as f64).collect(),
+            names: Vec::new(),
+            ticks: true,
             groups,
             whiskers,
             stats,
@@ -143,6 +160,18 @@ impl Artist for Boxes {
 
     fn common_mut(&mut self) -> &mut Common {
         &mut self.common
+    }
+
+    fn has_own_color(&self) -> bool {
+        !self.colors.is_empty()
+    }
+
+    fn group_ticks(&self, axis: usize) -> Vec<(f64, Option<String>)> {
+        if self.ticks {
+            self.row().ticks(axis, &self.names)
+        } else {
+            Vec::new()
+        }
     }
 
     fn extent(&self, axis: usize, _: Scope, extent: &mut Extent) {

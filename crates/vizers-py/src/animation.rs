@@ -3,10 +3,11 @@
 use pyo3::exceptions::{PyIndexError, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
-use vizers::{Bars, Easing, Format, Line, Scatter, Transition};
+use vizers::{Background, Bars, Easing, Format, Line, Scatter, Transition};
 
 use crate::Figure;
-use crate::convert::{fixed, style, wrong};
+use crate::artists::drop_ref;
+use crate::convert::{style, wrong};
 
 /// Frames with their times.
 #[pyclass(module = "vizers._vizers", frozen)]
@@ -92,17 +93,10 @@ impl Film {
         let mut film = self.0.clone();
         film.repeat = repeat;
         film.dpi = dpi.unwrap_or(film.dpi);
-        match background {
-            Some(b) if b.extract::<String>().is_ok_and(|b| b == "paper") => {
-                film.background(film.paper);
-            }
-            Some(b) => {
-                let color = fixed(b)?;
-                if color.a > 0 {
-                    film.background(color);
-                }
-            }
-            None => {}
+        match background.map_or(Ok(Background::Clear), crate::convert::background)? {
+            Background::Paper => drop_ref(film.background(film.paper)),
+            Background::Color(color) if color.a > 0 => drop_ref(film.background(color)),
+            _ => {}
         }
         let bytes = py.detach(|| film.to_bytes(format)).map_err(wrong)?;
         Ok(PyBytes::new(py, &bytes))

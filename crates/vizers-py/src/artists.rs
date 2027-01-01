@@ -3,7 +3,7 @@
 
 use pyo3::exceptions::PyIndexError;
 use pyo3::prelude::*;
-use vizers::{Artist, Bars, Histogram, Line, Marker, Scatter};
+use vizers::{Artist, Bars, Bins, Line, Marker, Scatter};
 
 use crate::convert::{Floats, Painted, Values, dash, fixed, paints, size, wrong};
 use crate::{Figure, added, fields, stats};
@@ -133,49 +133,46 @@ pub fn drop_ref<T>(_: &mut T) {}
 
 #[pymethods]
 impl Figure {
-    fn line(&mut self, ax: usize, x: Values, y: Values, own_color: bool) -> PyResult<usize> {
+    fn line(&mut self, ax: usize, x: Values, y: Values) -> PyResult<usize> {
         let ax = self.axes(ax)?;
         ax.plot(x.0, y.0).map_err(wrong)?;
-        Ok(added(ax, own_color))
+        Ok(added(ax))
     }
 
-    fn scatter(&mut self, ax: usize, x: Values, y: Values, own_color: bool) -> PyResult<usize> {
+    fn scatter(&mut self, ax: usize, x: Values, y: Values) -> PyResult<usize> {
         let ax = self.axes(ax)?;
         ax.scatter(x.0, y.0).map_err(wrong)?;
-        Ok(added(ax, own_color))
+        Ok(added(ax))
     }
 
-    fn bars(&mut self, ax: usize, x: Values, height: Values, own_color: bool) -> PyResult<usize> {
+    fn bars(&mut self, ax: usize, x: Values, height: Values) -> PyResult<usize> {
         let ax = self.axes(ax)?;
         ax.bar(x.0, height.0).map_err(wrong)?;
-        Ok(added(ax, own_color))
+        Ok(added(ax))
     }
 
-    fn bars_across(
-        &mut self,
-        ax: usize,
-        y: Values,
-        width: Values,
-        own_color: bool,
-    ) -> PyResult<usize> {
+    fn bars_across(&mut self, ax: usize, y: Values, width: Values) -> PyResult<usize> {
         let ax = self.axes(ax)?;
         ax.barh(y.0, width.0).map_err(wrong)?;
-        Ok(added(ax, own_color))
+        Ok(added(ax))
     }
 
+    /// Counts values into bins, as `numpy.histogram` does. Gives the counts, the edges, and the number of the bars.
     fn histogram(
         &mut self,
         ax: usize,
-        counts: Floats,
-        edges: Floats,
-        own_color: bool,
-    ) -> PyResult<usize> {
+        data: Floats,
+        bins: &Bound<'_, PyAny>,
+        range: Option<(f64, f64)>,
+        density: bool,
+    ) -> PyResult<(Vec<f64>, Vec<f64>, usize)> {
+        let bins = match bins.extract::<usize>() {
+            Ok(n) => Bins::Count(n),
+            Err(_) => Bins::Edges(bins.extract::<Floats>()?.0),
+        };
         let ax = self.axes(ax)?;
-        ax.hist_bars(&Histogram {
-            counts: counts.0,
-            edges: edges.0,
-        });
-        Ok(added(ax, own_color))
+        let (found, _) = ax.hist_in(&data.0, &bins, range, density).map_err(wrong)?;
+        Ok((found.counts, found.edges, added(ax)))
     }
 
     /// Sets one thing of an artist.

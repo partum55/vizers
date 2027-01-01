@@ -2,6 +2,7 @@
 
 use super::{Artist, pick};
 use crate::color::Color;
+use crate::error::{Error, Result};
 use crate::geom::Point;
 use crate::layout::{Chart, Extent, Place};
 use crate::scene::Stroke;
@@ -19,6 +20,12 @@ impl Row<'_> {
         at.sort_by(f64::total_cmp);
         let steps = at.windows(2).map(|w| w[1] - w[0]).filter(|d| *d > 0.0);
         steps.reduce(f64::min).unwrap_or(1.0)
+    }
+
+    /// The marks at an axis: the places of the groups with their names, if this is the axis that they stand on.
+    pub fn ticks(&self, axis: usize, names: &[String]) -> Vec<(f64, Option<String>)> {
+        let at = self.at.iter().enumerate().filter(|_| axis == self.axis());
+        at.map(|(i, at)| (*at, names.get(i).cloned())).collect()
     }
 
     /// The axis that the marks stand on.
@@ -57,6 +64,13 @@ impl Row<'_> {
         let place = |p: &[f64; 2]| self.place(chart, p[0], p[1], 0.0).map(|p| p.0);
         line.iter().filter_map(place).collect()
     }
+}
+
+pub(super) fn one_for_each_group(labels: usize, groups: usize) -> Result<()> {
+    if labels == groups {
+        return Ok(());
+    }
+    Err(Error::value(format!("{labels} labels for {groups} groups")))
 }
 
 /// The share of light that a colour gives back, and how far two of them are apart, as WCAG counts both.

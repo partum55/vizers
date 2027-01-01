@@ -61,7 +61,7 @@ impl Area {
 }
 
 impl Axes {
-    /// The area between two curves. The first takes the colour of the first line, the second that of the second, ..., so that
+    /// The area between two curves, of which one may be a number. The first takes the colour of the first line, the second that of the second, ..., so that
     /// a band goes with its line. It is see-through unless told otherwise.
     pub fn fill_between(
         &mut self,
@@ -69,8 +69,11 @@ impl Axes {
         low: impl Into<Data>,
         high: impl Into<Data>,
     ) -> Result<&mut Area> {
-        let (x, low) = self.numbers(x.into(), low.into())?;
-        let (_, high) = self.numbers(Data::Numbers(x.clone()), high.into())?;
+        let x = x.into();
+        let low = low.into().for_all(x.len());
+        let (x, low) = self.numbers(x, low)?;
+        let high = high.into().for_all(x.len());
+        let (_, high) = self.numbers(Data::Numbers(x.clone()), high)?;
         Ok(self.band(x, low, high, false))
     }
 
@@ -81,8 +84,11 @@ impl Axes {
         left: impl Into<Data>,
         right: impl Into<Data>,
     ) -> Result<&mut Area> {
-        let (left, y) = self.numbers(left.into(), y.into())?;
-        let (right, _) = self.numbers(right.into(), Data::Numbers(y.clone()))?;
+        let y = y.into();
+        let left = left.into().for_all(y.len());
+        let (left, y) = self.numbers(left, y)?;
+        let right = right.into().for_all(y.len());
+        let (right, _) = self.numbers(right, Data::Numbers(y.clone()))?;
         Ok(self.band(y, left, right, true))
     }
 
@@ -90,7 +96,7 @@ impl Axes {
         let common = Common {
             alpha: BAND,
             series: count(&self.artists, |a: &Area| !a.layer && a.color.is_none()),
-            ..self.common(1.0)
+            ..self.common_of_more(1.0)
         };
         self.next_series -= 1;
         let (only, steps, color, edge) = Default::default();
@@ -125,8 +131,9 @@ impl Axes {
         let blank = Data::Numbers(vec![0.0; x.len()]);
         let (x, _) = self.numbers(x, blank)?;
         let first = self.artists.len();
+        self.settle();
         for (i, pair) in edges.windows(2).enumerate() {
-            let common = self.common(1.0);
+            let common = self.common_of_more(1.0);
             let layer = self.band(x.clone(), pair[0].clone(), pair[1].clone(), false);
             (layer.common, layer.layer, layer.parted) = (common, true, i > 0);
         }
@@ -142,6 +149,10 @@ impl Artist for Area {
 
     fn common_mut(&mut self) -> &mut Common {
         &mut self.common
+    }
+
+    fn has_own_color(&self) -> bool {
+        self.layer && self.color.is_some()
     }
 
     fn extent(&self, axis: usize, _: Scope, extent: &mut Extent) {

@@ -50,6 +50,53 @@ impl Norm {
         }
     }
 
+    fn of(spread: Spread) -> Self {
+        Self {
+            spread,
+            ..Self::default()
+        }
+    }
+
+    /// Evenly for equal ratios. Numbers that are not over zero have no colour.
+    pub fn log() -> Self {
+        Self::of(Spread::Log)
+    }
+
+    /// Logarithmic both ways, and linear between `-threshold` and `threshold`. `scale` is matplotlib's `linscale`: how many
+    /// decades each half of the linear part is long, without the part of one that the curve takes below the threshold.
+    pub fn symlog(threshold: f64, scale: f64) -> Self {
+        Self::of(Spread::SymLog {
+            threshold,
+            linear: scale / 0.9,
+        })
+    }
+
+    /// `((v - min) / (max - min)).powf(gamma)`.
+    pub fn power(gamma: f64) -> Self {
+        Self::of(Spread::Power(gamma))
+    }
+
+    /// `center` is the middle of the map, and each side goes evenly to its end.
+    pub fn two_slopes(center: f64) -> Self {
+        Self::of(Spread::TwoSlope { center })
+    }
+
+    /// `center` is the middle of the map, and both sides are as steep.
+    pub fn centered(center: f64) -> Self {
+        Self::of(Spread::Centered { center })
+    }
+
+    /// One colour between each two neighbours of `edges`.
+    pub fn bands(edges: impl Into<Vec<f64>>) -> Self {
+        Self::of(Spread::Bands(edges.into()))
+    }
+
+    /// The same between these limits. `None` is taken from the data.
+    pub fn between(mut self, min: impl Into<Option<f64>>, max: impl Into<Option<f64>>) -> Self {
+        (self.min, self.max) = (min.into(), max.into());
+        self
+    }
+
     /// Takes the missing limits from the finite numbers in `data`. With none there, 0 and 1.
     pub fn fit(&self, data: impl IntoIterator<Item = f64>) -> Result<FittedNorm> {
         let positive = self.spread == Spread::Log;

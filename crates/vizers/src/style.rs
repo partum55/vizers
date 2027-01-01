@@ -1,6 +1,6 @@
 //! How a chart looks, apart from what it shows: plain data that is read while drawing.
 
-use crate::color::Color;
+use crate::color::{Color, Paint};
 use crate::error::{Error, Result};
 use crate::geom::{Path, Point};
 
@@ -92,6 +92,62 @@ impl Dash {
             Self::Custom(lengths) => lengths,
         };
         per_width.iter().map(|d| d * width).collect()
+    }
+}
+
+/// matplotlib's short way to say what a line looks like: `"r--o"` is red, dashed and has circles.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LineFormat {
+    pub color: Option<Paint>,
+    pub dash: Option<Dash>,
+    pub marker: Option<Marker>,
+}
+
+impl LineFormat {
+    /// The parts of a format as they are written: the colour, the line and the marker. Markers without a line are only markers.
+    /// A whole colour is a format too, such as `"steelblue"`.
+    pub fn split(text: &str) -> Result<[Option<&str>; 3]> {
+        if Paint::parse(text).is_ok() {
+            return Ok([Some(text), None, None]);
+        }
+        let [mut color, mut dash, mut marker] = [None; 3];
+        let mut rest = text;
+        while let Some(first) = rest.chars().next() {
+            let digits = |s: &str| s.bytes().take_while(u8::is_ascii_digit).count();
+            let line = ["--", "-.", "-", ":"]
+                .into_iter()
+                .find(|d| rest.starts_with(d));
+            let (part, len) = match (line, first) {
+                (Some(line), _) if dash.is_none() => (&mut dash, line.len()),
+                (_, 'C') if color.is_none() && digits(&rest[1..]) > 0 => {
+                    (&mut color, 1 + digits(&rest[1..]))
+                }
+                (_, 'b' | 'g' | 'r' | 'c' | 'm' | 'y' | 'k' | 'w') if color.is_none() => {
+                    (&mut color, 1)
+                }
+                (_, _) if marker.is_none() && "o.,sDd^v+xX*".contains(first) => (&mut marker, 1),
+                _ => {
+                    return Err(Error::value(format!(
+                        "{text:?} is not a format such as 'r--o'"
+                    )));
+                }
+            };
+            *part = Some(&rest[..len]);
+            rest = &rest[len..];
+        }
+        if marker.is_some() {
+            dash = dash.or(Some("none"));
+        }
+        Ok([color, dash, marker])
+    }
+
+    pub fn parse(text: &str) -> Result<Self> {
+        let [color, dash, marker] = Self::split(text)?;
+        Ok(Self {
+            color: color.map(Paint::parse).transpose()?,
+            dash: dash.map(Dash::parse).transpose()?,
+            marker: marker.map(Marker::parse).transpose()?,
+        })
     }
 }
 

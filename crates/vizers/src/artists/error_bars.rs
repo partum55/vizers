@@ -127,6 +127,10 @@ impl Artist for ErrorBars {
         &mut self.line.common
     }
 
+    fn has_own_color(&self) -> bool {
+        self.line.color.is_some()
+    }
+
     fn extent(&self, axis: usize, scope: Scope, extent: &mut Extent) {
         self.line.extent(axis, scope, extent);
         if let Some(Some(ends)) = self.ends.get(axis) {

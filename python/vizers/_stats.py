@@ -1,20 +1,7 @@
 """Statistical charts with matplotlib's names."""
 
 from ._artist import _ALIASES, Artist, BarContainer, Line2D, only, take
-from ._data import colors, many, numbers, parse_format, values
-
-
-def _flat(data):
-    if isinstance(data, str):
-        return [data]
-    data = values(data)
-    return data if isinstance(data, list) else data.reshape(-1)
-
-
-def _like(value, x):
-    """One number as many as there are in `x`."""
-    value = numbers(value)
-    return value.repeat(len(x)) if len(value) == 1 and len(x) != 1 else value
+from ._data import colors, flat, many, numbers, parse_format, values
 
 
 def _table(data):
@@ -49,10 +36,6 @@ def _sideways(orientation, vert):
     if orientation not in ("vertical", "horizontal"):
         raise ValueError("orientation is 'vertical' or 'horizontal'")
     return orientation == "horizontal"
-
-
-def _own(look):
-    return "color" in look and colors(look["color"])[1] is None
 
 
 def _props(name, given, keys):
@@ -176,27 +159,16 @@ _FLIERS = {"color": "outlier_color", "markerfacecolor": "outlier_color", "marker
 class Statistics:
     """The methods of `Axes` for statistical charts."""
 
-    def _group_ticks(self, axis, at, labels):
-        """Names the groups, beside those that are named already."""
-        known = self.__dict__.setdefault("_group_names", {}).setdefault(axis, {})
-        for place, label in zip(at, labels):
-            if labels is not at or place not in known:
-                known[place] = f"{place:g}" if labels is at else str(label)
-        self._set_ticks(axis, list(known), list(known.values()))
-
-    def _add_groups(self, kind, make, data, positions, widths, sideways, look, names, manage_ticks):
-        groups = _groups(data)
-        at = [float(v) for v in (range(1, len(groups) + 1) if positions is None else numbers(positions))]
-        if names is not None and len(names) != len(groups):
-            raise ValueError(f"{len(names)} labels for {len(groups)} groups")
-        index = make(self._index, groups, _own(look))
-        look |= {"at": numbers(at), "sideways": sideways}
+    def _add_groups(self, kind, make, groups, positions, widths, sideways, look, names, ticks):
+        look |= {"sideways": sideways, "ticks": bool(ticks)}
+        if positions is not None:
+            look["at"] = numbers(positions)
+        if names is not None:
+            look["names"] = [str(v) for v in names]
         if widths is not None:
             look["widths"] = numbers(widths)
-        artist = self._add(kind, index, look)
+        artist = self._add(kind, make(self._index, groups), look)
         artist._count = len(groups)
-        if manage_ticks and groups:
-            self._group_ticks(1 if sideways else 0, at, at if names is None else list(names))
         return artist
 
     def boxplot(
@@ -251,7 +223,7 @@ class Statistics:
         names = tick_labels if tick_labels is not None else labels
         sideways = _sideways(orientation, vert)
         core = self.figure._core
-        return self._add_groups(BoxPlot, core.boxes, x, positions, widths, sideways, look, names, manage_ticks)
+        return self._add_groups(BoxPlot, core.boxes, _groups(x), positions, widths, sideways, look, names, manage_ticks)
 
     def violinplot(
         self,
@@ -292,7 +264,9 @@ class Statistics:
             look["bandwidth"] = bw_method
         sideways = _sideways(orientation, vert)
         core = self.figure._core
-        return self._add_groups(ViolinPlot, core.violins, dataset, positions, widths, sideways, look, tick_labels, True)
+        return self._add_groups(
+            ViolinPlot, core.violins, _groups(dataset), positions, widths, sideways, look, tick_labels, True
+        )
 
     def errorbar(
         self,
@@ -325,17 +299,16 @@ class Statistics:
         if start < 0 or every < 1:
             raise ValueError("errorevery is a number over zero, or where to start and a number over zero")
         look |= {"every": (int(start), int(every)), "above": bool(barsabove)}
-        index = self.figure._core.error_bars(self._index, _flat(x), _flat(y), "color" in look)
+        index = self.figure._core.error_bars(self._index, flat(x), flat(y))
         return self._add(ErrorbarContainer, index, look)
 
     def _fill(self, name, x, low, high, where, interpolate, step, given, sideways):
         look = take(name, given, PolyCollection._keys)
-        x = _flat(x)
         if where is not None:
             look["only"] = ([bool(v) for v in where], bool(interpolate))
         if step is not None:
             look["steps"] = step
-        index = self.figure._core.area(self._index, x, _like(low, x), _like(high, x), sideways)
+        index = self.figure._core.area(self._index, flat(x), numbers(low), numbers(high), sideways)
         return self._add(PolyCollection, index, look)
 
     def fill_between(self, x, y1, y2=0, where=None, interpolate=False, step=None, **given):
@@ -354,7 +327,7 @@ class Statistics:
         paints = [None] * len(layers) if colors is None else list(colors)
         if layers and not paints:
             raise ValueError("colors is empty")
-        first = self.figure._core.stack(self._index, _flat(x), layers, baseline, colors is not None)
+        first = self.figure._core.stack(self._index, flat(x), layers, baseline)
         labels, artists = list(labels), []
         for i in range(len(layers)):
             one = dict(look)
@@ -362,7 +335,8 @@ class Statistics:
                 one["label"] = labels[i]
             if paints[i % len(paints)] is not None:
                 one["color"] = paints[i % len(paints)]
-            artists.append(self._add(PolyCollection, first + i, one))
+            artists.append(self._add_one(PolyCollection, first + i, one))
+        self.figure._core.settle(self._index)
         return artists
 
     def pie(
@@ -427,7 +401,8 @@ class Statistics:
             one = dict(props)
             if names:
                 one["label"] = names[i]
-            wedges.append(self._add(Wedge, first + i, one))
+            wedges.append(self._add_one(Wedge, first + i, one))
+        self.figure._core.settle(self._index)
         return PieContainer(wedges, names, shares)
 
     def barh(self, y, width, height=None, left=None, *, align="center", **given):
@@ -435,14 +410,12 @@ class Statistics:
         look = take("barh", given, BarContainer._keys)
         if align not in ("center", "edge"):
             raise ValueError("align is 'center' or 'edge'")
-        y = _flat(y)
-        width = _like(width, y)
         if height is not None:
             look["widths"] = numbers(height)
         if left is not None:
             look["bottom"] = numbers(left)
         look["from_edge"] = align == "edge"
-        return self._add(BarContainer, self.figure._core.bars_across(self._index, y, width, _own(look)), look)
+        return self._add(BarContainer, self.figure._core.bars_across(self._index, flat(y), numbers(width)), look)
 
     def step(self, x, y, *args, where="pre", **given):
         """A line that goes by steps: `where` is "pre", "post" or "mid", for where it jumps."""
@@ -469,8 +442,8 @@ class Statistics:
             linefmt = args.pop() if linefmt is None else linefmt
         if not 1 <= len(args) <= 2:
             raise TypeError("stem takes the heads, or the places and the heads")
-        heads = _flat(args[-1])
-        places = _flat(args[0]) if len(args) == 2 else numbers(range(len(heads)))
+        heads = flat(args[-1])
+        places = flat(args[0]) if len(args) == 2 else numbers(range(len(heads)))
         sideways = _sideways(orientation, None)
         look = {"bottom": float(bottom), "sideways": sideways, "label": label}
         if linefmt is not None:
@@ -493,7 +466,7 @@ class Statistics:
                 look["base"] = False
         if label is None:
             del look["label"]
-        index = self.figure._core.stems(self._index, places, heads, "color" in look)
+        index = self.figure._core.stems(self._index, places, heads)
         return self._add(StemContainer, index, look)
 
 

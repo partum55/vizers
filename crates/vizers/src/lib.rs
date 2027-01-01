@@ -21,6 +21,7 @@ mod matrix;
 mod norm;
 mod order;
 mod scene;
+mod setters;
 mod space;
 mod stat;
 mod style;
@@ -34,7 +35,7 @@ pub use artists::{
     Length, Levels, Line, LineLabels, Object, Pie, PieLabels, Pivot, Scatter, Scope, Shaded,
     Shades, Sheet, Side, Stems, Surface, Violins, Wedge, Wires,
 };
-pub use axes::{Align, Axes, Cell, Corner, Legend};
+pub use axes::{Align, Axes, Cell, Corner, Legend, Places};
 pub use axis::{Axis, Ticks};
 pub use backend::{Format, Image};
 pub use color::{Color, Paint};
@@ -43,7 +44,7 @@ pub use contour::{Curve, Grid};
 pub use data::{Bins, Data, Histogram, histogram};
 pub use easing::Easing;
 pub use error::{Error, Result};
-pub use figure::Figure;
+pub use figure::{Background, Figure, Output, Share};
 pub use geom::{Path, Point, Rect, Step};
 pub use layout::{Chart, Extent, FaceLook, Limits, MarkerLook, Marks, Place};
 pub use matrix::Matrix;
@@ -53,4 +54,4 @@ pub use space::{Camera, Placed, Space, View};
 pub use stat::{
     Bandwidth, Baseline, BoxStats, Steps, ViolinStats, Whiskers, box_stats, violin_stats,
 };
-pub use style::{Dash, Look, Marker, Style};
+pub use style::{Dash, LineFormat, Look, Marker, Style};

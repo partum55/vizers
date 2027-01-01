@@ -6,7 +6,7 @@ use super::around;
 use super::limits::Limits;
 use crate::artists::{Artist, Bars, Line};
 use crate::axes::{Axes, Cell, Legend};
-use crate::axis::{Axis, Ticks};
+use crate::axis::Ticks;
 use crate::figure::Figure;
 use crate::geom::Rect;
 use crate::space::View;
@@ -98,13 +98,14 @@ pub fn entries(ax: &Axes, style: &Style) -> Vec<Entry> {
 
 /// `across` says that the words stand beside each other, and not over each other.
 fn axis_ticks(
-    axis: &Axis,
+    ax: &Axes,
     limits: &Limits,
     i: usize,
     length: f64,
     across: bool,
     style: &Style,
 ) -> Vec<Tick> {
+    let axis = ax.axis(i);
     let (lo, hi) = limits.ends[i];
     let size = style.text_size;
     let tick = |v: f64, words: &str| Tick {
@@ -118,9 +119,14 @@ fn axis_ticks(
             .map(|(v, w)| tick(*v, w))
             .collect()
     };
+    let groups = ax.group_ticks(i);
     match &axis.ticks {
         Ticks::At(at) => named(at, &ticks::labels(at)),
         Ticks::Named(at, words) => named(at, words),
+        Ticks::Auto if !groups.is_empty() => {
+            let (at, words): (Vec<f64>, Vec<String>) = groups.into_iter().unzip();
+            named(&at, &words)
+        }
         Ticks::Auto if !axis.names.is_empty() => {
             // Where there are too many names, every second one, every third, ...
             let every = (size * LINE * (hi - lo).abs() / length).ceil().max(1.0) as usize;
@@ -312,14 +318,14 @@ fn measure(ax: &Axes, limits: &Limits, style: &Style, w: f64, h: f64, agreed: Ag
         Default::default()
     } else if flat {
         [
-            axis_ticks(&ax.x, limits, 0, w, true, style),
-            axis_ticks(&ax.y, limits, 1, h, false, style),
+            axis_ticks(ax, limits, 0, w, true, style),
+            axis_ticks(ax, limits, 1, h, false, style),
             Vec::new(),
         ]
     } else {
         // About how long the edges of the box are. Those of the floor go across or down, as the camera turns.
         let lengths = [0.85, 0.85, 0.6].map(|part| w.min(h) * part);
-        [0, 1, 2].map(|i| axis_ticks(ax.axis(i), limits, i, lengths[i], i < 2, style))
+        [0, 1, 2].map(|i| axis_ticks(ax, limits, i, lengths[i], i < 2, style))
     };
     if direct != Direct::No {
         ticks[usize::from(!sideways)].clear();

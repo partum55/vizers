@@ -85,7 +85,7 @@ def test_maps_of_ones_own():
     ]
     assert listed(float("nan"))[0] == 128 / 255 and listed.reversed()(-1)[0] == 1
     assert plt.cm.viridis == colors.colormaps["viridis"] == plt.get_cmap("viridis")
-    assert len(plt.get_cmap("viridis", 5)._colors) == 5
+    assert plt.get_cmap("viridis", 5).N == 5
     with pytest.raises(KeyError, match="azure"):
         colors.colormaps["jet"]
 
