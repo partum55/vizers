@@ -5,18 +5,20 @@ use std::sync::Mutex;
 
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
+use pyo3::types::PyDict;
 use vizers::{
-    Axis, AxisSide, Beyond, Calendar, Date, EdgeAt, Finder, Font, FontSize, Paint, Polar, Rhythm,
-    Round, Scale, Spine, TickMarks, TickWay, Ticks, Unit, View, Warp, Words, Writer, Writing, Zone,
+    Axis, AxisSide, Beyond, Calendar, Date, EdgeAt, Finder, Font, FontSize, GridLook, Often, Paint,
+    Polar, Rhythm, Round, Rule, Scale, Spine, TickMarks, TickWay, Ticks, Unit, View, Warp, Words,
+    Writer, Writing, Zone,
 };
 
 use crate::Figure;
-use crate::convert::{Floats, Painted, fixed, size, wrong};
+use crate::convert::{Floats, Painted, dash, fixed, size, wrong};
 
 /// What went wrong in a function of the person while the chart was drawn. The core can't know of Python's errors.
 static TROUBLE: Mutex<Option<PyErr>> = Mutex::new(None);
 
-fn note(e: PyErr) {
+pub fn note(e: PyErr) {
     if let Ok(mut trouble) = TROUBLE.lock() {
         trouble.get_or_insert(e);
     }
@@ -126,7 +128,53 @@ fn unit(name: &str) -> PyResult<Unit> {
     })
 }
 
-fn ticks(value: &Bound<'_, PyAny>) -> PyResult<Ticks> {
+fn often(name: &str) -> PyResult<Often> {
+    Ok(match name {
+        "year" => Often::Yearly,
+        "month" => Often::Monthly,
+        "week" => Often::Weekly,
+        "day" => Often::Daily,
+        "hour" => Often::Hourly,
+        "minute" => Often::Minutely,
+        "second" => Often::Secondly,
+        _ => return Err(PyValueError::new_err(format!("nothing is every {name:?}"))),
+    })
+}
+
+/// A rule comes as its step and a dict of what it chooses.
+fn rule(value: &Bound<'_, PyAny>) -> PyResult<Rule> {
+    let mut rule = Rule {
+        often: often(&part::<String>(value, 1)?)?,
+        ..Rule::default()
+    };
+    for (key, v) in value.get_item(2)?.cast::<PyDict>()? {
+        match key.extract::<String>()?.as_str() {
+            "every" => rule.every = v.extract()?,
+            "months" => rule.months = v.extract()?,
+            "month_days" => rule.month_days = v.extract()?,
+            "year_days" => rule.year_days = v.extract()?,
+            "weeks" => rule.weeks = v.extract()?,
+            "weekdays" => rule.weekdays = v.extract()?,
+            "easter" => rule.easter = v.extract()?,
+            "hours" => rule.hours = v.extract()?,
+            "minutes" => rule.minutes = v.extract()?,
+            "seconds" => rule.seconds = v.extract()?,
+            "places" => rule.places = v.extract()?,
+            "week_start" => rule.week_start = v.extract()?,
+            "from" => rule.from = v.extract()?,
+            "until" => rule.until = v.extract()?,
+            "count" => rule.count = v.extract()?,
+            key => {
+                return Err(PyValueError::new_err(format!(
+                    "rules of dates have no {key:?}"
+                )));
+            }
+        }
+    }
+    Ok(rule)
+}
+
+pub fn ticks(value: &Bound<'_, PyAny>) -> PyResult<Ticks> {
     if value.is_callable() {
         let f = callable(value)?;
         return Ok(Ticks::Custom(Finder::new(move |lo, hi| {
@@ -166,6 +214,13 @@ fn ticks(value: &Bound<'_, PyAny>) -> PyResult<Ticks> {
             parts: part::<Floats>(&all, 2)?.0,
             most: part(&all, 3)?,
         },
+        "mirrored" => Ticks::Mirrored {
+            base: number(&all, 1)?,
+            parts: part::<Floats>(&all, 2)?.0,
+            linear: number(&all, 3)?,
+            most: part(&all, 4)?,
+        },
+        "rule" => Ticks::Rule(Box::new(rule(&all)?)),
         "dates" => Ticks::Dates(Rhythm {
             only: part(&all, 3)?,
             weekdays: part(&all, 4)?,
@@ -270,7 +325,18 @@ fn marks(marks: &mut TickMarks, key: &str, value: &Bound<'_, PyAny>) -> PyResult
     Ok(true)
 }
 
-fn font(font: &mut Font, key: &str, value: &Bound<'_, PyAny>) -> PyResult<bool> {
+fn grid(look: &mut GridLook, key: &str, value: &Bound<'_, PyAny>) -> PyResult<bool> {
+    match key {
+        "color" => look.color = Some(value.extract::<Painted>()?.0),
+        "alpha" => look.alpha = value.extract()?,
+        "width" => look.width = Some(size(value)?),
+        "dash" => look.dash = Some(dash(value)?),
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+pub fn font(font: &mut Font, key: &str, value: &Bound<'_, PyAny>) -> PyResult<bool> {
     match key {
         "color" => font.color = Some(value.extract::<Painted>()?.0),
         "size" => {
@@ -290,6 +356,8 @@ pub fn set(axis: &mut Axis, key: &str, value: &Bound<'_, PyAny>) -> PyResult<boo
         return match of {
             "marks" => marks(&mut axis.marks, key, value),
             "minor_marks" => marks(&mut axis.minor_marks, key, value),
+            "grid_look" => grid(&mut axis.grid_look[0], key, value),
+            "minor_grid_look" => grid(&mut axis.grid_look[1], key, value),
             "numbers" => font(&mut axis.tick_font, key, value),
             "label" => font(&mut axis.label_font, key, value),
             _ => Ok(false),
@@ -329,6 +397,7 @@ fn edge(edge: &mut Spine, key: &str, value: &Bound<'_, PyAny>) -> PyResult<()> {
             });
         }
         "width" => edge.width = Some(size(value)?),
+        "bounds" => edge.bounds = value.extract()?,
         "at" => {
             let (name, at): (String, f64) = value.extract()?;
             edge.at = match name.as_str() {
@@ -437,6 +506,11 @@ impl Figure {
             .into_iter()
             .map(|m| (m.value, m.words, m.minor))
             .collect())
+    }
+
+    /// Where names stand on an axis. Those that are new to it come after the others.
+    fn name_places(&mut self, ax: usize, axis: usize, names: Vec<String>) -> PyResult<Vec<f64>> {
+        Ok(self.axis(ax, axis)?.place(names.into()))
     }
 
     /// The name of the scale of an axis, and whether it has dates.

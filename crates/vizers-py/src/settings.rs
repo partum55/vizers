@@ -102,4 +102,31 @@ impl Settings {
             .map(|(key, value)| Ok((key, told(py, value)?)))
             .collect()
     }
+
+    /// The same for a title.
+    fn titles_since<'py>(
+        &self,
+        py: Python<'py>,
+        before: &Self,
+    ) -> PyResult<Vec<(&'static str, Bound<'py, PyAny>)>> {
+        let (now, then) = (&self.0.style, &before.0.style);
+        let changed = [
+            (
+                "loc",
+                "axes.titlelocation",
+                now.title_align != then.title_align,
+            ),
+            ("pad", "axes.titlepad", now.title_gap != then.title_gap),
+            ("y", "axes.titley", now.title_y != then.title_y),
+            (
+                "fontsize",
+                "axes.titlesize",
+                now.title_size != then.title_size,
+            ),
+        ];
+        let changed = changed.into_iter().filter(|c| c.2);
+        changed
+            .map(|(key, name, _)| Ok((key, told(py, self.0.get(name).map_err(wrong)?)?)))
+            .collect()
+    }
 }

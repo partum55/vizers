@@ -25,7 +25,8 @@ pub struct Block {
     title: Option<(text::Line, Point)>,
     pub w: f64,
     pub h: f64,
-    size: f64,
+    /// Of a sample.
+    high: f64,
     /// Between a sample and its name.
     beside: f64,
 }
@@ -118,6 +119,7 @@ impl Block {
             rows,
             columns,
             sample,
+            high,
             beside,
             around,
         } = legend.spacing;
@@ -205,6 +207,9 @@ impl Block {
                 row.iter().map(|&i| f(&entries[i].line)).fold(0.0, f64::max)
             };
             let (rise, fall) = (of_row(|l| l.rise), of_row(|l| l.fall));
+            // High samples go as far over the words as under them.
+            let more = high.map_or(0.0, |h| ((h * size - rise - fall) / 2.0).max(0.0));
+            let (rise, fall) = (rise + more, fall + more);
             for &i in row {
                 entries[i].at.y = y + rise;
             }
@@ -223,7 +228,7 @@ impl Block {
             title,
             w: right + pad,
             h: bottom + pad,
-            size,
+            high: high.unwrap_or(text::CAP) * size,
             beside,
         })
     }
@@ -253,15 +258,20 @@ impl Block {
                 .opacity
                 .or(usual.opacity)
                 .unwrap_or(if own.is_some() { 1.0 } else { 0.85 });
+            let frame = Rect::new(at.x, at.y, self.w, self.h);
+            if let Some(shadow) = legend.shadow {
+                let [right, up] = shadow.by;
+                let under = Rect::new(frame.x + right, frame.y - up, frame.w, frame.h);
+                let color = shadow.color.map_or(style.ink, |paint| style.color(paint));
+                let color = color.fade(shadow.alpha);
+                out.push(Shape::filled(Path::rect(under), color));
+            }
             out.push(Shape {
                 stroke: edge.map(|c| Stroke {
                     round: true,
                     ..Stroke::solid(c, 1.0)
                 }),
-                ..Shape::filled(
-                    Path::rect(Rect::new(at.x, at.y, self.w, self.h)),
-                    fill.fade(opacity),
-                )
+                ..Shape::filled(Path::rect(frame), fill.fade(opacity))
             });
         }
         if let Some((line, from)) = &self.title {
@@ -277,7 +287,7 @@ impl Block {
                 color,
             );
         }
-        let high = text::CAP * self.size;
+        let high = self.high;
         for entry in &self.entries {
             let p = Point::new(at.x + entry.at.x, at.y + entry.at.y);
             // Beside the middle of a name with several lines.
@@ -319,6 +329,11 @@ impl Block {
     /// The room that it needs left of the charts, above, right of and below them, if it does not lie on them.
     pub fn sides(&self, legend: &Legend, size: f64) -> [f64; 4] {
         let (wide, high) = (self.w + 1.3 * size, self.h + 0.9 * size);
+        if let (Some(edge), None) = (legend.outside, legend.anchor) {
+            let mut sides = [0.0; 4];
+            sides[edge.index()] = if edge.is_upright() { wide } else { high };
+            return sides;
+        }
         match (legend.inside, legend.anchor) {
             (None, _) | (Some((Align::Center, Align::Left)), None) => [0.0, high, 0.0, 0.0],
             (Some((Align::Right, Align::Center)), None) => [0.0, 0.0, wide, 0.0],

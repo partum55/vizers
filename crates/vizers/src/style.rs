@@ -5,6 +5,7 @@ use crate::color::{Color, Paint};
 use crate::error::{Error, Result};
 use crate::font::Font;
 use crate::geom::{Path, Point};
+use crate::sketch::Sketch;
 use crate::value::Value;
 
 /// The look of all charts in a figure.
@@ -41,12 +42,18 @@ pub struct Style {
     /// The name of the [`Colormap`](crate::Colormap) for numbers, and of the one for numbers about a middle.
     pub colormap: String,
     pub diverging: String,
+    /// Of contour lines below zero, where all lines have one colour.
+    pub negative_dash: Dash,
+    /// Lines as if drawn by hand.
+    pub sketch: Option<Sketch>,
     /// The letters, where they differ from what the sizes above give.
     pub fonts: Fonts,
     /// Where the titles of charts are, unless they say it themselves.
     pub title_align: Align,
     /// Points under the title of a chart.
     pub title_gap: Option<f64>,
+    /// How high titles are, as a part of their chart; `None` puts them above all that is written there.
+    pub title_y: Option<f64>,
     pub frame: Border,
     /// Behind the data of each chart.
     pub face: Option<Color>,
@@ -603,6 +610,9 @@ impl Style {
             fonts: Fonts::default(),
             title_align: Align::Left,
             title_gap: None,
+            title_y: None,
+            negative_dash: Dash::Dashed,
+            sketch: None,
             frame: Border::default(),
             face: None,
             grid_width: 1.0,

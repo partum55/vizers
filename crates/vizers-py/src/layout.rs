@@ -58,6 +58,11 @@ impl Figure {
 
 #[pymethods]
 impl Figure {
+    /// Puts the names of the axes of these charts on one line: of `x` (0) in each row, and of `y` (1) in each column.
+    fn align_names(&mut self, axis: usize, charts: Vec<usize>) {
+        self.0.aligned.push((axis, charts));
+    }
+
     /// Another chart in a grid.
     #[pyo3(signature = (place, panel=None))]
     fn add_cell(&mut self, place: Cell, panel: Option<usize>) -> PyResult<usize> {
@@ -77,9 +82,25 @@ impl Figure {
     }
 
     /// Frames the part of the chart under it that an inset shows.
-    fn mark_inset(&mut self, ax: usize, marked: bool) -> PyResult<()> {
+    #[pyo3(signature = (ax, marked, color=None, alpha=None, width=None))]
+    fn mark_inset(
+        &mut self,
+        ax: usize,
+        marked: bool,
+        color: Option<Bound<'_, PyAny>>,
+        alpha: Option<f64>,
+        width: Option<f64>,
+    ) -> PyResult<()> {
+        let muted = self.0.style.muted;
+        let color = color.map(|c| fixed(&c)).transpose()?;
+        let color = match alpha {
+            Some(alpha) => Some(color.unwrap_or(muted).fade(alpha)),
+            None => color,
+        };
         match &mut self.axes(ax)?.place {
-            Site::Inset(Inset { marked: m, .. }) => *m = marked,
+            Site::Inset(Inset {
+                marked: m, look, ..
+            }) => (*m, look.color, look.width) = (marked, color, width),
             _ => return Err(PyValueError::new_err("this chart lies over no other")),
         }
         Ok(())
@@ -121,6 +142,15 @@ impl Figure {
             .map_err(wrong)
     }
 
+    /// Another place for a panel, with all that is in it.
+    #[pyo3(signature = (panel, place, parent=None))]
+    fn move_panel(&mut self, panel: usize, place: Cell, parent: Option<usize>) -> PyResult<()> {
+        self.0
+            .move_panel(panel, parent, cell(place)?)
+            .map_err(wrong)?;
+        Ok(())
+    }
+
     /// Sets one thing of a panel, or of the figure itself.
     #[pyo3(signature = (panel, key, value))]
     fn set_panel(
@@ -153,6 +183,19 @@ impl Figure {
                 }
                 self.spacing(panel)?.around = around;
             }
+            "outside" => {
+                let [left, top, right, bottom]: [f64; 4] = value.extract()?;
+                let all = [left, top, right, bottom];
+                if !(left + right < 1.0 && top + bottom < 1.0 && all.iter().all(|v| *v >= 0.0)) {
+                    return Err(PyValueError::new_err(
+                        "a part of the page is from 0 to 1, left less than right, and bottom less than top",
+                    ));
+                }
+                self.spacing(panel)?.outside = all;
+            }
+            "apart" => self.spacing(panel)?.apart = value.extract()?,
+            "spread" => self.spacing(panel)?.spread = value.extract()?,
+            "edge" => self.spacing(panel)?.edge = value.extract()?,
             "face" => {
                 let face = match value.extract::<String>() {
                     _ if value.is_none() => None,

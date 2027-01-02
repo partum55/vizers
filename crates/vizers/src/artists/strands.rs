@@ -26,6 +26,9 @@ pub struct Strands {
     pub head: Option<f64>,
     /// How long the lines across both ends are, in points.
     pub cap: f64,
+    /// The ends, first and last, where a line has an arrow in place of a cap: an error that is only a limit. Empty for none, or
+    /// one for each line.
+    pub tips: Vec<[bool; 2]>,
     /// Of those lines; `None` is as wide as the others.
     pub cap_width: Option<f64>,
     /// What the axes go by in place of the lines, if it is not all of them.
@@ -46,6 +49,7 @@ impl Strands {
             dash: Dash::Solid,
             head: None,
             cap: 0.0,
+            tips: Vec::new(),
             cap_width: None,
             places: Default::default(),
             common,
@@ -314,6 +318,16 @@ impl Artist for Strands {
             let stroke = self.stroke(chart, i);
             if let (Some(head), [from, to]) = (self.head, line.as_slice()) {
                 marks.arrow(chart, *from, *to, head, &stroke);
+                continue;
+            }
+            let tips = self.tips.get(i).copied().unwrap_or_default();
+            if let (true, [from, to]) = (tips != [false; 2], line.as_slice()) {
+                if tips[0] {
+                    marks.arrow(chart, *to, *from, 0.6, &stroke);
+                }
+                if tips[1] {
+                    marks.arrow(chart, *from, *to, 0.6, &stroke);
+                }
                 continue;
             }
             marks.line(chart, line, &stroke);

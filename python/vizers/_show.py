@@ -61,12 +61,27 @@ def _ids(figures):
 def open_windows(figures):
     """Opens a window for each figure, or shows what it is by now in the one that it has."""
     for number, figure in _ids(figures).items():
+        figure._events.drawn()
         moves = figure._animation
         if moves is None:
+            figure._ready()
             _vizers.show_figure(number, _name(figure), figure._core)
         elif number not in _open:
             _vizers.show_frames(number, _name(figure), moves._timed(), moves._repeat, moves._playing)
+        _vizers.listen_to_window(number, figure._events.wants_window())
         _open.add(number)
+
+
+def _tell(number, figure, event):
+    """Calls the functions that want to know of something in a window, and shows what they changed."""
+    moves = figure._animation
+    played = moves is not None and moves._playing
+    figure._events.done(*event)
+    if moves is None:
+        if figure._events.wants(event[0]):
+            _vizers.show_figure(number, _name(figure), figure._core)
+    elif moves._playing != played:
+        _vizers.play_window(number, moves._playing)
 
 
 def run(figures, seconds=None):
@@ -76,12 +91,16 @@ def run(figures, seconds=None):
     while True:
         left = 0.1 if end is None else min(0.1, max(end - time.monotonic(), 0))
         busy = _vizers.run_windows(left)  # in short turns, so that Ctrl+C is heard
+        for number, *event in _vizers.window_events():
+            if number in ids:
+                _tell(number, ids[number], event)
         for number, seen in _vizers.closed_windows():
             _open.discard(number)
             if number in ids:
                 closed.append(ids[number])
                 if ids[number]._animation is None:
                     ids[number]._core.look_as(seen)
+                ids[number]._events.tell("close_event")
         if end is not None and time.monotonic() >= end:
             return closed
         if not busy:

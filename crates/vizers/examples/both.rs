@@ -6,9 +6,10 @@
 use std::f64::consts::PI;
 
 use vizers::{
-    Animation, Axes, Baseline, Bins, Camera, Color, Colormap, Dash, Date, Easing, Every, Figure,
-    Levels, LineLabels, Marker, Matrix, Norm, Output, Paint, Patch, Pie, Result, Rhythm, Scale,
-    Shaded, Share, Side, Steps, Style, Ticks, Transition, Unit, Warp, Words, Writing,
+    Affine, Animation, Arrow, Axes, Baseline, Bins, Camera, Color, Colormap, DartSizes, Dash, Date,
+    Easing, Every, Figure, Levels, LineLabels, Link, Marker, Matrix, Norm, Output, Paint, Patch,
+    Pie, Rect, Result, Rhythm, Scale, Shaded, ShapeUnit, Shapes, Share, Side, Steps, Style,
+    Surround, Ticks, Transition, Unit, Warp, Words, Writing,
 };
 
 type Chart = fn() -> Result<Figure>;
@@ -158,6 +159,50 @@ const CHARTS: &[(&str, Chart)] = &[
             ax.legend();
             Ok(())
         })
+    }),
+    ("outlines", || {
+        let mut figure = Figure::subplots(1, 2);
+        let ax = figure.ax(0);
+        let (red, gold) = (Color::parse("crimson")?, Color::parse("gold")?);
+        ax.set_xlim(0.0, 1.0);
+        ax.set_ylim(0.0, 1.0);
+        ax.add_patch(Patch::ring([0.25, 0.75], [0.2, 0.1], 0.05).turned(30.0, [0.25, 0.75]));
+        let sizes = DartSizes {
+            shaft: 0.05,
+            head: 0.15,
+            long: 0.1,
+            head_inside: true,
+            ..DartSizes::default()
+        };
+        ax.add_patch(Patch::dart([0.1, 0.2], [0.5, 0.2], sizes))
+            .color(gold);
+        let bow = Arrow {
+            gaps: [0.0; 2],
+            color: Some(red.into()),
+            ..Arrow::parse("-|>", "arc3,rad=0.3", 20.0)?
+        };
+        ax.add_link(Link::between([0.1, 0.9], [0.9, 0.5]))
+            .arrow(bow);
+        let around = Surround::parse("round4,pad=0.1")?;
+        let outline = around.outline(Rect::new(0.6, 0.7, 0.2, 0.1), 1.0, false);
+        ax.add_patch(Patch::new(outline)).color(red).id("box");
+        let ax = figure.ax(1);
+        ax.see_through = true;
+        let triangle = Patch::regular([0.0; 2], 3, 1.0).outline;
+        let shapes = ax.add_shapes(Shapes::new(vec![triangle]));
+        let size = |area: f64| {
+            let r = (area / PI).sqrt();
+            Affine([r, 0.0, 0.0, r, 0.0, 0.0])
+        };
+        shapes.turns = vec![size(400.0), size(900.0)];
+        shapes.unit = Some(ShapeUnit::Points);
+        shapes
+            .places(vec![[1.0, 1.0], [2.0, 3.0], [3.0, 2.0]])
+            .color(red)
+            .edge(Color::hex(0), 1.0);
+        ax.set_xlim(0.0, 4.0);
+        ax.set_ylim(0.0, 4.0);
+        Ok(figure)
     }),
     ("markers", || {
         one(|ax| {

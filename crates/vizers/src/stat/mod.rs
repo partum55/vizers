@@ -14,7 +14,7 @@ pub use bins::{
     BinRule, Counting, Cumulative, HexBins, Histogram2, Histograms, hex_bins, histogram2,
     histograms, shares_up_to,
 };
-pub use boxes::{BoxStats, Whiskers, box_stats, median_again};
+pub use boxes::{BoxRule, BoxStats, Whiskers, box_stats};
 pub use fill::between;
 pub use lines::{Steps, error_ends};
 pub use pie::{arc, wedges};

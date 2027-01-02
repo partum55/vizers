@@ -7,7 +7,6 @@ use crate::color::Color;
 use crate::geom::{Path, Point, Rect};
 use crate::scene::{Shape, Stroke};
 use crate::space::{Disc, Polar, Space};
-use crate::style::Dash;
 use crate::text::{CAP, LINE, Line};
 
 /// Between the circle and the angles around it.
@@ -154,7 +153,6 @@ impl Chart<'_> {
             let Some(color) = self.style.grid.or(faint) else {
                 continue;
             };
-            let mut path = Path::new();
             let line = |path: &mut Path, unit: f64| {
                 path.extend(if i == 0 {
                     Path::segment(disc.at(unit, 0.0), disc.at(unit, 1.0))
@@ -162,21 +160,17 @@ impl Chart<'_> {
                     disc.arc(0.0, 1.0, unit)
                 });
             };
-            if axis.grid.unwrap_or(!covered) {
-                let inside = self.m.ticks[i].iter().filter(|t| i == 0 || t.unit > 1e-9);
+            let rows = [
+                (&self.m.minor[i], axis.minor_grid),
+                (&self.m.ticks[i], axis.grid.unwrap_or(!covered)),
+            ];
+            for ((ticks, wanted), look) in rows.into_iter().zip(axis.grid_look.iter().rev()) {
+                let mut path = Path::new();
+                let inside = ticks.iter().filter(|t| wanted && (i == 0 || t.unit > 1e-9));
                 inside.for_each(|t| line(&mut path, t.unit));
-            }
-            if axis.minor_grid {
-                self.m.minor[i].iter().for_each(|t| line(&mut path, t.unit));
-            }
-            if !path.is_empty() {
-                let (width, dash) = (self.style.grid_width, &self.style.grid_dash);
-                if width > 0.0 && *dash != Dash::None {
-                    let line = Stroke {
-                        dash: dash.lengths(width),
-                        ..Stroke::solid(color, width)
-                    };
-                    out.push(Shape::stroked(path, line));
+                let stroke = look.stroke(self.style, color, 1.0);
+                if let (false, Some(stroke)) = (path.is_empty(), stroke) {
+                    out.push(Shape::stroked(path, stroke));
                 }
             }
         }

@@ -2,7 +2,7 @@ use std::path::Path as FilePath;
 use std::sync::Arc;
 
 use crate::artists::{SharedBar, Text};
-use crate::axes::{Align, Axes, Cell, Inset, Over, Places, Site};
+use crate::axes::{Align, Axes, Cell, Inset, Over, Places, Site, Spine};
 use crate::axis::{Axis, AxisSide, Mark};
 use crate::backend::{About, FileFormat, Image};
 use crate::color::Color;
@@ -16,6 +16,7 @@ use crate::scale::{Scale, Warp};
 use crate::scene::Scene;
 use crate::space::View;
 use crate::style::Style;
+use crate::transform::{Affine, Transform};
 
 /// Which charts of a grid have an axis together.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -96,6 +97,8 @@ pub struct Pasted {
     pub at: [f64; 2],
     /// How much of it is seen, from 0 to 1.
     pub alpha: f64,
+    /// Whether it is over the charts, and not behind them.
+    pub over: bool,
 }
 
 /// A page with one or more charts.
@@ -117,10 +120,15 @@ pub struct Figure {
     pub legend: Option<Legend>,
     /// How the charts stand beside each other.
     pub spacing: Gaps,
+    /// Whether limits that follow the data go on to the next mark.
+    pub round_limits: bool,
     /// The colour behind all charts; `None` is transparent.
     pub face: Option<Color>,
     /// What is written on it, over the charts.
     pub texts: Vec<Text>,
+    /// Holds what is on the page and in no chart, in parts of the page: `figure.sheet.add_patch(..)`. What has a `zorder` under
+    /// zero is behind the charts.
+    pub sheet: Axes,
     pub axes: Vec<Axes>,
     /// Colour bars beside several charts, or in charts of their own.
     pub bars: Vec<SharedBar>,
@@ -128,6 +136,8 @@ pub struct Figure {
     pub pictures: Vec<Pasted>,
     /// Parts of the page that divide their own room.
     pub panels: Vec<Subfigure>,
+    /// Charts whose labels stand on one line with those of the charts in their row (`x`, 0) or in their column (`y`, 1).
+    pub aligned: Vec<(usize, Vec<usize>)>,
 }
 
 impl Default for Figure {
@@ -143,12 +153,15 @@ impl Default for Figure {
             label_fonts: Default::default(),
             legend: None,
             spacing: Gaps::default(),
+            round_limits: false,
             face: None,
             texts: Vec::new(),
+            sheet: Axes::default(),
             axes: Vec::new(),
             bars: Vec::new(),
             pictures: Vec::new(),
             panels: Vec::new(),
+            aligned: Vec::new(),
         }
     }
 }
@@ -209,6 +222,7 @@ impl Figure {
             image: Arc::new(image),
             at: [x, y],
             alpha: 1.0,
+            over: false,
         });
         let last = self.pictures.len() - 1;
         &mut self.pictures[last]
@@ -229,13 +243,14 @@ impl Figure {
             return Err(Error::value("the figure has no such chart to lie over"));
         }
         let (view, panel) = (self.axes[of].view, self.axes[of].panel);
-        if view != View::Flat {
+        if matches!(view, View::Orbit(_)) {
             return Err(Error::value("a chart can't lie over one in space"));
         }
         let ax = self.add_axes(Site::Inset(Inset {
             of,
             rect,
             marked: false,
+            look: Spine::default(),
         }));
         ax.panel = panel;
         Ok(ax)
@@ -252,16 +267,31 @@ impl Figure {
 
     /// Whether a panel is another one or somewhere in it.
     pub(crate) fn is_within(&self, mut panel: Option<usize>, other: Option<usize>) -> bool {
-        loop {
+        // No more steps than there are panels, since nothing stops one from being in itself.
+        for _ in 0..=self.panels.len() {
             if panel == other {
                 return true;
             }
-            // A parent comes before what is in it.
-            match panel.and_then(|i| self.panels.get(i).map(|p| (i, p.parent))) {
-                Some((i, parent)) if parent.is_none_or(|p| p < i) => panel = parent,
-                _ => return false,
+            match panel.and_then(|i| self.panels.get(i)) {
+                Some(p) => panel = p.parent,
+                None => return false,
             }
         }
+        false
+    }
+
+    /// Another place for a panel, with all that is in it.
+    pub fn move_panel(&mut self, panel: usize, parent: Option<usize>, cell: Cell) -> Result<()> {
+        let count = self.panels.len();
+        if panel >= count || parent.is_some_and(|p| p >= count) {
+            return Err(Error::value("the figure has no such panel"));
+        }
+        if self.is_within(parent, Some(panel)) {
+            return Err(Error::value("a panel can't be in itself"));
+        }
+        self.panels[panel].parent = parent;
+        self.panels[panel].cell = cell;
+        Ok(())
     }
 
     /// The figure itself and its panels, in the order in which the layout comes to them.
@@ -269,7 +299,7 @@ impl Figure {
         fn down(figure: &Figure, panel: Option<usize>, out: &mut Vec<Option<usize>>) {
             out.push(panel);
             for (i, p) in figure.panels.iter().enumerate() {
-                if p.parent == panel && panel.is_none_or(|p| p < i) {
+                if p.parent == panel {
                     down(figure, Some(i), out);
                 }
             }
@@ -288,9 +318,12 @@ impl Figure {
             Site::Inset(inset) => (0.5 * inset.rect.w, 0.5 * inset.rect.h),
         };
         let mut panel = ax.panel;
-        while let Some((i, p)) = panel.and_then(|i| self.panels.get(i).map(|p| (i, p))) {
+        for _ in 0..self.panels.len() {
+            let Some(p) = panel.and_then(|i| self.panels.get(i)) else {
+                break;
+            };
             (w, h) = (w * size(p.cell).0, h * size(p.cell).1);
-            panel = p.parent.filter(|p| *p < i);
+            panel = p.parent;
         }
         (w, h)
     }
@@ -368,9 +401,21 @@ impl Figure {
 
     /// Gives a unit the same length along all three axes of a chart in space, as they are now.
     pub fn set_equal_box(&mut self, i: usize) -> Result<&mut Self> {
-        let sides = self.ends().get(i).copied().unwrap_or([(0.0, 1.0); 3]);
-        self.ax(i)
-            .set_box_aspect(sides.map(|(a, b)| (b - a).abs()))?;
+        self.set_equal_axes(i, [true; 3])
+    }
+
+    /// The same for some of the axes: the box is as long along the others as it is beside these when nothing was set.
+    pub fn set_equal_axes(&mut self, i: usize, which: [bool; 3]) -> Result<&mut Self> {
+        let ends = self.ends().get(i).copied().unwrap_or([(0.0, 1.0); 3]);
+        let long = ends.map(|(a, b)| (b - a).abs());
+        let usual = crate::space::Camera::default().sides;
+        let across = |sides: [f64; 3]| {
+            let all = (0..3).filter(|k| which[*k]).map(|k| sides[k] * sides[k]);
+            all.sum::<f64>().sqrt()
+        };
+        let scale = across(long) / across(usual);
+        let side = |k: usize| if which[k] { long[k] } else { usual[k] * scale };
+        self.ax(i).set_box_aspect([0, 1, 2].map(side))?;
         Ok(self)
     }
 
@@ -488,12 +533,25 @@ impl Figure {
         i
     }
 
+    /// Whether chart `i` is chart `other`, or has its place from that.
+    pub(crate) fn stands_in(&self, mut i: usize, other: usize) -> bool {
+        for _ in 0..=self.axes.len() {
+            i = self.base(i);
+            match self.axes[i].place {
+                _ if i == other => return true,
+                Site::Inset(Inset { of, .. }) if of < self.axes.len() => i = of,
+                _ => return false,
+            }
+        }
+        false
+    }
+
     /// The chart whose place on the page chart `i` has.
     pub(crate) fn under(&self, i: usize) -> &Axes {
         &self.axes[self.base(i)]
     }
 
-    /// Gives chart `i` the limits of chart `of` too, along `x` (0) or `y` (1).
+    /// Gives chart `i` the limits of chart `of` too, along `x` (0), `y` (1) or `z` (2).
     pub fn share(&mut self, i: usize, of: usize, axis: usize) {
         if i >= self.axes.len() || of >= self.axes.len() {
             return;
@@ -540,6 +598,46 @@ impl Figure {
     /// Where the data of each chart is on the page, in points.
     pub fn places(&self) -> Vec<Rect> {
         layout::places(self, &self.limits(&self.style), &self.style)
+    }
+
+    /// Where the colour bar beside chart `chart` is that belongs to its artist `i`, in points.
+    pub fn bar_place(&self, chart: usize, i: usize) -> Option<Rect> {
+        layout::bar_place(self, &self.limits(&self.style), &self.style, chart, i)
+    }
+
+    /// Where points come to on their way through a transform, in pixels from the left lower corner of the page. What has no
+    /// place there is not a number.
+    pub fn follow(&self, transform: &Transform, mut points: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
+        self.ask(|whole| {
+            whole.follow(transform, &mut points);
+            points
+        })
+        .unwrap_or_default()
+    }
+
+    /// What a transform does here, if that is the same everywhere.
+    pub fn matrix(&self, transform: &Transform) -> Option<Affine> {
+        self.ask(|whole| whole.matrix(transform)).flatten()
+    }
+
+    /// The box around an artist of a chart, or around one on the [`sheet`](Self::sheet), in points from the left top corner.
+    pub fn box_of(&self, chart: Option<usize>, artist: usize) -> Option<Rect> {
+        self.ask(|whole| whole.box_of(chart, artist)).flatten()
+    }
+
+    /// The same for words that are written on the figure itself.
+    pub fn box_of_text(&self, text: usize) -> Option<Rect> {
+        self.ask(|whole| whole.box_of_text(text)).flatten()
+    }
+
+    /// The box around the number that an axis of a flat chart has at a value: 0 is `x` and 1 is `y`.
+    pub fn box_of_number(&self, chart: usize, axis: usize, value: f64) -> Option<Rect> {
+        let number = |whole: &layout::Whole| whole.box_of_number(chart, axis, value);
+        self.ask(number).flatten()
+    }
+
+    fn ask<T>(&self, question: impl FnOnce(&layout::Whole) -> T) -> Option<T> {
+        layout::ask(self, &self.limits(&self.style), &self.style, question)
     }
 
     /// The figure as shapes, as a file with this has it.

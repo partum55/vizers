@@ -321,6 +321,9 @@ impl Chart<'_> {
 
     /// Whether a point is inside the limits: all three in space, `x` and `y` in a flat chart.
     pub fn holds(&self, v: [f64; 3]) -> bool {
+        if self.is_moved() || self.space.is_flat() {
+            return v.iter().all(|v| !v.is_nan()) && self.shown(v[0], v[1]);
+        }
         let axes = if self.space.is_flat() { 2 } else { 3 };
         (0..axes).all(|i| self.limits.holds(i, v[i]))
     }

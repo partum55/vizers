@@ -7,7 +7,6 @@ animation.ffmpeg_args:
 animation.ffmpeg_path: ffmpeg
 animation.frame_format: png
 animation.writer: ffmpeg
-axes.autolimit_mode: data
 axes.axisbelow: line
 axes.formatter.limits: -5, 6
 axes.formatter.min_exponent: 0
@@ -17,7 +16,6 @@ axes.formatter.use_mathtext: False
 axes.formatter.useoffset: True
 axes.grid.which: major
 axes.labelpad: 4.0
-axes.titley: None
 axes.unicode_minus: True
 axes.xmargin: 0.05
 axes.ymargin: 0.05
@@ -74,7 +72,6 @@ boxplot.whiskers: 1.5
 contour.algorithm: mpl2014
 contour.corner_mask: True
 contour.linewidth: None
-contour.negative_linestyle: dashed
 date.autoformatter.day: %Y-%m-%d
 date.autoformatter.hour: %m-%d %H
 date.autoformatter.microsecond: %M:%S.%f
@@ -195,7 +192,6 @@ patch.linewidth: 1.0
 path.effects: 
 path.simplify: True
 path.simplify_threshold: 0.111111111111
-path.sketch: None
 path.snap: True
 pcolor.shading: auto
 pcolormesh.snap: True

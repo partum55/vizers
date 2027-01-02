@@ -6,7 +6,7 @@ import numers as nm
 
 from . import _vizers
 from ._artist import Artist, BarContainer, Line2D, ScalarMappable, only, take
-from ._data import colors, flat, many, numbers
+from ._data import colors, flat, many, numbers, values
 from ._fields import AxesImage, QuadMesh, matrix
 from ._settings import rcParams
 from ._stats import _groups, _sideways, _table
@@ -45,7 +45,17 @@ class StepPatch(Artist):
         "linestyle": "dash",
         "fill": "filled",
         "hatch": "hatch",
+        "hatchcolor": "hatch_color",
     }
+
+    def __init__(self, values, edges, *, orientation="vertical", baseline=0, **given):
+        look = {"filled": True} | take("StepPatch", given, self._keys)
+        look |= {"sideways": _sideways(orientation, None), "base": [] if baseline is None else numbers(baseline)}
+        self._baseline = baseline
+        self._wait((numbers(values), numbers(edges)), look)
+
+    def _enter(self, chart):
+        return chart.figure._core.stairs(chart._index, *self._made)
 
     def get_data(self):
         """The values, the edges and the line that they stand on."""
@@ -64,16 +74,66 @@ class StepPatch(Artist):
             self._put("base", numbers(baseline))
 
 
+def _upright(orientation):
+    if orientation not in ("vertical", "horizontal"):
+        raise ValueError("orientation is 'vertical' or 'horizontal'")
+    return orientation == "vertical"
+
+
 class EventCollection(Artist):
     """One row of an `eventplot`."""
 
     _keys = Artist._keys | {"color": "color", "linewidth": "width", "linestyle": "dash"}
 
+    def __init__(self, positions, orientation="horizontal", *, lineoffset=0, linelength=1, **given):
+        look = take("EventCollection", given, self._keys)
+        self._row = {"positions": numbers(positions), "offset": float(lineoffset), "length": float(linelength)}
+        self._row["upright"] = _upright(orientation)
+        self._wait(True, look | {"upright": self._row["upright"]})
+
+    def _enter(self, chart):
+        place = (numbers([self._row[key]]) for key in ("offset", "length"))
+        return chart.figure._core.events(chart._index, [self._row["positions"]], *place)
+
+    def _put(self, key, value):
+        if key in self._row:
+            self._row[key] = value
+            if self.axes is None and key != "upright":
+                return
+        super()._put(key, value)
+
+    def get_positions(self):
+        return self._row["positions"].tolist()
+
     def set_positions(self, positions):
         self._put("positions", numbers(positions))
 
+    def add_positions(self, position):
+        """One more, or several more."""
+        self.set_positions([*self.get_positions(), *flat(position)] if position is not None else self.get_positions())
+
+    append_positions = extend_positions = add_positions
+
+    def is_horizontal(self):
+        return not self._row["upright"]
+
+    def get_orientation(self):
+        return "horizontal" if self.is_horizontal() else "vertical"
+
+    def set_orientation(self, orientation):
+        self._put("upright", _upright(orientation))
+
+    def switch_orientation(self):
+        self._put("upright", self.is_horizontal())
+
+    def get_lineoffset(self):
+        return self._row["offset"]
+
     def set_lineoffset(self, offset):
         self._put("offset", float(offset))
+
+    def get_linelength(self):
+        return self._row["length"]
 
     def set_linelength(self, length):
         self._put("length", float(length))
@@ -167,7 +227,7 @@ class Bins:
         kind = BarContainer if histtype.startswith("bar") else StepPatch
         each = {
             k: given.pop(k)
-            for k in ("hatch", "edgecolor", "facecolor", "linewidth", "linestyle")
+            for k in ("hatch", "hatchcolor", "edgecolor", "facecolor", "linewidth", "linestyle")
             if _is_row(given.get(k))
         }
         look = take("hist", given, kind._keys)
@@ -353,9 +413,7 @@ class Bins:
         label = given.pop("label", None)
         labels = [label] + [None] * (n - 1) if label is None or isinstance(label, str) else _each("labels", label, n)
         only("eventplot", [k for k in given if k not in EventCollection._keys])
-        upright = orientation == "vertical"
-        if orientation not in ("vertical", "horizontal"):
-            raise ValueError("orientation is 'vertical' or 'horizontal'")
+        upright = _upright(orientation)
         self._dated(int(upright), rows[0])
         first = self.figure._core.events(self._index, rows, numbers(lineoffsets), numbers(linelengths))
         made = []
@@ -363,7 +421,11 @@ class Bins:
             look = take(
                 "eventplot", given | {k: v[i] for k, v in looks.items()} | {"label": labels[i]}, EventCollection._keys
             )
-            made.append(self._add_one(EventCollection, first + i, look | {"upright": upright}))
+            place = {k: values(v).reshape(-1).tolist() for k, v in (("offset", lineoffsets), ("length", linelengths))}
+            row = {k: v[i % len(v)] for k, v in place.items()} | {"positions": numbers(rows[i]), "upright": upright}
+            event = EventCollection.__new__(EventCollection)
+            event._row = row
+            made.append(self._add_one(event, first + i, look | {"upright": upright}))
         self.figure._core.settle(self._index)
         return made
 
@@ -387,6 +449,7 @@ class Bins:
         labels=None,
         orientation="vertical",
         colors=None,
+        bottom=None,
         **given,
     ):
         """Bars of several series side by side: lists of heights, a dict of them by name, or a table with a column for each."""
@@ -413,6 +476,8 @@ class Bins:
                 one["label"] = labels[i]
             if colors is not None:
                 one["color"] = list(colors)[i % len(colors)]
+            if bottom is not None:
+                one["bottom"] = numbers(bottom)
             made.append(self._add_one(BarContainer, first + i, one))
         self.figure._core.settle(self._index)
         if tick_labels is not None:

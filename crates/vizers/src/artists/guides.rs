@@ -211,6 +211,10 @@ impl Axes {
 }
 
 impl Artist for Guide {
+    fn is_free(&self) -> bool {
+        false
+    }
+
     fn common(&self) -> &Common {
         &self.common
     }
@@ -390,6 +394,9 @@ impl Artist for Endless {
         let place = |x, y| chart.place([x, y, 0.0], 0.0).map(|p| p.0);
         let (span, r) = (chart.limits.ends[0].1 - chart.limits.ends[0].0, chart.rect);
         let linear = (0..2).all(|i| *chart.limits.scale(i) == Scale::Linear);
+        let linear = linear || chart.is_moved();
+        // In numbers of its own one is as good a step as any.
+        let span = if chart.is_moved() { 1.0 } else { span };
         if let (Toward::Slope(slope), false) = (self.way, linear && !chart.space.is_round()) {
             // Straight among the numbers, and so bent on the page.
             let on = |i: u32| {

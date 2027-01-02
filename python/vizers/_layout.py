@@ -2,11 +2,13 @@
 
 import sys
 
-from . import _vizers
-from ._artist import only
+from . import _vizers, layout_engine
+from ._artist import only, take
 from ._data import many
 from ._fields import FigureFields
+from ._settings import rcParams
 from ._text import FigureWriting
+from .transforms import Bbox
 
 
 def _edges(given):
@@ -23,15 +25,6 @@ def _over(place):
     return left, 1 - bottom - height, width, height
 
 
-class Bbox(tuple):
-    """A place on the page, as parts of it: left, bottom, right and top."""
-
-    x0, y0, x1, y1 = (property(lambda self, i=i: self[i]) for i in range(4))
-    width = property(lambda self: self[2] - self[0])
-    height = property(lambda self: self[3] - self[1])
-    bounds = property(lambda self: (self[0], self[1], self.width, self.height))
-
-
 class GridSpecBase:
     """Rows and columns that are not yet charts: `gs[0, :]` is a place for one."""
 
@@ -42,7 +35,8 @@ class GridSpecBase:
         self._widths = self._ratios("width_ratios", width_ratios, self.ncols)
         self._heights = self._ratios("height_ratios", height_ratios, self.nrows)
         self._space, self._edges = [hspace, wspace], edges
-        self._panels = {}  # the panel of the core that this grid is in, for each figure
+        self._panels = {}  # the figures that it has charts in, and the panel of its own there
+        self._below = []  # panels within its cells: the figure, the panel, and the place
 
     @staticmethod
     def _ratios(name, ratios, count):
@@ -64,6 +58,12 @@ class GridSpecBase:
         """A panel for this grid alone, with its own distances."""
         panel = core.add_panel(cell, parent)
         core.set_panel(panel, "between", self._space)
+        return panel
+
+    def _add_panel(self, figure, cell):
+        """A panel in one of the cells."""
+        panel = figure._core.add_panel(cell, self._panel_in(figure))
+        self._below.append((figure, panel, cell))
         return panel
 
     def __getitem__(self, key):
@@ -117,27 +117,47 @@ class GridSpec(GridSpecBase):
     top = property(lambda self: self._edges["top"])
 
     def _panel_in(self, figure):
-        if self._space == [None, None] and not any(v is not None for v in self._edges.values()):
-            return figure._panel
         key = id(figure)
         if key not in self._panels:
-            left, top, right, bottom = (v or 0.0 for v in _edges(self._edges))
-            parts = [[top, 1 - top - bottom, bottom], [left, 1 - left - right, right]]
-            if min(parts[0][1], parts[1][1]) <= 0:
-                raise ValueError("left is less than right, and bottom less than top")
-            # The middle one of three rows and columns, of which the outer ones may be nothing.
-            sizes, spans = [], []
-            for part in parts:
-                before = part[0] > 0
-                sizes.append([v for v in part if v > 0])
-                spans.append((int(before), int(before) + 1))
-            self._panels[key] = self._own_panel(figure._core, figure._panel, (*sizes, *spans))
-        return self._panels[key]
+            usual = self._space == [None, None] and not any(v is not None for v in self._edges.values())
+            panel = figure._panel if usual else self._own_panel(figure._core, figure._panel, self._frame())
+            self._panels[key] = (figure, panel)
+        return self._panels[key][1]
+
+    def _frame(self):
+        """The part of the figure that its edges leave, as a cell."""
+        left, top, right, bottom = (v or 0.0 for v in _edges(self._edges))
+        parts = [[top, 1 - top - bottom, bottom], [left, 1 - left - right, right]]
+        if min(parts[0][1], parts[1][1]) <= 0:
+            raise ValueError("left is less than right, and bottom less than top")
+        # The middle one of three rows and columns, of which the outer ones may be nothing.
+        sizes, spans = [], []
+        for part in parts:
+            before = part[0] > 0
+            sizes.append([v for v in part if v > 0])
+            spans.append((int(before), int(before) + 1))
+        return (*sizes, *spans)
 
     def update(self, **given):
-        """Other distances or edges, for a grid without charts."""
-        if self._panels:
-            raise NotImplementedError("vizers can't change a grid that has charts already: use fig.subplots_adjust")
+        """Other distances or edges, also for the charts that it has already."""
+        self._change(given)
+        for key, (figure, panel) in list(self._panels.items()):
+            core = figure._core
+            if panel != figure._panel:
+                core.move_panel(panel, self._frame(), figure._panel)
+                core.set_panel(panel, "between", self._space)
+                continue
+            # Until now it was the grid of the figure. What is in it moves to a panel of its own.
+            panel = self._own_panel(core, figure._panel, self._frame())
+            self._panels[key] = (figure, panel)
+            for chart in figure._root._charts:
+                if chart._spec is not None and chart._spec._grid is self and chart.figure is figure:
+                    core.move_to_cell(chart._index, chart._spec._cell, panel)
+            for at, below, cell in self._below:
+                if at is figure:
+                    core.move_panel(below, cell, panel)
+
+    def _change(self, given):
         for key, value in given.items():
             if key in ("hspace", "wspace"):
                 self._space[key == "wspace"] = value
@@ -146,8 +166,16 @@ class GridSpec(GridSpecBase):
             else:
                 only("GridSpec.update", [key])
 
-    def tight_layout(self, *_, **__):
-        """Does nothing: charts always make room for what is written."""
+    def tight_layout(self, figure, renderer=None, pad=None, h_pad=None, w_pad=None, rect=None):
+        """Puts the grid into `rect`, which is `(left, bottom, right, top)` in parts of the figure: charts always make room for what
+        is written. The distances are in sizes of the font."""
+        self._panel_in(figure)
+        names = ("left", "bottom", "right", "top")
+        self.update(**{n: usual if v is None else v for n, v, usual in zip(names, rect or (None,) * 4, (0, 0, 1, 1))})
+        size = rcParams["font.size"]
+        apart = [pad if v is None else v for v in (h_pad, w_pad)]
+        panel = self._panels[id(figure)][1]
+        figure._core.set_panel(panel, "apart", [None if v is None else v * size for v in apart])
 
 
 class GridSpecFromSubplotSpec(GridSpecBase):
@@ -168,9 +196,10 @@ class GridSpecFromSubplotSpec(GridSpecBase):
     def _panel_in(self, figure):
         key = id(figure)
         if key not in self._panels:
-            parent = self._spec._grid._panel_in(figure)
-            self._panels[key] = self._own_panel(figure._core, parent, self._spec._cell)
-        return self._panels[key]
+            panel = self._spec._grid._add_panel(figure, self._spec._cell)
+            figure._core.set_panel(panel, "between", self._space)
+            self._panels[key] = (figure, panel)
+        return self._panels[key][1]
 
 
 class SubplotSpec:
@@ -330,8 +359,16 @@ def _grid_of_charts(figure, grid, sharex, sharey, squeeze, subplot_kw):
 
 # --------------------------------------------------------------------------------------------------------- the figure
 
+
 # Arguments about the layout that change nothing: charts always make room for what is written.
-_AUTOMATIC = ("layout", "constrained_layout", "tight_layout")
+def asked(given):
+    """Takes `layout`, `constrained_layout` and `tight_layout` out of what was given for a figure, and says which it is."""
+    layout = given.pop("layout", None)
+    for name in ("tight", "constrained"):
+        old = given.pop(f"{name}_layout", None)
+        if old and layout is None:
+            layout = layout_engine.engine(name, old if isinstance(old, dict) else None)
+    return layout
 
 
 class Layout:
@@ -386,7 +423,7 @@ class Layout:
         self._root._charts.append(axes)
         for axis, of in enumerate((sharex, sharey)):
             if of is not None:
-                self._core.share(index, of._index, axis)
+                self._core.share_axis(index, of._index, axis)
         if rest:
             axes.set(**rest)
         return axes
@@ -474,7 +511,7 @@ class Layout:
         only("add_subfigure", [k for k in rest if k != "frameon"])
         if edgecolor is not None or linewidth:
             raise NotImplementedError("vizers draws no frame around a part of a figure")
-        panel = self._core.add_panel(subplotspec._cell, subplotspec._grid._panel_in(self))
+        panel = subplotspec._grid._add_panel(self, subplotspec._cell)
         part = SubFigure(self, panel)
         if facecolor is not None:
             part.set_facecolor(facecolor)
@@ -516,6 +553,11 @@ class Layout:
         """The colour behind all charts; `None` or `"none"` is transparent."""
         self._core.set_panel(self._panel, "face", color)
 
+    @property
+    def subplotpars(self):
+        """Where the charts of the grid begin and end now, in parts of the figure, and what was asked for between them."""
+        return SubplotParams._of(self)
+
     def subplots_adjust(self, left=None, bottom=None, right=None, top=None, wspace=None, hspace=None):
         """Other distances. Charts always keep the room for what is written, so these are the least."""
         edges = {"left": left, "bottom": bottom, "right": right, "top": top}
@@ -524,6 +566,29 @@ class Layout:
             old[:] = [o if n is None else float(n) for o, n in zip(old, new)]
         self._core.set_panel(self._panel, "between", known[0])
         self._core.set_panel(self._panel, "around", known[1])
+
+
+class SubplotParams:
+    """The places of the charts of a figure, as `subplots_adjust` takes them."""
+
+    def __init__(self, left=None, bottom=None, right=None, top=None, wspace=None, hspace=None):
+        usual = (0.125, 0.11, 0.9, 0.88, 0.2, 0.2)
+        given = (left, bottom, right, top, wspace, hspace)
+        self.left, self.bottom, self.right, self.top, self.wspace, self.hspace = (
+            u if v is None else float(v) for u, v in zip(usual, given)
+        )
+
+    @classmethod
+    def _of(cls, figure):
+        boxes = [ax.get_position() for ax in figure.axes if ax.get_subplotspec() is not None]
+        hspace, wspace = figure.__dict__.get("_adjusted", [[None] * 2])[0]
+        if not boxes:
+            return cls(wspace=wspace, hspace=hspace)
+        edges = min(b.x0 for b in boxes), min(b.y0 for b in boxes), max(b.x1 for b in boxes), max(b.y1 for b in boxes)
+        return cls(*edges, wspace, hspace)
+
+    def __repr__(self):
+        return f"SubplotParams({', '.join(f'{k}={v:.3g}' for k, v in vars(self).items())})"
 
 
 def _size(mosaic):
@@ -560,6 +625,11 @@ class SubFigure(FigureWriting, FigureFields, Layout):
     def get_figure(self, root=None):
         return self._root
 
+    @property
+    def canvas(self):
+        """That of the whole figure."""
+        return self._root.canvas
+
 
 # --------------------------------------------------------------------------------------------------------- the charts
 
@@ -582,7 +652,7 @@ class Placed:
     def get_position(self, original=False):
         """Where the data is on the page, in parts of it from the left bottom corner."""
         x, y, w, h = self.figure._core.places()[self._index]
-        return Bbox((x, 1 - y - h, x + w, 1 - y))
+        return Bbox.from_extents(x, 1 - y - h, x + w, 1 - y)
 
     def set_position(self, pos, which="both"):
         """Takes the chart out of its grid, to `[left, bottom, width, height]` in parts of the figure."""
@@ -601,14 +671,28 @@ class Placed:
         if self in charts:
             charts.remove(self)
 
-    def inset_axes(self, bounds, *, transform=None, zorder=None, projection=None, polar=False, **rest):
+    def inset_axes(
+        self,
+        bounds,
+        *,
+        transform=None,
+        zorder=None,
+        projection=None,
+        polar=False,
+        sharex=None,
+        sharey=None,
+        label=None,
+        **rest,
+    ):
         """A chart over this one, at `[left, bottom, width, height]` in parts of it."""
-        if transform is not None and transform is not getattr(self, "transAxes", None):
+        if transform is not None and transform != self.transAxes:
             raise NotImplementedError("vizers takes the place of an inset in parts of the chart: leave `transform` out")
         xlim, ylim = rest.pop("xlim", None), rest.pop("ylim", None)
         index = self.figure._core.add_inset(self._index, _over(bounds))
-        inset = self.figure._new_axes(index, "polar" if polar else projection, None, None, None, rest)
+        inset = self.figure._new_axes(index, "polar" if polar else projection, sharex, sharey, label, rest)
         inset._over = self
+        if zorder is not None:
+            inset.set_zorder(self.get_zorder() + zorder)
         if xlim is not None:
             inset.set_xlim(*xlim)
         if ylim is not None:
@@ -617,10 +701,10 @@ class Placed:
 
     def indicate_inset_zoom(self, inset_ax, **rest):
         """Frames the part of this chart that an inset shows, and joins the two."""
-        only("indicate_inset_zoom", [k for k in rest if k not in ("edgecolor", "alpha")])
+        look = take("indicate_inset_zoom", rest, {"edgecolor": "color", "alpha": "alpha", "linewidth": "width"})
         if getattr(inset_ax, "_over", None) is not self:
             raise ValueError("this is not an inset of this chart")
-        self.figure._core.mark_inset(inset_ax._index, True)
+        self.figure._core.mark_inset(inset_ax._index, True, **look)
 
 
 MIXINS = [Placed]

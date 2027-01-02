@@ -105,6 +105,7 @@ fn strands(a: &mut Strands, key: &str, value: &Bound<'_, PyAny>) -> PyResult<boo
         "dash" => a.dash = dash(value)?,
         "head" => a.head = Some(value.extract()?),
         "cap" => a.cap = size(value)?,
+        "tips" => a.tips = value.extract()?,
         "cap_width" => a.cap_width = Some(size(value)?),
         "numbers" => drop_ref(a.set_numbers(value.extract::<Floats>()?.0).map_err(wrong)?),
         "points" => {
@@ -207,9 +208,9 @@ impl Figure {
         Ok((camera.roll, camera.zoom))
     }
 
-    fn equal_box(&mut self, ax: usize) -> PyResult<()> {
+    fn equal_box(&mut self, ax: usize, which: [bool; 3]) -> PyResult<()> {
         self.axes(ax)?;
-        self.0.set_equal_box(ax).map_err(wrong)?;
+        self.0.set_equal_axes(ax, which).map_err(wrong)?;
         Ok(())
     }
 

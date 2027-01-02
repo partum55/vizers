@@ -8,8 +8,8 @@ use super::legend::{self, Block};
 use super::numbers::Ruler;
 pub use super::numbers::{Tick, written};
 use super::{around, limits::Limits, polar};
-use crate::artists::{Artist, BarPlace, Bars, Edge, Line};
-use crate::axes::{Align, Axes, Cell, EdgeAt, Site};
+use crate::artists::{Across, Artist, BarPlace, Bars, Edge, Ground, Line, Spot, Text, Up};
+use crate::axes::{Align, Axes, Cell, EdgeAt, Site, Title};
 use crate::axis::{AxisSide, TickWay};
 use crate::color::Color;
 use crate::figure::Figure;
@@ -40,8 +40,9 @@ pub const SIDE_GAP: f64 = 12.0;
 const NEAR: f64 = 8.0;
 
 /// Which values are written on the chart itself.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub enum Direct {
+    #[default]
     No,
     /// At both ends of every line.
     Lines,
@@ -50,6 +51,7 @@ pub enum Direct {
 }
 
 /// Everything about a chart that depends on its size.
+#[derive(Default)]
 pub struct Measure {
     pub ticks: [Vec<Tick>; 3],
     /// Small marks.
@@ -59,8 +61,11 @@ pub struct Measure {
     /// How much smaller they would have to be to stand side by side, from 0 to 1.
     pub scale: f64,
     pub direct: Direct,
-    pub title: Vec<text::Line>,
-    /// With the room under it.
+    /// Those that stand above everything, each with the room that it takes.
+    pub titles: Vec<(Title, Vec<text::Line>, f64)>,
+    /// Those that have a place on the chart.
+    pub placed: Vec<Title>,
+    /// The room of the highest of the titles.
     pub title_high: f64,
     pub label: [Option<text::Line>; 3],
     /// The legend above the chart.
@@ -90,7 +95,7 @@ pub struct Measure {
     /// What of the room below is for artists, such as a table, under all words of the chart.
     pub below: f64,
     /// What of the room on the right is there already, since the chart does not fill its place.
-    free: f64,
+    pub free: f64,
 }
 
 /// A chart, and where its axes end.
@@ -337,12 +342,31 @@ struct Agreed {
     scale: f64,
 }
 
-/// Between the title and what is under it.
-pub fn title_gap(ax: &Axes, style: &Style) -> f64 {
-    let font = ax.title_font.over(&style.fonts.title);
-    ax.title_gap
-        .or(style.title_gap)
-        .unwrap_or(0.35 * font.points(style.title_size, style))
+/// Between a title, whose size is known, and what is under it.
+fn title_gap(title: &Title, style: &Style) -> f64 {
+    (title.gap).unwrap_or(0.35 * title.font.points(style.title_size, style))
+}
+
+/// A title as words at a place of a chart of this size, no wider than it, and the points that it stands over its place.
+pub fn title_words(title: &Title, width: f64, style: &Style) -> (Text, f64) {
+    let (size, cut) = (
+        title.font.points(style.title_size, style),
+        title.font.cut(Weight::SemiBold),
+    );
+    let lines = wrap(&title.words, size, cut, width);
+    let lines: Vec<&str> = lines.iter().map(|l| l.text.as_str()).collect();
+    let (x, across) = match title.align {
+        Align::Left => (0.0, Across::Left),
+        Align::Center => (0.5, Across::Center),
+        Align::Right => (1.0, Across::Right),
+    };
+    let at = [title.look.x.unwrap_or(x), title.look.y.unwrap_or(1.0)];
+    let mut text = Text::new(lines.join("\n"), Spot::of(at, Ground::Axes));
+    text.align(across, title.look.up.unwrap_or(Up::Baseline));
+    text.font = title.font.clone();
+    text.panel = title.look.panel.clone();
+    text.lines = title.look.lines;
+    (text, title_gap(title, style))
 }
 
 /// How much room a name beside the chart takes across. It is turned to go up unless told otherwise.
@@ -356,6 +380,7 @@ fn measure(
     limits: &Limits,
     style: &Style,
     (w, h): (f64, f64),
+    free: f64,
     agreed: Agreed,
 ) -> Measure {
     let ax = &figure.axes[number];
@@ -457,18 +482,31 @@ fn measure(
     let label = [0, 1, 2].map(|i| {
         let axis = ax.axis(i);
         (!axis.label.is_empty() && !ax.hide_axes).then(|| {
-            axis.label_font
-                .over(&style.fonts.label)
-                .line(&axis.label, size, Weight::Regular, style)
+            let font = axis.label_font.over(&style.fonts.label);
+            let (size, cut) = (font.points(size, style), font.cut(Weight::Regular));
+            text::block(&axis.label, size, cut, axis.label_lines)
         })
     });
-    let title = if ax.title.is_empty() {
-        Vec::new()
-    } else {
-        let font = ax.title_font.over(&style.fonts.title);
-        let size = font.points(style.title_size, style);
-        wrap(&ax.title, size, font.cut(Weight::SemiBold), w)
-    };
+    let (placed, above): (Vec<Title>, Vec<Title>) =
+        (ax.titles(style).into_iter()).partition(|t| t.look.y.is_some());
+    let titles: Vec<(Title, Vec<text::Line>, f64)> = above
+        .into_iter()
+        .map(|t| {
+            let size = t.font.points(style.title_size, style);
+            // A chart with an aspect has room beside it, over which its title may go on.
+            let wide = match t.align {
+                Align::Left => w + free,
+                _ => w,
+            };
+            let lines = wrap(&t.words, size, t.font.cut(Weight::SemiBold), wide);
+            let high = match &t.look.panel {
+                Some(_) => title_words(&t, w, style).0.size(style).1,
+                None => stacked(&lines),
+            };
+            let room = high + title_gap(&t, style);
+            (t, lines, room)
+        })
+        .collect();
 
     // At the ends of lines stand their names, so that a legend would say them twice.
     let named = direct == Direct::Lines && ax.legend.as_ref().is_some_and(|l| l.handles.is_none());
@@ -485,6 +523,8 @@ fn measure(
     // Room that is needed left, above, right and below.
     let mut margin = [0.0_f64; 4];
     let (mut axes, mut names) = ([0.0_f64; 4], [0.0_f64; 4]);
+    // How far the numbers go where their line is inside of the chart, which is less than nothing if they are too.
+    let mut reach = [None; 4];
     let mut drop = 0.0;
     if flat {
         drop = plot.gap(0, !minor[0].is_empty());
@@ -512,6 +552,7 @@ fn measure(
                     widest + plot.gap(1, small)
                 };
                 axes[edge] = (at + numbers).max(0.0);
+                reach[edge] = (at < 0.0).then_some(at + numbers);
             }
             // And of x, with how far they go beside the chart.
             let edge = edge_of(0, side);
@@ -519,8 +560,10 @@ fn measure(
             if ax.x.side.has(side) {
                 let size = plot.text_size(0);
                 let mut below: f64 = 0.0;
+                let mut deepest = at;
                 for t in ticks[0].iter().chain(&minor[0]).filter(|t| !t.is_bare()) {
                     let (high, left) = turned(&t.line, t.width(), rotation);
+                    deepest = deepest.max(at + high + t.depth(size) + drop + 0.2 * size);
                     below = below.max(at + high + t.depth(size) + drop);
                     let right = if rotation == 0.0 {
                         t.width() / 2.0
@@ -543,6 +586,7 @@ fn measure(
                     below += 0.2 * size;
                 }
                 axes[edge] = below.max(0.0);
+                reach[edge] = (at < 0.0).then_some(deepest);
             }
         }
         match direct {
@@ -597,7 +641,23 @@ fn measure(
             let side = own.label_side.unwrap_or(own.side);
             let side = usize::from(side.has(1) && !side.has(0));
             let edge = edge_of(i, side);
-            if let Some(line) = label {
+            if let (Some(line), Some(at)) = (label, own.label_at) {
+                let pad = own.label_pad(style);
+                let (wide, high) = match i {
+                    0 => (line.width, line.high()),
+                    _ => (across(line, own.label_turn), line.width),
+                };
+                // Its near side is there, and its middle along the axis.
+                let room = match (i, edge % 2) {
+                    (0, 0) => high - at[1] * h,
+                    (0, _) => high + (at[1] - 1.0) * h,
+                    (_, 0) => wide - at[0] * w,
+                    _ => wide + (at[0] - 1.0) * w,
+                };
+                let side = [0, 2, 3, 1][edge];
+                margin[side] = margin[side].max(room + 2.0 * pad + 0.2 * size);
+            } else if let Some(line) = label {
+                let pad = 2.0 * own.label_pad(style);
                 let gap = if axes[edge] == 0.0 && i == 1 {
                     TICK_GAP
                 } else {
@@ -608,8 +668,15 @@ fn measure(
                 } else {
                     line.high()
                 };
-                axes[edge] += gap + high + (LINE + 0.2 - CAP) * size + own.label_gap;
-                names[edge] = axes[edge];
+                let more = gap + high + (LINE + 0.2 - CAP) * size + own.label_gap + pad;
+                if let Some(reach) = reach[edge] {
+                    // The line is inside of the chart, and its name stays with it.
+                    names[edge] = reach + more;
+                    axes[edge] = axes[edge].max(names[edge]);
+                } else {
+                    axes[edge] += more;
+                    names[edge] = axes[edge];
+                }
             }
         }
     } else if let View::Orbit(camera) = ax.view {
@@ -652,11 +719,12 @@ fn measure(
         let beyond = [-at.x, -at.y, at.x + block.w - w, at.y + block.h - h];
         (0..4).for_each(|i| margin[i] = margin[i].max(beyond[i]));
     }
-    let title_high = if title.is_empty() {
-        0.0
-    } else {
-        stacked(&title) + title_gap(ax, style)
-    };
+    for title in &placed {
+        let (text, gap) = title_words(title, w, style);
+        let room = text.room(limits, style, (w, h));
+        margin[1] = margin[1].max(room[1] + if room[1] > 0.0 { gap } else { 0.0 });
+    }
+    let title_high = titles.iter().map(|t| t.2).fold(0.0, f64::max);
     let mut measure = Measure {
         title_high,
         ticks,
@@ -664,7 +732,8 @@ fn measure(
         rotation,
         scale,
         direct,
-        title,
+        titles,
+        placed,
         label,
         legend,
         axes,
@@ -718,7 +787,7 @@ impl Measure {
         if let Some(block) = &self.legend {
             self.margin[1] += block.h + legend::UNDER * size;
         }
-        if above > 0.0 && !(self.legend.is_none() && self.title.is_empty()) {
+        if above > 0.0 && !(self.legend.is_none() && self.titles.is_empty()) {
             self.margin[1] += 0.3 * size;
         }
         self.margin[1] += self.title_high;
@@ -760,6 +829,39 @@ fn stack(figure: &Figure, measures: &mut [Measure], style: &Style) {
             measures[i].add_up(style);
         }
         measures[base].add_up(style);
+    }
+}
+
+/// Puts the names of axes as far from their charts as the furthest of those that they were asked to be in line with.
+fn align_names(figure: &Figure, measures: &mut [Measure], style: &Style) {
+    for (axis, charts) in &figure.aligned {
+        for side in 0..2 {
+            let edge = edge_of(*axis, side);
+            let line = |i: usize| {
+                let ax = &figure.axes[i];
+                let cell = ax.cell()?;
+                let (from, to) = (cell.at[*axis], cell.at[*axis] + cell.span[*axis]);
+                // Of x the lower side is at the end of a row, and of y the left one at the begin of a column.
+                let place = if axis == &side { to } else { from };
+                Some((ax.panel, cell.grid, place))
+            };
+            let far = |measures: &[Measure], i: usize| {
+                let alike = charts.iter().filter(|&&k| k < measures.len());
+                let alike = alike.filter(|&&k| line(k) == line(i));
+                alike.map(|&k| measures[k].names[edge]).fold(0.0, f64::max)
+            };
+            let named = charts.iter().filter(|&&i| i < measures.len());
+            let named: Vec<(usize, f64)> = named
+                .filter(|&&i| measures[i].names[edge] > 0.0 && line(i).is_some())
+                .map(|&i| (i, far(measures, i)))
+                .collect();
+            for (i, far) in named {
+                let m = &mut measures[i];
+                m.axes[edge] += far - m.names[edge];
+                m.names[edge] = far;
+                m.add_up(style);
+            }
+        }
     }
 }
 
@@ -806,6 +908,7 @@ impl Tracks {
         (start, length): (f64, f64),
         least: [f64; 2],
         between: Option<f64>,
+        apart: Option<f64>,
     ) -> Self {
         let sides = [[1, 3], [0, 2]][direction];
         let mut lines = vec![0.0, 1.0];
@@ -822,16 +925,20 @@ impl Tracks {
             before[first] = before[first].max(item.margin[sides[0]]);
             after[last] = after[last].max(item.margin[sides[1]]);
         }
+        // Where the page is full of words, they come closer to each other.
+        let words: f64 = before.iter().chain(&after).sum();
+        let most = ((length - words - 0.3 * length) / (n - 2).max(1) as f64).max(0.35 * GAP);
         // What lies between two charts at each line: what is written there, and some distance.
         let gaps: Vec<f64> = (0..n)
             .map(|i| match between {
                 _ if i == 0 || i + 1 == n => before[i] + after[i],
-                None => before[i] + after[i] + GAP,
+                None => before[i] + after[i] + apart.unwrap_or(GAP.min(most)),
                 Some(part) => {
                     let parts = (n - 1) as f64;
                     let size = (length - before[0] - after[n - 1]) / (parts + part * (parts - 1.0));
                     let words = before[i] + after[i];
-                    let apart = if words > 0.0 { 0.35 * GAP } else { 0.0 };
+                    let usual = if words > 0.0 { 0.35 * GAP } else { 0.0 };
+                    let apart = apart.unwrap_or(usual);
                     (part * size).max(words + apart)
                 }
             })
@@ -885,7 +992,8 @@ fn shape(room: &Rect, ax: &Axes, limits: &Limits) -> (f64, f64) {
     };
     let of_units = |aspect: f64| long(1) * aspect / long(0);
     let own = ax.box_aspect.filter(flat);
-    let Some(wanted) = own.or_else(|| ax.aspect.filter(flat).map(of_units)) else {
+    let Some(wanted) = own.or_else(|| ax.aspect.filter(|a| flat(a) && !ax.loose).map(of_units))
+    else {
         return (room.w, room.h);
     };
     (room.w.min(room.h / wanted), room.h.min(room.w * wanted))
@@ -904,8 +1012,10 @@ fn measure_alike(pages: &[Page], i: usize, style: &Style, rects: &[Vec<Rect>]) -
                 figure.axes.get(i)?;
                 let base = figure.base(i);
                 let (w, h) = shape(&rects[i], &figure.axes[base], &limits[base]);
-                let mut m = measure((figure, i), &limits[i], style, (w, h), agreed);
-                m.free = rects[i].w - w;
+                let free = rects[i].w - w;
+                let right = free * (1.0 - figure.axes[base].anchor.map_or(0.0, |a| a[0]));
+                let mut m = measure((figure, i), &limits[i], style, (w, h), right, agreed);
+                m.free = free;
                 Some(m)
             })
             .collect()
@@ -962,7 +1072,15 @@ fn measure_alike(pages: &[Page], i: usize, style: &Style, rects: &[Vec<Rect>]) -
         };
         most(&mut inner, &m.inner);
         most(&mut axes, &m.axes);
-        most(&mut names, &m.names);
+        for (all, own) in names.iter_mut().zip(m.names) {
+            *all = if *all == 0.0 {
+                own
+            } else if own == 0.0 {
+                *all
+            } else {
+                all.max(own)
+            };
+        }
         most(&mut margin, &m.margin);
         most(&mut within, &m.within);
         drop = drop.max(m.drop);
@@ -1160,12 +1278,14 @@ impl Desk<'_> {
                 .filter(|&i| matches!(figure.under(i).place, Site::Cell(_)))
                 .collect();
             let panels: Vec<usize> = (0..figure.panels.len())
-                .filter(|&i| figure.panels[i].parent == panel && panel.is_none_or(|p| p < i))
+                .filter(|&i| figure.panels[i].parent == panel)
                 .collect();
             let mut items: Vec<Item> = Vec::new();
             for &i in &charts {
                 let (ax, m) = (&figure.axes[i], &self.measures[k][i]);
                 let mut margin = if ax.hidden { [0.0; 4] } else { m.margin };
+                let beside = self.beside(k, i);
+                (0..4).for_each(|side| margin[side] = margin[side].max(beside[side]));
                 margin[2] -= m.free;
                 let cell = match figure.under(i).place {
                     Site::Cell(cell) => cell,
@@ -1187,6 +1307,27 @@ impl Desk<'_> {
                 None => page_rect(figure),
                 Some(_) => outers[k],
             };
+            let area = {
+                let [left, top, right, bottom] = spacing.outside;
+                let x = area.x.max(whole.x + left * whole.w);
+                let y = area.y.max(whole.y + top * whole.h);
+                let right = area.right().min(whole.right() - right * whole.w);
+                let bottom = area.bottom().min(whole.bottom() - bottom * whole.h);
+                Rect::new(x, y, (right - x).max(1.0), (bottom - y).max(1.0))
+            };
+            // So much for each of the rows or columns.
+            let apart = |direction: usize, length: f64| {
+                let own = spacing.apart[direction];
+                let Some(part) = spacing.spread[direction] else {
+                    return own;
+                };
+                let ends = items.iter().flat_map(|item| item.ends(direction));
+                let mut lines: Vec<f64> = ends.chain([0.0, 1.0]).collect();
+                lines.sort_by(f64::total_cmp);
+                lines.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+                let count = (lines.len() - 1).max(1) as f64;
+                Some(own.unwrap_or(0.0).max(part * length / count))
+            };
             let least = |side: usize| {
                 let part = spacing.around[side].unwrap_or(0.0);
                 let wanted = part * [whole.w, whole.h][side % 2];
@@ -1204,6 +1345,7 @@ impl Desk<'_> {
                 (area.y, area.h),
                 [least(1), least(3)],
                 spacing.between[0],
+                apart(0, area.h),
             );
             let columns = Tracks::new(
                 &items,
@@ -1211,6 +1353,7 @@ impl Desk<'_> {
                 (area.x, area.w),
                 [least(0), least(2)],
                 spacing.between[1],
+                apart(1, area.w),
             );
             for (i, item) in charts.iter().chain(&panels).zip(&items).enumerate() {
                 let (number, item) = item;
@@ -1225,11 +1368,7 @@ impl Desk<'_> {
             }
         }
         for (i, outers) in inside.iter().enumerate() {
-            let here = |p: &Page| {
-                p.0.panels
-                    .get(i)
-                    .is_some_and(|p| p.parent == panel && panel.is_none_or(|p| p < i))
-            };
+            let here = |p: &Page| p.0.panels.get(i).is_some_and(|p| p.parent == panel);
             if self.pages.iter().any(here) {
                 self.divide(Some(i), outers);
             }
@@ -1283,6 +1422,29 @@ impl Desk<'_> {
                 + colors.room(&shared.bar, self.style);
             all.push(Item { cell, margin });
         }
+    }
+
+    /// How far charts that stand over chart `i`, but beyond its sides, reach out of it with all that is written there.
+    fn beside(&self, k: usize, i: usize) -> [f64; 4] {
+        let (figure, limits) = self.pages[k];
+        let rect = &self.rects[k][i];
+        let (w, h) = shape(rect, &figure.axes[i], &limits[i]);
+        let mut reach = [0.0_f64; 4];
+        for (ax, m) in figure.axes.iter().zip(&self.measures[k]) {
+            let Some(at) = ax.outside_of(i) else { continue };
+            // A chart with an aspect stands in the middle of its room from top to bottom.
+            let spare = (rect.h - h) / 2.0;
+            let sides = [
+                -at.x * w,
+                -at.y * h - spare,
+                (at.right() - 1.0) * w,
+                (at.bottom() - 1.0) * h - spare,
+            ];
+            for side in 0..4 {
+                reach[side] = reach[side].max(sides[side] + m.margin[side]);
+            }
+        }
+        reach
     }
 
     /// Puts the charts that have no cell where they belong. Those that they lie over come before them.
@@ -1355,8 +1517,12 @@ pub fn arrange(pages: &[Page], style: &Style, area: Rect) -> Vec<Laid> {
         heads: Vec::new(),
     };
     let most = desk.rects.iter().map(Vec::len).max().unwrap_or(0);
-    // What fits depends on the size, and the size on what is written. Three rounds settle it.
-    for _ in 0..3 {
+    // What fits depends on the size, and the size on what is written. Three rounds settle it, and more where the room beside a
+    // chart is a part of its size.
+    let mut charts = pages.iter().flat_map(|p| &p.0.axes);
+    let beside =
+        charts.any(|ax| matches!(ax.place, Site::Inset(i) if ax.outside_of(i.of).is_some()));
+    for _ in 0..if beside { 7 } else { 3 } {
         desk.measures = pages.iter().map(|_| Vec::new()).collect();
         desk.heads = pages.iter().map(|_| Vec::new()).collect();
         for i in 0..most {
@@ -1368,6 +1534,7 @@ pub fn arrange(pages: &[Page], style: &Style, area: Rect) -> Vec<Laid> {
         }
         for ((figure, _), measures) in pages.iter().zip(&mut desk.measures) {
             stack(figure, measures, style);
+            align_names(figure, measures, style);
         }
         desk.divide(None, &vec![area; pages.len()]);
         desk.put_free();
@@ -1378,8 +1545,9 @@ pub fn arrange(pages: &[Page], style: &Style, area: Rect) -> Vec<Laid> {
             let base = figure.base(i);
             // At the left, where the title is.
             let (w, h) = shape(rect, &figure.axes[base], &limits[base]);
-            let down = (rect.h - h) / 2.0;
-            *rect = Rect::new(rect.x, rect.y + down, w, h);
+            let [x, y] = figure.axes[base].anchor.unwrap_or([0.0, 0.5]);
+            let (right, down) = (x * (rect.w - w), y * (rect.h - h));
+            *rect = Rect::new(rect.x + right, rect.y + down, w, h);
             m.title_top += down;
         }
     }

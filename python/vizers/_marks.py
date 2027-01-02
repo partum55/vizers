@@ -12,6 +12,7 @@ _FACE = {
     "linewidth": "edge_width",
     "linestyle": "dash",
     "hatch": "hatch",
+    "hatchcolor": "hatch_color",
 }
 
 
@@ -283,7 +284,10 @@ class Marking:
         look = take("broken_barh", given, Polygon._keys)
         if align not in ("bottom", "center", "top"):
             raise ValueError("align is 'bottom', 'center' or 'top'")
-        y, high = (float(v) for v in yrange)
+        y, high = yrange
+        if isinstance(y, str):
+            (y,) = self.figure._core.name_places(self._index, 1, [y])
+        y, high = number(y), number(high)
         y -= {"bottom": 0.0, "center": high / 2, "top": high}[align]
         xranges = [tuple(piece) for piece in xranges]
         self._dated(0, [x for x, _ in xranges])
@@ -301,6 +305,7 @@ class Marking:
         head_width=None,
         head_length=None,
         length_includes_head=False,
+        shape="full",
         **given,
     ):
         """An arrow from a point, so far across and up. Its sizes are in units of the axes, as in matplotlib; without them it is
@@ -310,6 +315,9 @@ class Marking:
             width = 0.001 if width is None else float(width)
             head = 3 * width if head_width is None else float(head_width)
             look["sizes"] = (width, head, 1.5 * head if head_length is None else float(head_length))
+        if shape != "full" and "sizes" not in look:
+            raise NotImplementedError("half an arrow has sizes: give width, head_width or head_length")
+        look["half"] = shape
         look["head_inside"] = bool(length_includes_head)
         index = self.figure._core.pointer(self._index, *self._point(x, y), number(dx), number(dy))
         return self._add(FancyArrow, index, look)

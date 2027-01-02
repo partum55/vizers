@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use super::dates::Rhythm;
 use super::round_ticks;
+use super::rule::Rule;
 use crate::scale::{Scale, log, power};
 
 /// Where the marks along an axis are.
@@ -36,8 +37,17 @@ pub enum Ticks {
         parts: Vec<f64>,
         most: usize,
     },
+    /// The same on both sides of zero, for an axis that is linear up to `linear`: nothing is marked there but zero.
+    Mirrored {
+        base: f64,
+        parts: Vec<f64>,
+        linear: f64,
+        most: usize,
+    },
     /// By the calendar, on an axis of dates.
     Dates(Rhythm),
+    /// By a rule of the calendar, as the last working day of each month.
+    Rule(Box<Rule>),
     /// So many steps between two large marks, for small ones. 0 is what goes with them: 4 or 5.
     Parts(usize),
     /// A function of your own, from the two ends.
@@ -148,7 +158,22 @@ impl Ticks {
                     .collect(),
             },
             Self::Powers { base, parts, most } => powers(lo, hi, *base, parts, *most),
+            Self::Mirrored {
+                base,
+                parts,
+                linear,
+                most,
+            } => {
+                let side = |far: f64| match far >= *linear {
+                    true => powers(*linear, far, *base, parts, *most),
+                    false => Vec::new(),
+                };
+                let below = side(-lo).into_iter().rev().map(|v| -v);
+                let zero = parts.contains(&1.0).then_some(0.0);
+                below.chain(zero).chain(side(hi)).collect()
+            }
             Self::Dates(rhythm) => rhythm.between(lo, hi, calendar),
+            Self::Rule(rule) => rule.between(lo, hi, calendar),
             Self::Custom(finder) => (finder.0)(lo, hi),
         };
         at.retain(|v| *v >= lo - slack && *v <= hi + slack);

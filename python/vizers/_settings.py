@@ -188,6 +188,22 @@ def rc_file(fname, *, use_default_template=True):
         rcParams._core.read(text)
 
 
+class xkcd:
+    """Charts as if drawn by hand, from here on or within `with plt.xkcd():`. Lines sway `scale` points to each side in waves of
+    about `length` points, which are up to `randomness` times longer or shorter. The letters stay those of vizers."""
+
+    def __init__(self, scale=1, length=100, randomness=2):
+        self._before = rcParams._core.copy()
+        look = {"font.size": 14, "axes.linewidth": 1.5, "axes.grid": False, "lines.linewidth": 2.0}
+        rcParams.update(look | {"path.sketch": (scale, length, randomness)})
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        rcParams._core = self._before
+
+
 @contextmanager
 def rc_context(rc=None, fname=None):
     """Takes settings for what is done inside a `with` block, or in a function under this as a decorator."""

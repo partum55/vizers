@@ -4,8 +4,12 @@ import copy
 from types import SimpleNamespace
 
 from . import _vizers
-from ._artist import Artist, Line2D, _setter, take
+from ._artist import Artist, _setter, take
 from ._settings import rcParams
+from ._state import PLACING, Moved
+from ._styles import arrow_props, panel_props
+from .colors import to_rgba
+from .transforms import Bbox, BboxBase, Transform, TransformedBbox, as_transform
 
 # What can be asked of letters, by the names of the core.
 FONT = {
@@ -49,7 +53,11 @@ _ONE_NAME = {
 
 
 def _one_name(given):
-    return {_ONE_NAME.get(k, k): v for k, v in given.items()}
+    given = {_ONE_NAME.get(k, k): v for k, v in given.items()}
+    behind = given.pop("backgroundcolor", None)
+    if behind is not None:
+        given.setdefault("bbox", {"facecolor": behind, "edgecolor": "none"})
+    return given
 
 
 class _Fonts:
@@ -117,16 +125,32 @@ class Text(_Fonts, Artist):
         "multialignment": "lines",
         "rotation": "turn",
         "rotation_mode": "turn_mode",
+        "transform_rotates_text": "turn_in_data",
         "bbox": "panel",
+        "wrap": "wrap",
         "arrowprops": "arrow",
     }
 
-    _text, _at = "", (0.0, 0.0)
+    _text, _at, _about = "", (0.0, 0.0), None
+
+    @property
+    def xy(self):
+        """What a note is about."""
+        return self._about
+
+    @xy.setter
+    def xy(self, xy):
+        self._put("about", self.axes._point(*xy))
+        self._about = tuple(xy)
 
     def _core_of(self):
         return self.figure
 
     def _put_all(self, given):
+        if "panel" in given:
+            given["panel"] = panel_props(given["panel"])
+        if given.get("arrow") is not None:
+            given["arrow"] = arrow_props(given["arrow"])
         for key, value in given.items():
             self._put(key, value)
 
@@ -157,6 +181,8 @@ class Text(_Fonts, Artist):
 class FigureText(Text):
     """Words on the figure itself."""
 
+    axes = None
+
     def __init__(self, figure, index):
         self.figure, self._index, self._label = figure, index, ""
 
@@ -165,7 +191,20 @@ class FigureText(Text):
         self._at = tuple(xy)
 
     def _put(self, key, value):
+        if key in PLACING:
+            value = self._placed(key, value)
         self.figure._core.set_figure_text(self._index, key, value)
+
+    def get_transform(self):
+        return self._transform or self.figure.transFigure
+
+    def get_window_extent(self, renderer=None):
+        return self._box(self.figure._core.box_of_text(self._index))
+
+
+_BOXED = FONT | {"text": "words", "ma": "lines", "multialignment": "lines", "bbox": "panel"}
+_LABEL = _BOXED | {"rotation": "turn"}
+_TITLE = _BOXED | {"x": "x", "y": "y", "position": "place", "va": "up", "verticalalignment": "up"}
 
 
 class Words(_Fonts):
@@ -175,12 +214,19 @@ class Words(_Fonts):
 
     def __init__(self, figure, which, index=None):
         self._figure, self._which, self._index = figure, which, index
+        if which.startswith("title"):
+            self._keys = _TITLE
+        elif which.endswith("label") and index is not None and not which.startswith("sup"):
+            self._keys = _LABEL
 
     def _core_of(self):
         return self._figure
 
     def _put(self, key, value):
-        self._figure._core.set_words(self._which, self._index, key, value)
+        if key == "place":
+            self._put("x", value[0]), self._put("y", value[1])
+        else:
+            self._figure._core.set_words(self._which, self._index, key, value)
 
     def set(self, **given):
         given = _one_name(given)
@@ -208,13 +254,14 @@ _LEGEND = {
     "labelspacing": "rows",
     "columnspacing": "column_gap",
     "handlelength": "sample",
+    "handleheight": "sample_high",
     "handletextpad": "beside",
     "borderpad": "around",
 }
 
 
 # What is so by itself: to ask for it is no mistake.
-_USUAL = {"shadow": False, "numpoints": 1, "scatterpoints": 1, "markerscale": 1, "mode": None, "draggable": False}
+_USUAL = {"numpoints": 1, "scatterpoints": 1, "markerscale": 1, "mode": None, "draggable": False}
 
 
 class _Frame:
@@ -224,12 +271,12 @@ class _Frame:
         self._legend = legend
 
     def set_facecolor(self, color):
-        self._legend._again(facecolor=color, frameon=True)
+        self._legend._again(facecolor=to_rgba(color), frameon=True)
 
     set_fc = set_facecolor
 
     def set_edgecolor(self, color):
-        self._legend._again(edgecolor=color, frameon=True)
+        self._legend._again(edgecolor=to_rgba(color), frameon=True)
 
     set_ec = set_edgecolor
 
@@ -267,6 +314,13 @@ class Legend:
             raise NotImplementedError("the place of a legend is in parts of the chart")
         self._again(bbox_to_anchor=bbox)
 
+    def set_zorder(self, level):
+        """Where a legend that is in its chart is among the lines and shapes there. It is over all of them by itself."""
+        self._again(zorder=level)
+
+    def set_shadow(self, shadow):
+        self._again(shadow=shadow)
+
     def set_frame_on(self, b):
         self._again(frameon=bool(b))
 
@@ -290,10 +344,7 @@ def _sample(artist):
     twin = copy.copy(artist)
     twin.figure = SimpleNamespace(_core=core)
     twin.axes, twin._index = SimpleNamespace(figure=twin.figure, _index=0), 0
-    if isinstance(artist, Line2D):
-        core.line(0, *artist._made)
-    else:
-        core.patch(0, artist._made)
+    artist._enter(twin.axes)
     twin._put_all(dict(artist._waiting))
     return core, 0, 0
 
@@ -321,13 +372,29 @@ def _set_legend(figure, index, artists, args, given):
     loc = given.pop("loc", None)
     if loc is None and "bbox_to_anchor" not in given and index is not None:
         loc = rcParams["legend.loc"]
-    if isinstance(loc, str):
-        loc = loc.removeprefix("outside ")  # a legend of the figure always has room of its own
+    shadow, zorder = given.pop("shadow", None), given.pop("zorder", None)
+    side = None
+    if isinstance(loc, str) and loc.startswith("outside "):
+        if index is not None:
+            raise ValueError("only a legend of the figure is 'outside': beside a chart it stands with bbox_to_anchor")
+        loc = loc.removeprefix("outside ")
+        side, _, other = loc.partition(" ")
+        if side in ("left", "right"):  # beside the charts, and then how high
+            loc = f"{other or 'center'} {side}"
     given.pop("bbox_transform", None) if given.get("bbox_to_anchor") is None else None
     prop = given.pop("prop", None) or {}
     given.pop("fancybox", None)  # the corners of its frame are the style's
     given = {k: v for k, v in given.items() if k not in _USUAL or v != _USUAL[k]}
     options = take("legend", given, _LEGEND) | take("prop", prop, FONT)
+    if side in ("left", "right", "upper", "lower"):
+        options["outside"] = side
+    if zorder is not None:
+        options["zorder"] = float(zorder)
+    if shadow:
+        look = dict(shadow) if isinstance(shadow, dict) else {}
+        by = (look.pop("ox"), look.pop("oy")) if {"ox", "oy"} <= look.keys() else None
+        found = take("shadow", look, {"color": "color", "facecolor": "color", "alpha": "alpha"})
+        options["shadow"] = (found.get("color"), found.get("alpha"), by)
     if "anchor" in options:
         options["anchor"] = [float(v) for v in options["anchor"]]
         loc = "upper left" if loc in (None, "best", 0) else loc
@@ -335,34 +402,35 @@ def _set_legend(figure, index, artists, args, given):
     return Legend("figure_legend" if index is None else "legend", *asked)
 
 
-# What `transform=` and `xycoords=` take: what the two numbers of a place mean.
-DATA, AXES, FIGURE = ("data", "data"), ("axes fraction", "axes fraction"), ("figure fraction", "figure fraction")
-
-
-def _ground(coordinates):
+def _ground(coordinates, axes=None):
+    """What the two numbers of a place mean, one by one: names, or transforms of the core."""
+    if isinstance(coordinates, tuple) and len(coordinates) == 2:
+        return tuple(_ground(c, axes)[i] for i, c in enumerate(coordinates))
     if isinstance(coordinates, str):
-        return (coordinates, coordinates)
-    if isinstance(coordinates, tuple) and len(coordinates) == 2 and all(isinstance(c, str) for c in coordinates):
-        return coordinates
-    raise NotImplementedError("a place is counted in 'data', 'axes fraction', 'offset points' and the like")
+        return coordinates, coordinates
+    if isinstance(coordinates, Moved):  # parts of the box around another artist
+        if coordinates.axes is None:
+            raise ValueError("that artist is in no chart yet")
+        way = _vizers.Transform.artist(coordinates.axes._index, coordinates._index)
+    elif isinstance(coordinates, BboxBase):
+        way = coordinates._node
+    elif isinstance(coordinates, Transform) or hasattr(coordinates, "_as_mpl_transform"):
+        way = as_transform(coordinates, axes)._core
+    elif callable(coordinates):  # a function that is given what draws, and says one of these
+        return _ground(coordinates(None), axes)
+    else:
+        raise TypeError(
+            "a place is counted in 'data', 'axes fraction', 'offset points' and the like, or by a transform"
+        )
+    return way, way
 
 
 class Writing:
     """The methods of `Axes` that write something."""
 
-    transData, transAxes = DATA, AXES
-
     @property
     def texts(self):
         return [a for a in self._artists if isinstance(a, Text)]
-
-    def get_xaxis_transform(self):
-        """`x` in the data, and `y` in parts of the chart."""
-        return ("data", "axes fraction")
-
-    def get_yaxis_transform(self):
-        """`y` in the data, and `x` in parts of the chart."""
-        return ("axes fraction", "data")
 
     def _name(self, which, words, given, fontdict=None):
         name = Words(self.figure, which, self._index)
@@ -371,11 +439,25 @@ class Writing:
         return name
 
     def set_title(self, label, fontdict=None, loc=None, pad=None, **given):
-        """The title, above the chart: at its left, unless `loc` or the style says another side."""
-        name = self._name("title", label, given, fontdict)
-        name._put("align", loc)
+        """The title, above the chart: at its left, unless `loc` or the style says another side. A chart can have a title at each
+        side; the one without `loc` and the one with `loc="center"` are the same. With `y`, in parts of the chart, it stands
+        there, `pad` points up, and `va` says which part of it does."""
+        later = dict(rcParams._core.titles_since(self.figure._root._made))
+        loc = later.pop("loc", None) if loc is None else loc
+        pad = later.pop("pad", None) if pad is None else pad
+        name = self._title(loc)
+        if name._which == "title":
+            name._put("align", loc)
         name._put("gap", None if pad is None else float(pad))
+        name.set_text(label)
+        name.set(**{**later, **(fontdict or {}), **given})
         return name
+
+    def _title(self, loc):
+        if loc not in (None, "left", "center", "right"):
+            raise ValueError(f"loc is 'left', 'center' or 'right', not {loc!r}")
+        which = "title" if loc in (None, "center") else f"title_{loc}"
+        return Words(self.figure, which, self._index)
 
     def set_xlabel(self, xlabel, fontdict=None, labelpad=None, *, loc="center", **given):
         name = self._name("xlabel", xlabel, given, fontdict)
@@ -391,8 +473,9 @@ class Writing:
 
     def text(self, x, y, s, fontdict=None, *, transform=None, **given):
         """Words at a point of the data, or with `transform=ax.transAxes` at a place of the chart."""
-        place = (*self._point(x, y), 0.0, *_ground(DATA if transform is None else transform))
-        return self._text_at(place, s, {**(fontdict or {}), **given})
+        if transform is not None:
+            given["transform"] = transform
+        return self._text_at((*self._point(x, y), 0.0, "data", "data"), s, {**(fontdict or {}), **given})
 
     def _text_at(self, place, s, given):
         given = _one_name(given)
@@ -413,14 +496,14 @@ class Writing:
         **given,
     ):
         """Words about a point. Without `xytext` they stand beside it, where nothing is in the way."""
-        if annotation_clip is False:
-            raise NotImplementedError("vizers leaves out what is about a point beyond the limits")
         given = _one_name(given)
         look = take("annotate", given, Text._keys)
-        ground = _ground(xycoords)
+        if annotation_clip is not None:
+            look["only_inside"] = bool(annotation_clip)
+        ground = _ground(xycoords, self)
         at = None
         if xytext is not None:
-            at = (*self._point(*xytext), 0.0, *(ground if textcoords is None else _ground(textcoords)))
+            at = (*self._point(*xytext), 0.0, *(ground if textcoords is None else _ground(textcoords, self)))
         elif {"across", "up"} & look.keys() and arrowprops is None:
             at = (*self._point(*xy), 0.0, *ground)  # asked to stand on the point itself
         if arrowprops is not None:
@@ -428,6 +511,7 @@ class Writing:
         index = self.figure._core.text(self._index, str(text), (*self._point(*xy), 0.0, *ground), at, True)
         note = self._add(Text, index, look)
         note._text, note._at, note._asked = str(text), xy if xytext is None else xytext, given
+        note._about = tuple(xy)
         return note
 
     def legend(self, *args, **given):
@@ -441,10 +525,39 @@ class Writing:
         return named, [a._label for a in named]
 
 
+def _each(axs):
+    """The charts of one, of a list, or of an array of any shape."""
+    if hasattr(axs, "flat"):
+        return list(axs.flat)
+    return [one for ax in axs for one in _each(ax)] if isinstance(axs, (list, tuple)) else [axs]
+
+
 class FigureWriting:
     """The methods of `Figure` that write something."""
 
-    transFigure = FIGURE
+    @property
+    def transFigure(self):
+        """Parts of the whole figure: 0 is its left or lower edge, and 1 the other."""
+        return Transform._of(_vizers.Transform.figure(), self._root)
+
+    @property
+    def transSubfigure(self):
+        """Parts of this part of the figure."""
+        return Transform._of(_vizers.Transform.figure(self._panel), self._root)
+
+    @property
+    def dpi_scale_trans(self):
+        """Inches from the left lower corner of the page."""
+        return Transform._of(_vizers.Transform.inches(), self._root)
+
+    @property
+    def bbox(self):
+        """Where it is, in pixels from the left lower corner of the page."""
+        return TransformedBbox(Bbox.unit(), self.transSubfigure)
+
+    @property
+    def bbox_inches(self):
+        return TransformedBbox(self.bbox, self.dpi_scale_trans.inverted())
 
     def suptitle(self, t, *, x=None, y=None, ha="left", va=None, **given):
         """The title over all charts. It has room of its own there, so that `x`, `y` and `va` change nothing."""
@@ -459,6 +572,25 @@ class FigureWriting:
     def supylabel(self, t, **given):
         """A label at the left of all charts."""
         return self._heading("supylabel", t, given)
+
+    def _align(self, axis, axs):
+        axs = self.axes if axs is None else axs
+        self._core.align_names(axis, [ax._index for ax in _each(axs)])
+
+    def align_xlabels(self, axs=None):
+        """Puts the names of the `x` axes of charts in one row on one line."""
+        self._align(0, axs)
+
+    def align_ylabels(self, axs=None):
+        """Puts the names of the `y` axes of charts in one column on one line."""
+        self._align(1, axs)
+
+    def align_labels(self, axs=None):
+        self.align_xlabels(axs)
+        self.align_ylabels(axs)
+
+    def align_titles(self, axs=None):
+        """Titles of charts in one row are on one line by themselves."""
 
     def _heading(self, which, words, given):
         name = Words(self, which, self._panel)
@@ -481,7 +613,7 @@ class FigureWriting:
             raise NotImplementedError("vizers writes on the whole figure: use `text` of that, or of a chart")
         text = FigureText(self, self._core.figure_text(float(x), float(y), str(s)))
         text._text, text._at = str(s), (x, y)
-        text.set(**{**(fontdict or {}), **given})
+        text.set(**_one_name({**(fontdict or {}), **given}))
         return text
 
     def legend(self, *args, **given):

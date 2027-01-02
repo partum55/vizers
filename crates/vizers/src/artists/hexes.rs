@@ -255,6 +255,10 @@ impl Shaded for Hexes {
 }
 
 impl Artist for Hexes {
+    fn is_free(&self) -> bool {
+        false
+    }
+
     fn common(&self) -> &Common {
         &self.common
     }

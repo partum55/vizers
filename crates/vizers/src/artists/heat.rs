@@ -16,6 +16,7 @@ use crate::scene::{Picture, Shape, Stroke};
 use crate::style::{Look, Style};
 use crate::text::{CAP, LINE};
 use crate::ticks;
+use crate::transform::Affine;
 
 /// A matrix as coloured cells, or a picture of given colours.
 #[derive(Clone, Debug)]
@@ -62,6 +63,29 @@ const MANY: usize = 10_000;
 impl Heat {
     pub fn matrix(&self) -> &Matrix {
         &self.z
+    }
+
+    /// Where the cells of an image begin and end along `x` and along `y`, if they all have one size. The first of `y` is that of
+    /// the first row.
+    pub fn extent(&self) -> Option<[[f64; 2]; 2]> {
+        match self.cells {
+            Cells::Even(x, y) => Some([x, y]),
+            _ => None,
+        }
+    }
+
+    /// Puts an image to another place: see [`extent`](Self::extent).
+    pub fn set_extent(&mut self, [x, y]: [[f64; 2]; 2]) -> Result<()> {
+        if !matches!(self.cells, Cells::Even(..)) {
+            return Err(Error::value("these cells have edges of their own"));
+        }
+        if x.iter().chain(&y).any(|v| !v.is_finite()) || x[0] == x[1] || y[0] == y[1] {
+            return Err(Error::value(
+                "an extent is two different numbers along each axis",
+            ));
+        }
+        self.cells = Cells::Even(x, y);
+        Ok(())
     }
 
     /// Other numbers in the same cells. Limits that were not given follow them.
@@ -238,9 +262,40 @@ impl Heat {
         );
     }
 
+    /// Draws all cells as one picture that is turned.
+    fn draw_turned(
+        &self,
+        chart: &Chart,
+        turned: Affine,
+        [x, y]: [&[f64; 2]; 2],
+        marks: &mut Marks,
+    ) {
+        let [a, b, c, d, ..] = turned.0;
+        let (wide, high) = (
+            (x[1] - x[0]).abs() * a.hypot(b),
+            (y[1] - y[0]).abs() * c.hypot(d),
+        );
+        let fine = |length: f64| (length * FINE).ceil().clamp(1.0, 8192.0) as usize;
+        let (w, _, colors) = self.image(chart.style, fine(wide), fine(high));
+        // The first row of the picture is at the first end of `y`.
+        let straight = Affine([x[1] - x[0], 0.0, 0.0, y[1] - y[0], x[0], y[0]]);
+        let ends = [[x[0], y[0]], [x[1], y[0]], [x[1], y[1]], [x[0], y[1]]];
+        let picture = Picture {
+            turned: Some(straight.then(turned)),
+            ..picture(w, colors, Rect::new(0.0, 0.0, 1.0, 1.0))
+        };
+        marks.push(
+            self.common.zorder,
+            Shape {
+                clip: chart.clip(ends.into_iter()),
+                ..Shape::from(picture)
+            },
+        );
+    }
+
     /// The edges of columns and rows, unless the cells have one size on the page.
     fn ruled(&self, chart: &Chart) -> Option<[Vec<f64>; 2]> {
-        let linear = |axis| *chart.limits.scale(axis) == Scale::Linear;
+        let linear = |axis| chart.is_moved() || *chart.limits.scale(axis) == Scale::Linear;
         let edges = |ends: &[f64; 2], n: usize| {
             let at = |i: usize| ends[0] + (ends[1] - ends[0]) * i as f64 / n as f64;
             (0..=n).map(at).collect()
@@ -444,6 +499,7 @@ fn picture(width: usize, colors: Vec<Color>, area: Rect) -> Picture {
         }),
         area,
         smooth: false,
+        turned: None,
     }
 }
 
@@ -687,6 +743,15 @@ impl Artist for Heat {
         ) else {
             return self.draw_cells(chart, false, marks);
         };
+        // Turned or slanted, or along a way that bends.
+        let turned = chart.turned().filter(|t| t.0[1] != 0.0 || t.0[2] != 0.0);
+        if let (Some(turned), Cells::Even(x, y)) = (turned, &self.cells) {
+            return self.draw_turned(chart, turned, [x, y], marks);
+        }
+        if chart.is_moved() && (chart.turned().is_none() || matches!(self.cells, Cells::Ruled(..)))
+        {
+            return self.draw_cells(chart, false, marks);
+        }
         let area = Rect::from_corners(a, b);
         let size = [area.w / cols as f64, area.h / rows as f64];
         let even = self.ruled(chart).is_none();

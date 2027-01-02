@@ -11,12 +11,14 @@ mod images;
 mod layout;
 mod marks;
 mod settings;
+mod shapes;
 mod signals;
 mod space;
 mod state;
 mod stats;
 mod streams;
 mod text;
+mod transform;
 mod triangles;
 mod window;
 
@@ -37,8 +39,14 @@ use crate::text::Words;
 #[pyclass(module = "vizers._vizers")]
 pub struct Figure(pub vizers::Figure);
 
+/// In place of the number of a chart: what is on the page and in none.
+pub const PAGE: usize = usize::MAX >> 1;
+
 impl Figure {
     pub fn axes(&mut self, i: usize) -> PyResult<&mut Axes> {
+        if i == PAGE {
+            return Ok(&mut self.0.sheet);
+        }
         // Charts that lie over each other share the cycle of colours.
         self.0.go_on(i);
         self.0
@@ -222,7 +230,12 @@ impl Figure {
             "zorder" => ax.zorder = value.extract()?,
             "grid_over" => ax.grid_over = value.extract()?,
             "aspect" => ax.aspect = value.extract()?,
+            "loose" => ax.loose = value.extract()?,
             "box_aspect" => ax.box_aspect = value.extract()?,
+            "anchor" => ax.anchor = value.extract()?,
+            "see_through" => ax.see_through = value.extract()?,
+            "still" => ax.still = value.extract()?,
+            "forwards" => ax.forwards = value.extract()?,
             "hidden" => ax.hidden = value.extract()?,
             "face" => {
                 ax.face = match value.is_none() {
@@ -367,16 +380,20 @@ fn _vizers(m: &Bound<'_, PyModule>) -> PyResult<()> {
         .replace("-rc.", "rc");
     m.add("__version__", version)?;
     m.add("FORMATS", FileFormat::NAMES)?;
+    m.add("PAGE", PAGE)?;
     m.add_class::<Figure>()?;
     m.add_class::<triangles::Triangles>()?;
     m.add_class::<settings::Settings>()?;
     m.add_class::<animation::Film>()?;
+    m.add_class::<shapes::Surround>()?;
     fields::register(m)?;
     bins::register(m)?;
     images::register(m)?;
     signals::register(m)?;
+    stats::register(m)?;
     space::register(m)?;
     state::register(m)?;
+    transform::register(m)?;
     m.add_function(wrap_pyfunction!(split_format, m)?)?;
     m.add_function(wrap_pyfunction!(pdf, m)?)?;
     m.add_function(wrap_pyfunction!(axes::tick_values, m)?)?;
@@ -394,6 +411,9 @@ fn _vizers(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(window::run_windows, m)?)?;
     m.add_function(wrap_pyfunction!(window::closed_windows, m)?)?;
     m.add_function(wrap_pyfunction!(window::close_window, m)?)?;
+    m.add_function(wrap_pyfunction!(window::listen_to_window, m)?)?;
+    m.add_function(wrap_pyfunction!(window::play_window, m)?)?;
+    m.add_function(wrap_pyfunction!(window::window_events, m)?)?;
     m.add_function(wrap_pyfunction!(window::transition_frames, m)?)?;
     Ok(())
 }
