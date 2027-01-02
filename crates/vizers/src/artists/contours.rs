@@ -1,5 +1,5 @@
 use super::scale::{Filling, Shaded, Shades, turned};
-use super::{Artist, Colors, Common, Scope, common_setters, on, pick, same_length};
+use super::{Artist, Colors, Common, Scope, common_setters, on, same_length};
 use crate::axes::Axes;
 use crate::color::{Color, Paint};
 use crate::contour::{Curve, Field, Grid, log_levels, round_levels};
@@ -198,7 +198,10 @@ impl Contours {
     fn line_look(&self, i: usize, style: &Style) -> Stroke {
         let level = self.levels[i];
         let (width, color) = (
-            pick(&self.widths, i).unwrap_or(style.line_width * 0.7),
+            match self.widths.get(i % self.widths.len().max(1)) {
+                Some(width) => *width,
+                None => style.line_width * 0.7,
+            },
             match self.colors.get(i % self.colors.len().max(1)) {
                 Some(paint) => style.color(*paint).fade(self.common.alpha),
                 None => self.shade(level, style),

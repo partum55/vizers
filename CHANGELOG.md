@@ -72,6 +72,7 @@ All notable changes to this project will be documented in this file.
   too. `font.family` and its like, `math_fontfamily`, `small-caps`, and `vizers.font_manager` and `vizers.ft2font`.
 - Colours by the names of the xkcd survey (`"xkcd:sea green"`) and with how opaque they are (`("green", 0.3)`), colour maps of
   your own by their parts, `register` for maps and for cycles, `set_under` and its like, and `vizers.colorizer.Colorizer`.
+- Values between scattered points, flat or smooth, finer triangles and a mask for thin ones: `vizers.tri`, and `Heights` in Rust.
 
 ### Changed
 

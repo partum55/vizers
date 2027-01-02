@@ -129,7 +129,12 @@ def colors(value):
 
 def _with_alpha(value):
     """Whether it is one colour with how opaque it is: `("green", 0.3)`."""
-    return isinstance(value, tuple) and len(value) == 2 and many(value[0]) | isinstance(value[0], str) and is_number(value[1])
+    return (
+        isinstance(value, tuple)
+        and len(value) == 2
+        and many(value[0]) | isinstance(value[0], str)
+        and is_number(value[1])
+    )
 
 
 def is_number(value):

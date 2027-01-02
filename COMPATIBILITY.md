@@ -65,7 +65,8 @@ What differs in them:
 | Function | Works | Not yet |
 | --- | --- | --- |
 | `streamplot` | `density`, `color` and `linewidth` as one or as a field, `cmap`, `norm`, `arrowsize`, `minlength`, `maxlength`, `start_points`, `integration_direction`, `broken_streamlines`, `num_arrows`, `arrowstyle` `-\|>`, `->` or `-`, `transform`. Gives `lines`, for a colour bar | other arrow styles |
-| `triplot`, `tripcolor`, `tricontour`, `tricontourf` | points with or without `triangles` and `mask`, `vizers.tri.Triangulation`, `facecolors`, `shading` `flat` or `gouraud`, and what `pcolormesh` and `contour` take | the finders and smoothers of `matplotlib.tri` |
+| `triplot`, `tripcolor`, `tricontour`, `tricontourf` | points with or without `triangles` and `mask`, `vizers.tri.Triangulation`, `facecolors`, `shading` `flat` or `gouraud`, and what `pcolormesh` and `contour` take | |
+| `vizers.tri` | `LinearTriInterpolator` and `CubicTriInterpolator` with every `kind`, `UniformTriRefiner`, `TriAnalyzer` and `get_trifinder`. The numbers are matplotlib's, and in Rust they are `Heights`, `Triangles::finer` and `Triangles::flat_at_border` | a finder of your own counts in calls, and not in `gradient` |
 | `psd`, `csd`, `cohere`, `specgram` | `NFFT`, `Fs`, `Fc`, `detrend`, `window`, `noverlap`, `pad_to`, `sides`, `scale_by_freq`, `mode`, `scale` | |
 | `magnitude_spectrum`, `angle_spectrum`, `phase_spectrum`, `acorr`, `xcorr` | all their own arguments | |
 | `imread`, `imsave`, `figimage` | PNG, JPEG, WebP and GIF, and others with Pillow | |

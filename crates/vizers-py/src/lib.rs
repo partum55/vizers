@@ -378,6 +378,7 @@ fn _vizers(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("PAGE", PAGE)?;
     m.add_class::<Figure>()?;
     m.add_class::<triangles::Triangles>()?;
+    m.add_class::<triangles::Heights>()?;
     m.add_class::<settings::Settings>()?;
     m.add_class::<animation::Film>()?;
     m.add_class::<fonts::Font>()?;

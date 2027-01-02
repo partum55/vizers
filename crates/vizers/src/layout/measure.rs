@@ -936,7 +936,14 @@ fn measure_alike(pages: &[Page], i: usize, style: &Style, rects: &[Vec<Rect>]) -
                 let base = figure.base(i);
                 let (w, h) = shape(&rects[i], &figure.axes[base], &limits[base]);
                 let free = rects[i].w - w;
-                Some(measure((figure, i), &limits[i], style, (w, h), free, agreed))
+                Some(measure(
+                    (figure, i),
+                    &limits[i],
+                    style,
+                    (w, h),
+                    free,
+                    agreed,
+                ))
             })
             .collect()
     };

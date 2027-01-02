@@ -96,7 +96,7 @@ pub use ticks::find::{Finder, Round, Ticks};
 pub use ticks::write::{Writer, Writing};
 pub use ticks::{labels as tick_labels, round_ticks};
 pub use transform::{Affine, BoxOf, Live, Route, Seat, Stage, Transform, Warp2};
-pub use triangles::Triangles;
+pub use triangles::{Heights, Slopes, TriangleFinder, Triangles};
 pub use value::Value;
 #[cfg(feature = "window")]
 pub use window::Screen;
