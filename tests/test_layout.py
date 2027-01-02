@@ -113,8 +113,8 @@ def test_the_box_of_a_chart():
     ax.set_box_aspect(0.5)
     _, _, w, h = box(ax)
     assert h * 4 / (w * 8) == pytest.approx(0.5) and ax.get_box_aspect() == 0.5
-    with pytest.raises(NotImplementedError):
-        ax.set_adjustable("datalim")
+    with pytest.raises(ValueError):
+        ax.set_adjustable("limits")
 
 
 def test_figures_by_name():

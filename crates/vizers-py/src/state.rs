@@ -14,7 +14,7 @@ use crate::artists::{drop_ref, marker};
 use crate::convert::{Floats, Painted, dash, fixed, size};
 use crate::fields::parts;
 use crate::settings::Settings;
-use crate::{Figure, added};
+use crate::{Figure, added, marks};
 
 fn no_axes() -> PyErr {
     PyIndexError::new_err("the figure has no such axes")
@@ -176,6 +176,10 @@ fn line<'py>(
             Some(Steps::After) => "steps-post",
         }
         .into_bound_py_any(py)?,
+        "gap" => match a.gap_color {
+            Some(paint) => paint.to_string().into_bound_py_any(py)?,
+            None => py.None().into_bound(py),
+        },
         "every" => match &a.every {
             Every::Nth { first: 0, step: 1 } => py.None().into_bound(py),
             Every::Nth { first: 0, step } => step.into_bound_py_any(py)?,
@@ -183,6 +187,7 @@ fn line<'py>(
             Every::Slice { from, to, step } => {
                 py.get_type::<PySlice>().call1((*from, *to, *step))?
             }
+            Every::Along { first: 0.0, step } => step.into_bound_py_any(py)?,
             Every::Along { first, step } => (*first, *step).into_bound_py_any(py)?,
             Every::At(places) => places.into_bound_py_any(py)?,
         },
@@ -214,7 +219,7 @@ pub fn patch(
 /// Sets what is at the points of a line.
 pub fn markers(a: &mut Line, key: &str, value: &Bound<'_, PyAny>) -> PyResult<bool> {
     let paint = || {
-        let auto = value.extract::<String>().is_ok_and(|v| v == "auto");
+        let auto = value.is_none() || value.extract::<String>().is_ok_and(|v| v == "auto");
         (!auto)
             .then(|| value.extract::<Painted>().map(|p| p.0))
             .transpose()
@@ -342,6 +347,19 @@ impl Figure {
             "sketch" => {
                 let sketch = common.sketch.map(|s| (s.scale, s.length, s.randomness));
                 return sketch.into_bound_py_any(py);
+            }
+            "hatches" => {
+                let all = marks::hatches_of(&**artist);
+                let all = all.iter().map(|h| {
+                    let h = h.as_ref()?;
+                    Some((h.signs().to_string(), h.color.map(parts)))
+                });
+                return all.collect::<Vec<_>>().into_bound_py_any(py);
+            }
+            "links" => {
+                let links = artist.get::<Scatter>().map(|s| &s.links[..]);
+                let links = links.unwrap_or_default().iter().map(|l| l.as_deref());
+                return links.collect::<Vec<_>>().into_bound_py_any(py);
             }
             "wedge" => {
                 if let Some(w) = artist.get::<Wedge>() {

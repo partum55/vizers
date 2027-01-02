@@ -5,6 +5,7 @@ import math
 
 import numers as nm
 
+from . import _table
 from ._artist import Line2D, only, scatter_look, take
 from ._axis import Axis
 from ._bodies import (
@@ -38,6 +39,7 @@ def _ends_at_limits(draw):
     return method
 
 
+@_table.takes_data_in_space
 class Axes3D:
     """A chart in space.
 

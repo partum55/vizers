@@ -242,9 +242,9 @@ impl Chart<'_> {
                 }
             }
         }
-        for axis in 0..2 {
+        for (axis, name) in m.label.iter().take(2).enumerate() {
             let own = self.ax.axis(axis);
-            let (Some(name), Some([x, y])) = (&m.label[axis], own.label_at) else {
+            let (Some(name), Some([x, y])) = (name, own.label_at) else {
                 continue;
             };
             let side = own.label_side.unwrap_or(own.side);

@@ -56,7 +56,7 @@ pub(super) fn lay_out(pages: &[Page], style: &Style) -> Vec<Laid> {
             let (rect, m) = &laid.charts[i];
             let words =
                 |a: &(dyn Artist + 'static)| a.get::<Text>().is_some_and(|t| t.common.visible);
-            if figure.base(i) != i || ax.anchor.is_some() || !(m.free > 1.0) {
+            if figure.base(i) != i || ax.anchor.is_some() || m.free <= 1.0 {
                 return None;
             }
             let notes: Vec<usize> = (0..ax.artists.len())
@@ -80,9 +80,9 @@ pub(super) fn lay_out(pages: &[Page], style: &Style) -> Vec<Laid> {
             continue;
         };
         for ((figure, _), laid) in pages.iter().zip(&mut all) {
-            for k in 0..figure.axes.len() {
+            for (k, (rect, _)) in laid.charts.iter_mut().enumerate() {
                 if figure.stands_in(k, i) {
-                    laid.charts[k].0.x += by;
+                    rect.x += by;
                 }
             }
         }
@@ -775,13 +775,13 @@ impl Chart<'_> {
                 }
             }
         }
-        if let Some((legend, block, at)) = self.legend_inside() {
-            if let (Some(key), true) = (legend.zorder, self.space.is_flat()) {
-                let mut shapes = Vec::new();
-                block.draw(legend, self, &self.figure.axes, at, &mut shapes);
-                marks.next_layer();
-                shapes.into_iter().for_each(|shape| marks.push(key, shape));
-            }
+        if let Some((legend, block, at)) = self.legend_inside()
+            && let (Some(key), true) = (legend.zorder, self.space.is_flat())
+        {
+            let mut shapes = Vec::new();
+            block.draw(legend, self, &self.figure.axes, at, &mut shapes);
+            marks.next_layer();
+            shapes.into_iter().for_each(|shape| marks.push(key, shape));
         }
         marks.flat.sort_by(|a, b| a.0.total_cmp(&b.0));
         out.extend(marks.flat.into_iter().map(|m| m.1));
