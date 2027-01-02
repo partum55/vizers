@@ -62,6 +62,24 @@ a limit, answers `true` to `is_note` and takes `Common::plain` in place of a loo
 
 Use the style and not colours of your own, and look at the result in all four styles. Units are points of 1/72 inch, `y` down.
 
+### Other coordinates
+
+`common.transform` says what the numbers of an artist mean, and `common.clipping` what it is cut to. Whoever asks
+`chart.place` and `chart.outline` gets both for nothing: `draw_one` gives the chart a route, and cuts what comes out.
+
+- `Transform` in `transform.rs` is the description: `data()`, `axes()`, `points()`, `pixels()`, `Figure(None)`, an `Affine`, and
+  `then`, `blend`, `inverse`, `moved`. It ends in pixels from the left lower corner of the page, at the dpi of the figure. `shared()`
+  follows later changes of what it was made from, `clone()` freezes them.
+- `Route` is the same once the layout is known. `figure.follow(&transform, points)` works it out from outside.
+- `Transform::Artist(chart, number)` is the box of something that is drawn, and `BoxOf` any box in any coordinates.
+- A kind that goes by the axes of its chart and not by places, such as `hexbin`, answers `false` to `is_free`, and
+  refuses a transform. One that counts for the limits tells its `corners`, so that they are right when it is turned.
+- `figure.sheet` holds artists that lie on the page and in no chart. In Python that is `fig.add_artist`.
+- In the binding, `transform`, `clip_on`, `clip_box` and `clip_path` are settings of every artist. In Python `as_transform` takes
+  what a caller gave, `Moved` in `_state.py` has the getters and setters, and `PLACING` the names for `only`.
+
+`Path::from_codes` and `to_codes` speak matplotlib's codes; `holds`, `crosses`, `within` and `lines` are in `outline.rs`.
+
 ## Colours for numbers
 
 `Colormap::named(&style.colormap)?.at(t)` with `t` from 0 to 1 is the colour that a style has for a number, and

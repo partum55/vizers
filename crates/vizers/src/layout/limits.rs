@@ -2,7 +2,7 @@
 
 use std::f64::consts::TAU;
 
-use crate::artists::Scope;
+use crate::artists::{Artist, Scope};
 use crate::axes::{Axes, Over};
 use crate::axis::Axis;
 use crate::calendar::Calendar;
@@ -10,6 +10,7 @@ use crate::figure::Figure;
 use crate::scale::{Scale, log, power};
 use crate::space::View;
 use crate::style::Style;
+use crate::transform::{Affine, Transform};
 use crate::tween::mix;
 
 /// The ends of the three axes of an axes, and how its numbers are spread between them.
@@ -26,6 +27,8 @@ pub struct Limits {
     dates: [Option<Calendar>; 3],
     /// Whether `x` goes around, so that an angle is also the one a turn further.
     round: bool,
+    /// The number of the chart that they are of.
+    pub(crate) chart: usize,
 }
 
 /// How far beyond the end something is that has no place at all, in lengths of the axis.
@@ -47,11 +50,34 @@ impl Limits {
             marks: [None, None, None],
             dates,
             round,
+            chart: 0,
         }
+    }
+
+    /// Those of a page, which goes from 0 to 1 both ways.
+    pub(crate) fn whole_page() -> Self {
+        let scales = [Scale::Linear, Scale::Linear, Scale::Linear];
+        Self::new(
+            [(0.0, 1.0); 3],
+            [false; 3],
+            scales,
+            [None, None, None],
+            false,
+        )
     }
 
     pub fn scale(&self, axis: usize) -> &Scale {
         &self.scales[axis]
+    }
+
+    /// Whether a step of `x` or `y` is as long everywhere.
+    pub(crate) fn is_linear(&self) -> bool {
+        self.scales[..2].iter().all(|s| *s == Scale::Linear)
+    }
+
+    /// The ends of an axis on its scale.
+    pub(crate) fn places(&self, axis: usize) -> (f64, f64) {
+        self.places[axis]
     }
 
     /// The scale that the marks of an axis go by.
@@ -218,12 +244,25 @@ impl Extent {
         self.names |= other.names;
     }
 
-    fn of(ax: &Axes, axis: usize, scale: &Scale, style: &Style) -> Self {
+    fn of(ax: &Axes, own: usize, axis: usize, scale: &Scale, style: &Style) -> Self {
         let mut e = Self::on(scale);
         let flat = !matches!(ax.view, View::Orbit(_));
         let upright = usize::from(!ax.is_sideways());
         for artist in ax.artists.iter().filter(|a| a.common().visible) {
-            artist.extent(axis, Scope { style, flat, scale }, &mut e);
+            let scope = Scope {
+                style,
+                flat,
+                scale,
+                own,
+            };
+            match &artist.common().transform {
+                Some(way) if flat && axis < 2 && !artist.places_itself() => {
+                    if !e.through(&**artist, way, axis, scope) {
+                        continue;
+                    }
+                }
+                _ => artist.extent(axis, scope, &mut e),
+            }
             e.stands |= flat && axis == upright && artist.stands_on_zero();
         }
         let names = ax.axis(axis).names.len();
@@ -233,6 +272,30 @@ impl Extent {
             e.margin = 0.0;
         }
         e
+    }
+
+    /// Takes an artist whose numbers go through a transform. `false` if they are not those of the data along this axis.
+    fn through(&mut self, artist: &dyn Artist, way: &Transform, axis: usize, scope: Scope) -> bool {
+        let Some(before) = way.before_data(scope.own, axis) else {
+            return false;
+        };
+        if before.affine() == Some(Affine::SAME) {
+            artist.extent(axis, scope, self);
+            return true;
+        }
+        let mut points = artist.corners().unwrap_or_else(|| {
+            let [x, y] = [0, 1].map(|i| {
+                let mut own = Self::on(&Scale::Linear);
+                let scale = &Scale::Linear;
+                artist.extent(i, Scope { scale, ..scope }, &mut own);
+                [own.lo, own.hi]
+            });
+            vec![[x[0], y[0]], [x[1], y[0]], [x[1], y[1]], [x[0], y[1]]]
+        });
+        before.apply_all(&mut points);
+        points.iter().for_each(|p| self.add(p[axis]));
+        self.margin(0.05);
+        true
     }
 
     /// Where the axis ends. `margin` is the room that the person asked for.
@@ -365,7 +428,7 @@ fn scale(figure: &Figure, i: usize, axis: usize) -> Scale {
 fn extents(figure: &Figure, style: &Style) -> Vec<[Extent; 3]> {
     let charts = figure.axes.iter().enumerate();
     let mut extents: Vec<[Extent; 3]> = charts
-        .map(|(i, ax)| [0, 1, 2].map(|k| Extent::of(ax, k, &scale(figure, i, k), style)))
+        .map(|(i, ax)| [0, 1, 2].map(|k| Extent::of(ax, i, k, &scale(figure, i, k), style)))
         .collect();
     for axis in 0..2 {
         for i in 0..extents.len() {
@@ -419,7 +482,10 @@ fn ends(figure: &Figure, extents: &[[Extent; 3]]) -> Vec<Limits> {
                 (lo, hi)
             }
         });
-        Limits::new(ends, whole, scales, calendars, polar)
+        Limits {
+            chart: i,
+            ..Limits::new(ends, whole, scales, calendars, polar)
+        }
     };
     let mut all: Vec<Limits> = (0..figure.axes.len()).map(one).collect();
     // Axes in other units follow the one that they are of.

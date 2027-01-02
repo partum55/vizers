@@ -454,6 +454,7 @@ fn row(colors: &[Color], area: Rect, upright: bool) -> Shape {
         }),
         area,
         smooth: false,
+        turned: None,
     })
 }
 

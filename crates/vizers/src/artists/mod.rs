@@ -79,17 +79,18 @@ pub use streams::Streams;
 pub use surface::{Sheet, Surface, Wires};
 pub use table::{Table, TableCell, TablePlace};
 pub use text::{Across, Ground, Panel, PanelShape, Spot, Text, Up};
-pub(crate) use text::{Set, on_figure, places};
+pub(crate) use text::{Set, on_figure, places, set_on_figure};
 pub use violins::{Side, ViolinPart, Violins};
 
 use crate::axes::Axes;
 use crate::error::{Error, Result};
-use crate::geom::{Point, Rect};
+use crate::geom::{Path, Point, Rect};
 use crate::hatch::Hatch;
 use crate::layout::{Chart, Extent, Limits, Marks};
 use crate::scale::Scale;
 use crate::scene::Shape;
 use crate::style::{Look, Style};
+use crate::transform::Transform;
 
 /// Something that can be in a chart.
 pub trait Artist: Object + Debug + Send + Sync {
@@ -99,6 +100,22 @@ pub trait Artist: Object + Debug + Send + Sync {
 
     /// Tells how far the data goes along an axis: 0, 1 or 2. In a flat chart nobody asks for 2.
     fn extent(&self, axis: usize, scope: Scope, extent: &mut Extent);
+
+    /// The points that say how far it goes, for one whose numbers are turned or moved before they are those of the data.
+    /// Without them the corners of its box do.
+    fn corners(&self) -> Option<Vec<[f64; 2]>> {
+        None
+    }
+
+    /// Whether it asks for its transform by itself. For all others [`Chart::place`] does what it says.
+    fn places_itself(&self) -> bool {
+        false
+    }
+
+    /// Whether its numbers can mean something other than the data. Some are about the axes of the chart themselves.
+    fn is_free(&self) -> bool {
+        true
+    }
 
     /// Draws it. [`Chart::place`] says where the data is, in a flat chart and in space.
     fn draw(&self, chart: &Chart, marks: &mut Marks);
@@ -197,6 +214,8 @@ pub struct Scope<'a> {
     pub flat: bool,
     /// The scale of the axis that is asked about.
     pub scale: &'a Scale,
+    /// The number of the chart that the artist is in.
+    pub own: usize,
 }
 
 /// What every type that can be copied gets by itself.
@@ -248,6 +267,28 @@ pub struct Common {
     pub visible: bool,
     /// The place in the style's cycle.
     pub series: usize,
+    /// What its numbers mean: those of the data, unless it says something else.
+    pub transform: Option<Transform>,
+    /// What it is cut off at.
+    pub clipping: Clipping,
+}
+
+/// What an artist is cut off at.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Clipping {
+    /// Whether it ends where the chart does. Without an answer words go on, and all else ends.
+    pub on: Option<bool>,
+    /// A box in place of that of the chart.
+    pub within: Option<Region>,
+    /// What it has to be inside of as well.
+    pub inside: Option<Region>,
+}
+
+/// An area by its outline, and what the numbers of that mean.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Region {
+    pub outline: Path,
+    pub through: Transform,
 }
 
 impl Common {
@@ -259,6 +300,8 @@ impl Common {
             zorder,
             visible: true,
             series: 0,
+            transform: None,
+            clipping: Clipping::default(),
         }
     }
 
@@ -279,11 +322,8 @@ impl Axes {
     pub(crate) fn common_of_more(&mut self, zorder: f64) -> Common {
         self.next_series += 1;
         Common {
-            label: String::new(),
-            alpha: 1.0,
-            zorder,
-            visible: true,
             series: self.next_series - 1,
+            ..Common::plain(zorder)
         }
     }
 
@@ -392,6 +432,18 @@ macro_rules! common_setters {
             /// What is greater is drawn later.
             pub fn zorder(&mut self, zorder: f64) -> &mut Self {
                 self.common.zorder = zorder;
+                self
+            }
+
+            /// What its numbers mean, in place of those of the data: `line.transform(Transform::axes())`.
+            pub fn transform(&mut self, transform: $crate::Transform) -> &mut Self {
+                self.common.transform = Some(transform);
+                self
+            }
+
+            /// Whether it ends where the chart does.
+            pub fn clip_on(&mut self, on: bool) -> &mut Self {
+                self.common.clipping.on = Some(on);
                 self
             }
         }

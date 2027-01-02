@@ -4,10 +4,10 @@ import sys
 
 from . import _vizers
 from ._artist import only
-from ._box import Bbox
 from ._data import many
 from ._fields import FigureFields
 from ._text import FigureWriting
+from .transforms import Bbox
 
 
 def _edges(given):
@@ -574,7 +574,7 @@ class Placed:
     def get_position(self, original=False):
         """Where the data is on the page, in parts of it from the left bottom corner."""
         x, y, w, h = self.figure._core.places()[self._index]
-        return Bbox((x, 1 - y - h, x + w, 1 - y))
+        return Bbox.from_extents(x, 1 - y - h, x + w, 1 - y)
 
     def set_position(self, pos, which="both"):
         """Takes the chart out of its grid, to `[left, bottom, width, height]` in parts of the figure."""
@@ -595,7 +595,7 @@ class Placed:
 
     def inset_axes(self, bounds, *, transform=None, zorder=None, projection=None, polar=False, **rest):
         """A chart over this one, at `[left, bottom, width, height]` in parts of it."""
-        if transform is not None and transform is not getattr(self, "transAxes", None):
+        if transform is not None and transform != self.transAxes:
             raise NotImplementedError("vizers takes the place of an inset in parts of the chart: leave `transform` out")
         xlim, ylim = rest.pop("xlim", None), rest.pop("ylim", None)
         index = self.figure._core.add_inset(self._index, _over(bounds))

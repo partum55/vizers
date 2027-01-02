@@ -6,6 +6,7 @@ use crate::color::Color;
 use crate::error::{Error, Result};
 use crate::geom::{Path, Rect, Step};
 use crate::scene::{Clip, Picture, Scene, Shape};
+use crate::transform::Affine;
 
 /// A number with at most two decimals: a hundredth of a point can't be seen.
 struct N(f64);
@@ -82,21 +83,66 @@ fn image(picture: &Picture, more: &str) -> String {
     let Ok(png) = write_png(&picture.image, 72.0) else {
         return String::new();
     };
+    let mut out = String::new();
     let Rect { x, y, w, h } = picture.area;
     let sharp = if picture.smooth {
         ""
     } else {
         " style=\"image-rendering:pixelated\""
     };
-    format!(
+    // What it is cut by does not turn with it.
+    let (more, end) = match picture.turned {
+        Some(Affine(turned)) => {
+            let [a, b, c, d, e, f] = turned.map(|v| (v * 1e6).round() / 1e6);
+            out += &format!("<g{more}>");
+            (
+                format!(" transform=\"matrix({a} {b} {c} {d} {e} {f})\""),
+                "</g>",
+            )
+        }
+        None => (more.to_string(), ""),
+    };
+    out += &format!(
         "<image x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" preserveAspectRatio=\"none\"{sharp}{more} \
-         xlink:href=\"data:image/png;base64,{}\"/>\n",
+         xlink:href=\"data:image/png;base64,{}\"/>{end}\n",
         N(x),
         N(y),
         N(w),
         N(h),
         base64(&png)
-    )
+    );
+    out
+}
+
+/// The number of something to cut by, which is written where it is first needed.
+fn clip_id<'a>(clip: &'a Clip, known: &mut Vec<&'a Clip>, out: &mut String) -> usize {
+    if let Some(id) = known.iter().position(|c| *c == clip) {
+        return id;
+    }
+    // What is cut by two is cut by one that is cut by the other.
+    let (own, other) = match clip {
+        Clip::Both(a, b) => (&**a, Some(clip_id(b, known, out))),
+        one => (one, None),
+    };
+    let inside = match own {
+        Clip::Rect(Rect { x, y, w, h }) => format!(
+            "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"/>",
+            N(*x),
+            N(*y),
+            N(*w),
+            N(*h)
+        ),
+        all => {
+            let paths = all.paths();
+            let path = paths.first().map_or(String::new(), |p| data(p, 0.0, 0.0));
+            format!("<path d=\"{path}\"/>")
+        }
+    };
+    let by = other.map_or(String::new(), |id| format!(" clip-path=\"url(#clip{id})\""));
+    let id = known.len();
+    let _ = writeln!(out, "<clipPath id=\"clip{id}\"{by}>{inside}</clipPath>");
+    known.push(clip);
+    id
 }
 
 /// The page, with its `Title` and `Description` if it has them.
@@ -136,26 +182,7 @@ pub fn draw(scene: &Scene, info: &[(String, String)]) -> Result<String> {
             look(shape)
         };
         if let Some(clip) = &shape.clip {
-            let known = clips.iter().position(|c| *c == clip);
-            let id = known.unwrap_or_else(|| {
-                let id = clips.len();
-                let inside = match clip {
-                    Clip::Rect(Rect { x, y, w, h }) => format!(
-                        "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"/>",
-                        N(*x),
-                        N(*y),
-                        N(*w),
-                        N(*h)
-                    ),
-                    Clip::Path(path) => format!(
-                        "<path clip-rule=\"evenodd\" d=\"{}\"/>",
-                        data(path, 0.0, 0.0)
-                    ),
-                };
-                let _ = writeln!(out, "<clipPath id=\"clip{id}\">{inside}</clipPath>");
-                clips.push(clip);
-                id
-            });
+            let id = clip_id(clip, &mut clips, &mut out);
             let _ = write!(more, " clip-path=\"url(#clip{id})\"");
         }
         if let Some(picture) = &shape.picture {

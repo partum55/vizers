@@ -6,6 +6,8 @@ from types import SimpleNamespace
 from . import _vizers
 from ._artist import Artist, Line2D, _setter, take
 from ._settings import rcParams
+from ._state import PLACING, Moved
+from .transforms import Bbox, BboxBase, Transform, TransformedBbox, as_transform
 
 # What can be asked of letters, by the names of the core.
 FONT = {
@@ -117,12 +119,23 @@ class Text(_Fonts, Artist):
         "multialignment": "lines",
         "rotation": "turn",
         "rotation_mode": "turn_mode",
+        "transform_rotates_text": "turn_in_data",
         "bbox": "panel",
         "wrap": "wrap",
         "arrowprops": "arrow",
     }
 
-    _text, _at = "", (0.0, 0.0)
+    _text, _at, _about = "", (0.0, 0.0), None
+
+    @property
+    def xy(self):
+        """What a note is about."""
+        return self._about
+
+    @xy.setter
+    def xy(self, xy):
+        self._put("about", self.axes._point(*xy))
+        self._about = tuple(xy)
 
     def _core_of(self):
         return self.figure
@@ -158,6 +171,8 @@ class Text(_Fonts, Artist):
 class FigureText(Text):
     """Words on the figure itself."""
 
+    axes = None
+
     def __init__(self, figure, index):
         self.figure, self._index, self._label = figure, index, ""
 
@@ -166,7 +181,15 @@ class FigureText(Text):
         self._at = tuple(xy)
 
     def _put(self, key, value):
+        if key in PLACING:
+            value = self._placed(key, value)
         self.figure._core.set_figure_text(self._index, key, value)
+
+    def get_transform(self):
+        return self._transform or self.figure.transFigure
+
+    def get_window_extent(self, renderer=None):
+        return self._box(self.figure._core.box_of_text(self._index))
 
 
 _BOXED = FONT | {"text": "words", "ma": "lines", "multialignment": "lines", "bbox": "panel"}
@@ -349,34 +372,35 @@ def _set_legend(figure, index, artists, args, given):
     return Legend("figure_legend" if index is None else "legend", *asked)
 
 
-# What `transform=` and `xycoords=` take: what the two numbers of a place mean.
-DATA, AXES, FIGURE = ("data", "data"), ("axes fraction", "axes fraction"), ("figure fraction", "figure fraction")
-
-
-def _ground(coordinates):
+def _ground(coordinates, axes=None):
+    """What the two numbers of a place mean, one by one: names, or transforms of the core."""
+    if isinstance(coordinates, tuple) and len(coordinates) == 2:
+        return tuple(_ground(c, axes)[i] for i, c in enumerate(coordinates))
     if isinstance(coordinates, str):
-        return (coordinates, coordinates)
-    if isinstance(coordinates, tuple) and len(coordinates) == 2 and all(isinstance(c, str) for c in coordinates):
-        return coordinates
-    raise NotImplementedError("a place is counted in 'data', 'axes fraction', 'offset points' and the like")
+        return coordinates, coordinates
+    if isinstance(coordinates, Moved):  # parts of the box around another artist
+        if coordinates.axes is None:
+            raise ValueError("that artist is in no chart yet")
+        way = _vizers.Transform.artist(coordinates.axes._index, coordinates._index)
+    elif isinstance(coordinates, BboxBase):
+        way = coordinates._node
+    elif isinstance(coordinates, Transform) or hasattr(coordinates, "_as_mpl_transform"):
+        way = as_transform(coordinates, axes)._core
+    elif callable(coordinates):  # a function that is given what draws, and says one of these
+        return _ground(coordinates(None), axes)
+    else:
+        raise TypeError(
+            "a place is counted in 'data', 'axes fraction', 'offset points' and the like, or by a transform"
+        )
+    return way, way
 
 
 class Writing:
     """The methods of `Axes` that write something."""
 
-    transData, transAxes = DATA, AXES
-
     @property
     def texts(self):
         return [a for a in self._artists if isinstance(a, Text)]
-
-    def get_xaxis_transform(self):
-        """`x` in the data, and `y` in parts of the chart."""
-        return ("data", "axes fraction")
-
-    def get_yaxis_transform(self):
-        """`y` in the data, and `x` in parts of the chart."""
-        return ("axes fraction", "data")
 
     def _name(self, which, words, given, fontdict=None):
         name = Words(self.figure, which, self._index)
@@ -419,8 +443,9 @@ class Writing:
 
     def text(self, x, y, s, fontdict=None, *, transform=None, **given):
         """Words at a point of the data, or with `transform=ax.transAxes` at a place of the chart."""
-        place = (*self._point(x, y), 0.0, *_ground(DATA if transform is None else transform))
-        return self._text_at(place, s, {**(fontdict or {}), **given})
+        if transform is not None:
+            given["transform"] = transform
+        return self._text_at((*self._point(x, y), 0.0, "data", "data"), s, {**(fontdict or {}), **given})
 
     def _text_at(self, place, s, given):
         given = _one_name(given)
@@ -441,14 +466,14 @@ class Writing:
         **given,
     ):
         """Words about a point. Without `xytext` they stand beside it, where nothing is in the way."""
-        if annotation_clip is False:
-            raise NotImplementedError("vizers leaves out what is about a point beyond the limits")
         given = _one_name(given)
         look = take("annotate", given, Text._keys)
-        ground = _ground(xycoords)
+        if annotation_clip is not None:
+            look["only_inside"] = bool(annotation_clip)
+        ground = _ground(xycoords, self)
         at = None
         if xytext is not None:
-            at = (*self._point(*xytext), 0.0, *(ground if textcoords is None else _ground(textcoords)))
+            at = (*self._point(*xytext), 0.0, *(ground if textcoords is None else _ground(textcoords, self)))
         elif {"across", "up"} & look.keys() and arrowprops is None:
             at = (*self._point(*xy), 0.0, *ground)  # asked to stand on the point itself
         if arrowprops is not None:
@@ -456,6 +481,7 @@ class Writing:
         index = self.figure._core.text(self._index, str(text), (*self._point(*xy), 0.0, *ground), at, True)
         note = self._add(Text, index, look)
         note._text, note._at, note._asked = str(text), xy if xytext is None else xytext, given
+        note._about = tuple(xy)
         return note
 
     def legend(self, *args, **given):
@@ -479,7 +505,29 @@ def _each(axs):
 class FigureWriting:
     """The methods of `Figure` that write something."""
 
-    transFigure = FIGURE
+    @property
+    def transFigure(self):
+        """Parts of the whole figure: 0 is its left or lower edge, and 1 the other."""
+        return Transform._of(_vizers.Transform.figure(), self._root)
+
+    @property
+    def transSubfigure(self):
+        """Parts of this part of the figure."""
+        return Transform._of(_vizers.Transform.figure(self._panel), self._root)
+
+    @property
+    def dpi_scale_trans(self):
+        """Inches from the left lower corner of the page."""
+        return Transform._of(_vizers.Transform.inches(), self._root)
+
+    @property
+    def bbox(self):
+        """Where it is, in pixels from the left lower corner of the page."""
+        return TransformedBbox(Bbox.unit(), self.transSubfigure)
+
+    @property
+    def bbox_inches(self):
+        return TransformedBbox(self.bbox, self.dpi_scale_trans.inverted())
 
     def suptitle(self, t, *, x=None, y=None, ha="left", va=None, **given):
         """The title over all charts. It has room of its own there, so that `x`, `y` and `va` change nothing."""

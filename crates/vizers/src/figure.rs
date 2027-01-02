@@ -16,6 +16,7 @@ use crate::scale::{Scale, Warp};
 use crate::scene::Scene;
 use crate::space::View;
 use crate::style::Style;
+use crate::transform::{Affine, Transform};
 
 /// Which charts of a grid have an axis together.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -121,6 +122,9 @@ pub struct Figure {
     pub face: Option<Color>,
     /// What is written on it, over the charts.
     pub texts: Vec<Text>,
+    /// Holds what is on the page and in no chart, in parts of the page: `figure.sheet.add_patch(..)`. What has a `zorder` under
+    /// zero is behind the charts.
+    pub sheet: Axes,
     pub axes: Vec<Axes>,
     /// Colour bars beside several charts, or in charts of their own.
     pub bars: Vec<SharedBar>,
@@ -147,6 +151,7 @@ impl Default for Figure {
             spacing: Gaps::default(),
             face: None,
             texts: Vec::new(),
+            sheet: Axes::default(),
             axes: Vec::new(),
             bars: Vec::new(),
             pictures: Vec::new(),
@@ -548,6 +553,35 @@ impl Figure {
     /// Where the colour bar beside chart `chart` is that belongs to its artist `i`, in points.
     pub fn bar_place(&self, chart: usize, i: usize) -> Option<Rect> {
         layout::bar_place(self, &self.limits(&self.style), &self.style, chart, i)
+    }
+
+    /// Where points come to on their way through a transform, in pixels from the left lower corner of the page. What has no
+    /// place there is not a number.
+    pub fn follow(&self, transform: &Transform, mut points: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
+        self.ask(|whole| {
+            whole.follow(transform, &mut points);
+            points
+        })
+        .unwrap_or_default()
+    }
+
+    /// What a transform does here, if that is the same everywhere.
+    pub fn matrix(&self, transform: &Transform) -> Option<Affine> {
+        self.ask(|whole| whole.matrix(transform)).flatten()
+    }
+
+    /// The box around an artist of a chart, or around one on the [`sheet`](Self::sheet), in points from the left top corner.
+    pub fn box_of(&self, chart: Option<usize>, artist: usize) -> Option<Rect> {
+        self.ask(|whole| whole.box_of(chart, artist)).flatten()
+    }
+
+    /// The same for words that are written on the figure itself.
+    pub fn box_of_text(&self, text: usize) -> Option<Rect> {
+        self.ask(|whole| whole.box_of_text(text)).flatten()
+    }
+
+    fn ask<T>(&self, question: impl FnOnce(&layout::Whole) -> T) -> Option<T> {
+        layout::ask(self, &self.limits(&self.style), &self.style, question)
     }
 
     /// The figure as shapes, as a file with this has it.

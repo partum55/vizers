@@ -15,9 +15,11 @@ from . import (
     lines,
     mplot3d,
     patches,
+    path,
     pyplot,
     style,
     ticker,
+    transforms,
     tri,
 )
 from ._figure import Axes, Figure
@@ -40,5 +42,5 @@ from .colors import color_sequences, colormaps
 from .pyplot import switch_backend as use
 
 __all__ = [
-    "Axes", "Cycler", "Figure", "RcParams", "__version__", "animation", "art3d", "axes", "cbook", "cm", "collections", "color_sequences", "colormaps", "colors", "cycler", "dates", "figure", "get_backend", "get_data_path", "gridspec", "image", "lines", "mplot3d", "patches", "pyplot", "rc", "rcParams", "rcParamsDefault", "rc_context", "rc_file", "rc_params_from_file", "rcdefaults", "style", "ticker", "tri", "use",
+    "Axes", "Cycler", "Figure", "RcParams", "__version__", "animation", "art3d", "axes", "cbook", "cm", "collections", "color_sequences", "colormaps", "colors", "cycler", "dates", "figure", "get_backend", "get_data_path", "gridspec", "image", "lines", "mplot3d", "patches", "path", "pyplot", "rc", "rcParams", "rcParamsDefault", "rc_context", "rc_file", "rc_params_from_file", "rcdefaults", "style", "ticker", "transforms", "tri", "use",
 ]  # fmt: skip

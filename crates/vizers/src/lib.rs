@@ -27,6 +27,7 @@ mod light;
 mod matrix;
 mod norm;
 mod order;
+mod outline;
 mod scale;
 mod scene;
 mod setters;
@@ -36,6 +37,7 @@ mod stat;
 mod style;
 mod text;
 mod ticks;
+mod transform;
 mod triangles;
 mod tween;
 mod value;
@@ -46,13 +48,13 @@ pub use animation::{Animation, Film, Frame, Transition, frames};
 pub use arrow::{Arrow, Body, Tip, Way};
 pub use artists::{
     Across, Area, ArrowHead, ArrowKey, ArrowUnit, Arrows, Artist, BarLabels, BarOf, BarPlace,
-    Barbs, Bars, Bars3, Blend, BoxPart, Boxes, ColorBar, Colors, Common, Contours, Edge, Endless,
-    ErrorBars, Events, Every, Faces, Ground, Guide, Half, Heat, Hexes, HistKind, HistLook,
+    Barbs, Bars, Bars3, Blend, BoxPart, Boxes, Clipping, ColorBar, Colors, Common, Contours, Edge,
+    Endless, ErrorBars, Events, Every, Faces, Ground, Guide, Half, Heat, Hexes, HistKind, HistLook,
     KeyGround, KeySide, Length, Levels, Line, LineLabels, LineLook, Mesh, Object, Panel,
-    PanelShape, Patch, Patches, Pie, PieLabels, Pivot, Pointer, Reading, Reduce, Scatter, Scope,
-    Segments, Shaded, Shades, Shadow, SharedBar, Sheet, Side, Sides, Spot, Stairs, Stand, Stems,
-    Strands, Streams, Surface, Table, TableCell, TablePlace, Text, Toward, Up, ViolinPart, Violins,
-    Wedge, WedgeWords, Wires, grid_places,
+    PanelShape, Patch, Patches, Pie, PieLabels, Pivot, Pointer, Reading, Reduce, Region, Scatter,
+    Scope, Segments, Shaded, Shades, Shadow, SharedBar, Sheet, Side, Sides, Spot, Stairs, Stand,
+    Stems, Strands, Streams, Surface, Table, TableCell, TablePlace, Text, Toward, Up, ViolinPart,
+    Violins, Wedge, WedgeWords, Wires, grid_places,
 };
 pub use axes::{Align, Axes, Cell, Corner, EdgeAt, Inset, Places, Site, Spine, Title, TitleLook};
 pub use axis::{Axis, AxisSide, End, GridLook, Mark, TickMarks, TickWay};
@@ -90,6 +92,7 @@ pub use ticks::dates::{Rhythm, Unit};
 pub use ticks::find::{Finder, Round, Ticks};
 pub use ticks::write::{Writer, Writing};
 pub use ticks::{labels as tick_labels, round_ticks};
+pub use transform::{Affine, BoxOf, Live, Route, Seat, Stage, Transform, Warp2};
 pub use triangles::Triangles;
 pub use value::Value;
 #[cfg(feature = "window")]

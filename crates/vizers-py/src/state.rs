@@ -264,8 +264,17 @@ fn every(first: usize, step: usize) -> PyResult<Every> {
     Ok(Every::Nth { first, step })
 }
 
-/// A shape by its name and its numbers.
-fn outline(value: &Bound<'_, PyAny>) -> PyResult<Patch> {
+/// The path of a shape.
+#[pyfunction]
+fn outline_of(shape: &Bound<'_, PyAny>) -> PyResult<crate::transform::Path> {
+    Ok(crate::transform::Path(outline(shape)?.outline))
+}
+
+/// A shape by its name and its numbers, or a path of your own.
+pub fn outline(value: &Bound<'_, PyAny>) -> PyResult<Patch> {
+    if let Ok(path) = value.cast::<crate::transform::Path>() {
+        return Ok(Patch::new(path.get().0.clone()));
+    }
     let (kind, numbers): (String, Floats) = value.extract()?;
     let pairs = || numbers.0.as_chunks::<2>().0.iter().copied();
     Ok(match (kind.as_str(), numbers.0.as_slice()) {
@@ -315,7 +324,10 @@ impl Figure {
         key: &str,
     ) -> PyResult<Bound<'py, PyAny>> {
         let style = &self.0.style;
-        let ax = self.0.axes.get(ax).ok_or_else(no_axes)?;
+        let ax = match ax {
+            crate::PAGE => &self.0.sheet,
+            ax => self.0.axes.get(ax).ok_or_else(no_axes)?,
+        };
         let artist = ax
             .artists
             .get(artist)
@@ -478,6 +490,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("MARKERS", names)?;
     let dashes = [Dash::Solid, Dash::Dashed, Dash::DashDot, Dash::Dotted];
     m.add("DASHES", dashes.map(|d| d.name()))?;
+    m.add_function(wrap_pyfunction!(outline_of, m)?)?;
     m.add_function(wrap_pyfunction!(hsv, m)?)?;
     m.add_function(wrap_pyfunction!(color_in, m)?)?;
     Ok(())

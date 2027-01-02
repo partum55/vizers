@@ -1,7 +1,7 @@
 """The bars that say which colour is which number."""
 
 from ._artist import ScalarMappable, only, take
-from ._box import Bbox
+from .transforms import Bbox
 from ._data import many, numbers
 from ._text import FONT
 from .cm import ScalarMappable as Free
@@ -149,7 +149,7 @@ class _Side:
         if self._chart is not None:
             return self._chart.get_position(original)
         x, y, w, h = self._bar._place()
-        return Bbox((x, 1 - y - h, x + w, 1 - y))
+        return Bbox.from_extents(x, 1 - y - h, x + w, 1 - y)
 
     def set_position(self, pos, which="both"):
         """Another place along the side of its chart: how far away and how wide the bar is stays as it was."""

@@ -5,9 +5,12 @@ They are part of the data: the axes hold them, which matplotlib leaves to you.
 
 import math
 
+from . import _vizers
 from ._artist import Artist, take
 from ._data import values
 from ._state import PatchState
+from .path import Path
+from .transforms import IdentityTransform
 
 __all__ = ["Arc", "Circle", "Ellipse", "Patch", "Polygon", "Rectangle", "RegularPolygon", "Wedge"]
 
@@ -32,10 +35,35 @@ class Patch(PatchState, Artist):
         # `color` is that of the inside, and of the line where there is one. A line on a see-through shape of its own colour would
         # only be seen as a darker rim.
         look = take(type(self).__name__, given, self._keys)
-        self._wait((kind, [float(v) for v in place]), look)
+        self._shape = (kind, [float(v) for v in place])
+        self._wait(self._shape, look)
+
+    def get_path(self):
+        """Its outline, in the numbers that it was made with."""
+        return Path._of(_vizers.outline_of(self._shape))
+
+    def get_patch_transform(self):
+        """Changes nothing: the path of a shape has its size and its place already."""
+        return IdentityTransform()
+
+    def get_verts(self):
+        """The points of its outline as straight lines, in pixels of the page."""
+        lines = self.get_path().to_polygons(self.get_transform(), closed_only=False)
+        return lines[0] if lines else []
+
+    def get_extents(self):
+        """The box around its outline, in pixels of the page."""
+        return self.get_path().get_extents(self.get_transform())
+
+    def contains_point(self, point, radius=None):
+        """Whether a point of the page is in it, in pixels."""
+        return self.get_path().contains_point(point, self.get_transform(), radius or 0.0)
+
+    def contains_points(self, points, radius=None):
+        return self.get_path().contains_points(points, self.get_transform(), radius or 0.0)
 
     def _put_outline(self, kind, place):
-        made = kind, [float(v) for v in place]
+        made = self._shape = kind, [float(v) for v in place]
         if self.axes is None:
             self._made = made
         else:
