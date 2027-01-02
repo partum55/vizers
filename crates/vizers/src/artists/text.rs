@@ -417,7 +417,8 @@ fn around(hull: &Hull) -> Rect {
 }
 
 impl Set {
-    fn bounds(&self) -> Rect {
+    /// The box around the words with their panel.
+    pub fn bounds(&self) -> Rect {
         around(&self.hull)
     }
 

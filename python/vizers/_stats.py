@@ -250,7 +250,7 @@ class PolyCollection(CollectionState, Artist):
     """The area between two curves."""
 
     _keys = Artist._keys | {"color": "color", "facecolor": "color", "edgecolor": "edge", "linewidth": "edge_width"}
-    _keys |= {"linestyle": "dash", "hatch": "hatch"}
+    _keys |= {"linestyle": "dash", "hatch": "hatch", "hatchcolor": "hatch_color"}
 
 
 class _StemPart:
@@ -305,7 +305,19 @@ class Wedge(PatchState, Artist):
     """One wedge of a pie."""
 
     _keys = Artist._keys | {"color": "color", "facecolor": "color", "edgecolor": "edge", "linewidth": "edge_width"}
-    _keys |= {"linestyle": "dash", "hatch": "hatch"}
+    _keys |= {"linestyle": "dash", "hatch": "hatch", "hatchcolor": "hatch_color"}
+
+    center = property(lambda self: tuple(self._get("wedge")[0]))
+    r = property(lambda self: self._get("wedge")[1])
+
+    @property
+    def width(self):
+        """How far it goes in from the edge, or `None` for all the way."""
+        _, radius, hole, *_ = self._get("wedge")
+        return radius * (1 - hole) if hole else None
+
+    theta1 = property(lambda self: min(self._get("wedge")[3:]), doc="Where it begins, against the clock, in degrees.")
+    theta2 = property(lambda self: max(self._get("wedge")[3:]), doc="Where it ends, against the clock, in degrees.")
 
 
 class PieContainer:
@@ -651,7 +663,14 @@ class Statistics:
         look = take(
             "stackplot",
             given,
-            {**_DRAWN, "edgecolor": "edge", "linewidth": "edge_width", "linestyle": "dash", "hatch": "hatch"},
+            {
+                **_DRAWN,
+                "edgecolor": "edge",
+                "linewidth": "edge_width",
+                "linestyle": "dash",
+                "hatch": "hatch",
+                "hatchcolor": "hatch_color",
+            },
         )
         hatches = look.pop("hatch", None)
         hatches = [hatches] if isinstance(hatches, str) else list(hatches or [None])

@@ -45,6 +45,7 @@ class StepPatch(Artist):
         "linestyle": "dash",
         "fill": "filled",
         "hatch": "hatch",
+        "hatchcolor": "hatch_color",
     }
 
     def get_data(self):
@@ -167,7 +168,7 @@ class Bins:
         kind = BarContainer if histtype.startswith("bar") else StepPatch
         each = {
             k: given.pop(k)
-            for k in ("hatch", "edgecolor", "facecolor", "linewidth", "linestyle")
+            for k in ("hatch", "hatchcolor", "edgecolor", "facecolor", "linewidth", "linestyle")
             if _is_row(given.get(k))
         }
         look = take("hist", given, kind._keys)

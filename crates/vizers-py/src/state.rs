@@ -338,6 +338,17 @@ impl Figure {
             "alpha" => return common.alpha.into_bound_py_any(py),
             "zorder" => return common.zorder.into_bound_py_any(py),
             "visible" => return common.visible.into_bound_py_any(py),
+            "link" => return common.link.as_deref().into_bound_py_any(py),
+            "sketch" => {
+                let sketch = common.sketch.map(|s| (s.scale, s.length, s.randomness));
+                return sketch.into_bound_py_any(py);
+            }
+            "wedge" => {
+                if let Some(w) = artist.get::<Wedge>() {
+                    let (from, to) = (w.start.to_degrees(), w.end.to_degrees());
+                    return (w.center, w.radius, w.hole, from, to).into_bound_py_any(py);
+                }
+            }
             _ => {}
         }
         if let Some(a) = artist.get::<Line>()

@@ -142,6 +142,19 @@ class ArtistState(Moved):
 
     zorder = property(get_zorder, lambda self, zorder: self.set_zorder(zorder))
 
+    def get_url(self):
+        return self._get("link")
+
+    def get_sketch_params(self):
+        return self._get("sketch")
+
+    def set_sketch_params(self, scale=None, length=None, randomness=None):
+        """Draws its lines as if by hand: how far they sway and how long a wave is, both in points, and how uneven they are.
+        Without a `scale` they are straight again."""
+        self._put(
+            "sketch", None if scale is None else (float(scale), float(length or 128.0), float(randomness or 16.0))
+        )
+
     def remove(self):
         """Takes it out of its chart, for good."""
         self._get("visible")  # says so if it is in none
@@ -589,7 +602,10 @@ def getp(obj, property=None):
 def setp(obj, *args, **kwargs):
     """Sets properties of one thing or of several: `setp(lines, color="r", linewidth=2)`, `setp(line, "color", "r")`. With none
     given, prints what can be set."""
-    things = list(obj) if isinstance(obj, (list, tuple)) else [obj]
+    from .cbook import flatten  # which needs the charts
+
+    several = not hasattr(obj, "set") and hasattr(obj, "__iter__")
+    things = list(flatten(obj)) if several else [obj]
     if len(args) % 2 and (len(args) > 1 or kwargs):
         raise ValueError("after the thing come pairs of a name and a value")
     given = dict(zip(args[::2], args[1::2])) | kwargs

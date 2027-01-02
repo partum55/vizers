@@ -95,7 +95,7 @@ pub struct Measure {
     /// What of the room below is for artists, such as a table, under all words of the chart.
     pub below: f64,
     /// What of the room on the right is there already, since the chart does not fill its place.
-    free: f64,
+    pub free: f64,
 }
 
 /// A chart, and where its axes end.
@@ -380,6 +380,7 @@ fn measure(
     limits: &Limits,
     style: &Style,
     (w, h): (f64, f64),
+    free: f64,
     agreed: Agreed,
 ) -> Measure {
     let ax = &figure.axes[number];
@@ -492,7 +493,12 @@ fn measure(
         .into_iter()
         .map(|t| {
             let size = t.font.points(style.title_size, style);
-            let lines = wrap(&t.words, size, t.font.cut(Weight::SemiBold), w);
+            // A chart with an aspect has room beside it, over which its title may go on.
+            let wide = match t.align {
+                Align::Left => w + free,
+                _ => w,
+            };
+            let lines = wrap(&t.words, size, t.font.cut(Weight::SemiBold), wide);
             let high = match &t.look.panel {
                 Some(_) => title_words(&t, w, style).0.size(style).1,
                 None => stacked(&lines),
@@ -992,8 +998,10 @@ fn measure_alike(pages: &[Page], i: usize, style: &Style, rects: &[Vec<Rect>]) -
                 figure.axes.get(i)?;
                 let base = figure.base(i);
                 let (w, h) = shape(&rects[i], &figure.axes[base], &limits[base]);
-                let mut m = measure((figure, i), &limits[i], style, (w, h), agreed);
-                m.free = rects[i].w - w;
+                let free = rects[i].w - w;
+                let right = free * (1.0 - figure.axes[base].anchor.map_or(0.0, |a| a[0]));
+                let mut m = measure((figure, i), &limits[i], style, (w, h), right, agreed);
+                m.free = free;
                 Some(m)
             })
             .collect()

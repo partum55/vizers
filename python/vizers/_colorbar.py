@@ -314,6 +314,8 @@ def colorbar(
 ):
     # How far away and how wide the bar is belongs to the layout.
     only("colorbar", [k for k in rest if k not in ("fraction", "pad", "aspect", "use_gridspec")])
+    if getattr(mappable, "axes", True) is None and mappable._kept is not None:
+        mappable = mappable._kept
     free = isinstance(mappable, Free)
     if not free and not isinstance(mappable, ScalarMappable):
         raise TypeError("a colour bar is for what draws numbers as colours, such as what imshow gives")

@@ -1,10 +1,13 @@
 use super::scale::{Shaded, Shades};
+use std::sync::Arc;
+
 use super::{Artist, Colors, Common, Scope, common_setters, one_or_each, pick, same_length};
 use crate::axes::Axes;
 use crate::color::{Color, Paint};
 use crate::data::{Data, alike};
 use crate::error::{Error, Result};
 use crate::geom::{Point, Rect};
+use crate::hatch::Hatch;
 use crate::layout::{Chart, Extent, MarkerLook, Marks, Place};
 use crate::norm::Norm;
 use crate::scene::{Shape, Stroke};
@@ -22,6 +25,10 @@ pub struct Scatter {
     pub edge_width: Option<f64>,
     /// Lines around the points where each has its own: colour and width, one for all or one for each. They win over `edge`.
     pub edges: Vec<(Color, f64)>,
+    /// Patterns on the points, taken in turn.
+    pub hatches: Vec<Option<Hatch>>,
+    /// The address that each point leads to, in an SVG or a PDF, taken in turn.
+    pub links: Vec<Option<Arc<str>>>,
     /// Diameters in points: one for all, or one for each.
     pub sizes: Vec<f64>,
     pub marker: Option<Marker>,
@@ -144,6 +151,8 @@ impl Axes {
             edge,
             edge_width,
             edges: Vec::new(),
+            hatches: Vec::new(),
+            links: Vec::new(),
             sizes,
             marker,
             alphas: Vec::new(),
@@ -245,7 +254,17 @@ impl Artist for Scatter {
             (e.0.min(v), e.1.max(v))
         });
         // All points of one look are one shape.
-        type One = (f64, Color, f64, Option<(Color, f64)>);
+        type One<'a> = (
+            f64,
+            Color,
+            f64,
+            Option<(Color, f64)>,
+            Option<&'a Hatch>,
+            Option<Arc<str>>,
+        );
+        fn turn<T>(all: &[Option<T>], i: usize) -> Option<&T> {
+            all.get(i % all.len().max(1))?.as_ref()
+        }
         let mut groups: Vec<(One, Vec<Place>)> = Vec::new();
         for i in 0..self.x.len() {
             let at = [self.x[i], self.y[i], self.z.as_ref().map_or(0.0, |z| z[i])];
@@ -270,16 +289,39 @@ impl Artist for Scatter {
                 color
             };
             let edge = pick(&self.edges, i);
-            if color.a == 0 && self.edge.is_none() && edge.is_none() {
+            let hatch = turn(&self.hatches, i);
+            let link = turn(&self.links, i).cloned();
+            if color.a == 0 && self.edge.is_none() && edge.is_none() && hatch.is_none() {
                 continue;
             }
             match groups.last_mut() {
-                Some(g) if g.0 == (size, color, alpha, edge) => g.1.push(place),
-                _ => groups.push(((size, color, alpha, edge), vec![place])),
+                Some(g) if g.0 == (size, color, alpha, edge, hatch, link.clone()) => {
+                    g.1.push(place)
+                }
+                _ => groups.push(((size, color, alpha, edge, hatch, link), vec![place])),
             }
         }
-        for ((size, color, alpha, edge), places) in groups {
-            chart.markers(&self.look(chart, size, color, alpha, edge), places, marks);
+        for ((size, color, alpha, edge, hatch, link), places) in groups {
+            let look = self.look(chart, size, color, alpha, edge);
+            let Some(hatch) = hatch.filter(|_| chart.space.is_flat()) else {
+                chart.markers(&look, places, marks);
+                marks.link_last(link);
+                continue;
+            };
+            let line = look.stroke.as_ref().map_or(color, |s| s.color);
+            let line = if color.a > 0 && edge.is_none() && self.edge.is_none() {
+                super::on(chart, color)
+            } else {
+                line
+            };
+            for place in places {
+                chart.markers(&look, vec![place], marks);
+                marks.link_last(link.clone());
+                let area = look.path.clone().translated(place.0.x, place.0.y);
+                for shape in hatch.shapes(&area, line, None) {
+                    marks.push(place.1, shape);
+                }
+            }
         }
     }
 

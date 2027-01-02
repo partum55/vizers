@@ -5,6 +5,7 @@ use crate::color::{Color, Paint};
 use crate::error::{Error, Result};
 use crate::font::Font;
 use crate::geom::{Path, Point};
+use crate::sketch::Sketch;
 use crate::value::Value;
 
 /// The look of all charts in a figure.
@@ -43,6 +44,8 @@ pub struct Style {
     pub diverging: String,
     /// Of contour lines below zero, where all lines have one colour.
     pub negative_dash: Dash,
+    /// Lines as if drawn by hand.
+    pub sketch: Option<Sketch>,
     /// The letters, where they differ from what the sizes above give.
     pub fonts: Fonts,
     /// Where the titles of charts are, unless they say it themselves.
@@ -609,6 +612,7 @@ impl Style {
             title_gap: None,
             title_y: None,
             negative_dash: Dash::Dashed,
+            sketch: None,
             frame: Border::default(),
             face: None,
             grid_width: 1.0,

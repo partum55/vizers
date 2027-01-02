@@ -12,6 +12,7 @@ use crate::error::{Error, Result};
 use crate::figure::{Background, Figure, Output};
 use crate::font::{Font, FontSize};
 use crate::grid::GridSpec;
+use crate::sketch::Sketch;
 use crate::style::{Dash, LegendLook, Look, Marker, Style};
 use crate::value::Value;
 
@@ -89,7 +90,7 @@ const OWN: [&str; 15] = [
 ];
 
 /// matplotlib's names for the parts of a style.
-const STYLED: [&str; 56] = [
+const STYLED: [&str; 57] = [
     "axes.edgecolor",
     "axes.facecolor",
     "axes.grid",
@@ -131,22 +132,22 @@ const STYLED: [&str; 56] = [
     "lines.linewidth",
     "lines.marker",
     "lines.markersize",
+    "path.sketch",
     "text.color",
+    "xtick.bottom",
     "xtick.color",
     "xtick.labelcolor",
     "xtick.labelsize",
+    "xtick.major.size",
+    "xtick.minor.size",
+    "xtick.top",
     "ytick.color",
     "ytick.labelcolor",
     "ytick.labelsize",
-    // Marks beside the numbers, which the charts do without: see `no_marks`.
-    "xtick.bottom",
-    "xtick.top",
-    "xtick.major.size",
-    "xtick.minor.size",
     "ytick.left",
-    "ytick.right",
     "ytick.major.size",
     "ytick.minor.size",
+    "ytick.right",
 ];
 
 /// What belongs to the figure and its files, and not to the style.
@@ -634,6 +635,21 @@ impl Style {
                 }
             }
             "contour.negative_linestyle" => self.negative_dash = value.dash()?,
+            "path.sketch" => {
+                self.sketch = match value.list().as_slice() {
+                    _ if value.is_none() => None,
+                    [scale, length, randomness] => Some(Sketch {
+                        scale: scale.number()?,
+                        length: length.number()?,
+                        randomness: randomness.number()?,
+                    }),
+                    _ => {
+                        return Err(Error::value(
+                            "take None, or three numbers: how far, how long and how unevenly lines sway",
+                        ));
+                    }
+                }
+            }
             "axes.titlelocation" => {
                 self.title_align = match value.text()? {
                     "left" => Align::Left,
@@ -825,6 +841,9 @@ impl Style {
             "axes.titlepad" => self.title_gap.unwrap_or(0.35 * self.title_size).into(),
             "axes.titley" => self.title_y.map_or(Value::None, Value::from),
             "contour.negative_linestyle" => self.negative_dash.value(),
+            "path.sketch" => self.sketch.map_or(Value::None, |s| {
+                Value::List([s.scale, s.length, s.randomness].map(Value::from).to_vec())
+            }),
             "axes.titlelocation" => match self.title_align {
                 Align::Left => "left",
                 Align::Center => "center",

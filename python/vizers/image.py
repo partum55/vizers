@@ -13,6 +13,14 @@ from ._settings import rcParams
 from .colors import colormap_parts, norm_parts
 
 
+def pixels(picture):
+    """Those of a picture of Pillow as an array, and anything else as it is."""
+    known = None if hasattr(picture, "shape") else getattr(picture, "__array_interface__", None)
+    if known is None or not isinstance(known.get("data"), bytes):
+        return picture
+    return nm.frombuffer(known["data"], dtype=known["typestr"].lstrip("|<")).reshape(known["shape"])
+
+
 def rows_of_numbers(data):
     """Numbers in two or more dimensions. What is `None` or hidden by a mask is a gap."""
     if hasattr(data, "mask") and hasattr(data, "filled"):
@@ -34,6 +42,7 @@ def picture_parts(X, cmap=None, norm=None, vmin=None, vmax=None, origin=None):
     """A matrix, or rows of colours, as the core takes them for a picture of their own."""
     if origin not in (None, "upper", "lower"):
         raise ValueError("the origin is 'upper' or 'lower'")
+    X = pixels(X)
     data = rows_of_numbers(X)
     shape = tuple(getattr(data, "shape", ()))
     if len(shape) == 3 and shape[2] == 1:

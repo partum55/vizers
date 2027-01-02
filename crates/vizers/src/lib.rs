@@ -32,6 +32,7 @@ mod scale;
 mod scene;
 mod setters;
 mod settings;
+mod sketch;
 mod space;
 mod stat;
 mod style;
@@ -79,6 +80,7 @@ pub use norm::{FittedNorm, Norm, Spread};
 pub use scale::{Beyond, Scale, Warp};
 pub use scene::{Clip, Picture, Scene, Shape, Stroke};
 pub use settings::Settings;
+pub use sketch::Sketch;
 pub use space::{Camera, Disc, Placed, Polar, Space, View};
 pub use stat::{
     Bandwidth, Baseline, BinRule, BoxRule, BoxStats, Counting, Cumulative, Detrend, HexBins,
