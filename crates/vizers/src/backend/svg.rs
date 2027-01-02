@@ -185,8 +185,16 @@ pub fn draw(scene: &Scene, info: &[(String, String)]) -> Result<String> {
             let id = clip_id(clip, &mut clips, &mut out);
             let _ = write!(more, " clip-path=\"url(#clip{id})\"");
         }
+        let close = match &shape.link {
+            Some(link) => {
+                let _ = writeln!(out, "<a xlink:href=\"{}\">", escape(link));
+                "</a>\n"
+            }
+            None => "",
+        };
         if let Some(picture) = &shape.picture {
             out += &image(picture, &more);
+            out += close;
             continue;
         }
         if let Some(text) = &shape.text {
@@ -210,6 +218,7 @@ pub fn draw(scene: &Scene, info: &[(String, String)]) -> Result<String> {
             }
             writeln!(out, "</g>")
         };
+        out += close;
     }
     Ok(out + "</svg>\n")
 }

@@ -577,6 +577,19 @@ impl Figure {
         i
     }
 
+    /// Whether chart `i` is chart `other`, or has its place from that.
+    pub(crate) fn stands_in(&self, mut i: usize, other: usize) -> bool {
+        for _ in 0..=self.axes.len() {
+            i = self.base(i);
+            match self.axes[i].place {
+                _ if i == other => return true,
+                Site::Inset(Inset { of, .. }) if of < self.axes.len() => i = of,
+                _ => return false,
+            }
+        }
+        false
+    }
+
     /// The chart whose place on the page chart `i` has.
     pub(crate) fn under(&self, i: usize) -> &Axes {
         &self.axes[self.base(i)]

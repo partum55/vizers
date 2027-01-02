@@ -12,6 +12,7 @@ _FACE = {
     "linewidth": "edge_width",
     "linestyle": "dash",
     "hatch": "hatch",
+    "hatchcolor": "hatch_color",
 }
 
 

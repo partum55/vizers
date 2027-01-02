@@ -6,7 +6,8 @@ use std::io::Write as _;
 use flate2::Compression;
 use flate2::write::ZlibEncoder;
 use pdf_writer::types::{
-    CidFontType, FontFlags, LineCapStyle, LineJoinStyle, SystemInfo, TextRenderingMode, UnicodeCmap,
+    ActionType, AnnotationType, CidFontType, FontFlags, LineCapStyle, LineJoinStyle, SystemInfo,
+    TextRenderingMode, UnicodeCmap,
 };
 use pdf_writer::{Content, Filter, Finish, Name, Pdf, Rect, Ref, Str, TextStr};
 use skrifa::instance::{LocationRef, Size};
@@ -495,10 +496,27 @@ pub fn pdf(pages: &[Scene], info: &[(String, String)]) -> Result<Vec<u8>> {
         .kids(ids.iter().copied())
         .count(ids.len() as i32);
     for ((id, contents), scene) in ids.iter().zip(contents).zip(pages) {
+        let linked = scene
+            .shapes
+            .iter()
+            .filter_map(|s| Some((s, s.link.as_ref()?)));
+        let mut links = Vec::new();
+        for (at, link) in linked.filter_map(|(s, l)| Some((s.bounds()?, l))) {
+            links.push(book.id());
+            let mut note = book.pdf.annotation(links[links.len() - 1]);
+            let (low, high) = (scene.height - at.bottom(), scene.height - at.y);
+            note.subtype(AnnotationType::Link)
+                .rect(Rect::new(n(at.x), n(low), n(at.right()), n(high)))
+                .border(0.0, 0.0, 0.0, None);
+            note.action()
+                .action_type(ActionType::Uri)
+                .uri(Str(link.as_bytes()));
+        }
         let mut page = book.pdf.page(*id);
         page.parent(tree)
             .media_box(Rect::new(0.0, 0.0, n(scene.width), n(scene.height)))
             .contents(contents);
+        page.annotations(links);
         // Colours are mixed as in the pictures, and not as the printer would.
         page.group()
             .transparency()

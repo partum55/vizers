@@ -1,8 +1,11 @@
 """What all kinds of artists share."""
 
+import copy
+
 from . import _vizers
 from ._data import are_numbers, colors, many, numbers, values
 from ._state import PLACING, ArtistState, CollectionState, LineState, PointsState, _round
+from .cm import ScalarMappable as Free
 from .colors import Normalize, colormap_parts, named_norm, norm_parts
 
 
@@ -28,6 +31,7 @@ _ALIASES = {
     "mec": "markeredgecolor",
     "mew": "markeredgewidth",
     "aa": "antialiased",
+    "hatchcolors": "hatchcolor",
 }
 
 
@@ -60,6 +64,7 @@ class Artist(ArtistState):
         "clip_on": "clip_on",
         "clip_box": "clip_box",
         "clip_path": "clip_path",
+        "url": "link",
     }
 
     def __init_subclass__(cls):
@@ -109,6 +114,9 @@ class Artist(ArtistState):
 
     def get_label(self):
         return self._label
+
+    def set_rasterized(self, rasterized):
+        """Changes nothing that is seen: in files of lines a matrix is one picture already, and all else stays sharp."""
 
     def set_label(self, label):
         self.set(label=label)
@@ -273,8 +281,17 @@ class ScalarMappable(Artist):
             self._put("norm", norm_parts(norm, None, None))
 
     def remove(self):
+        kept = None
+        if self._mapped:  # a colour bar may still be made for it
+            norm = copy.copy(self.norm)
+            object.__setattr__(norm, "_users", ())
+            norm._fill(*self.get_clim())
+            kept = Free(norm, self.get_cmap())
         self._leave()
         super().remove()
+        self._kept = kept
+
+    _kept = None
 
     def _shaded(self, name):
         if self.axes is None:
@@ -315,7 +332,10 @@ class ScalarMappable(Artist):
         found, columns = self._shaded("color_numbers")
         if found is None:
             return None
-        return numbers(found) if columns is None else numbers(found).reshape(len(found) // columns, columns)
+        found = numbers(found).astype(int) if self._whole else numbers(found)
+        return found if columns is None else found.reshape(len(found) // columns, columns)
+
+    _whole = False  # whether they came as whole numbers
 
     def autoscale(self):
         """Takes the limits of its colours from its numbers."""
@@ -343,6 +363,9 @@ class PathCollection(PointsState, ScalarMappable):
         "edgecolor": "edge",
         "linewidth": "edge_width",
         "marker": "marker",
+        "hatch": "hatch",
+        "hatchcolor": "hatch_color",
+        "urls": "links",
     }
     _mapped = False
 
@@ -495,6 +518,7 @@ class BarContainer(CollectionState, Artist):
         "linestyle": "dash",
         "fill": "hollow",
         "hatch": "hatch",
+        "hatchcolor": "hatch_color",
     }
 
     def _put_all(self, given):

@@ -7,6 +7,7 @@ from . import _vizers
 from ._artist import Artist, Line2D, _setter, take
 from ._settings import rcParams
 from ._state import PLACING, Moved
+from .colors import to_rgba
 from .transforms import Bbox, BboxBase, Transform, TransformedBbox, as_transform
 
 # What can be asked of letters, by the names of the core.
@@ -51,7 +52,11 @@ _ONE_NAME = {
 
 
 def _one_name(given):
-    return {_ONE_NAME.get(k, k): v for k, v in given.items()}
+    given = {_ONE_NAME.get(k, k): v for k, v in given.items()}
+    behind = given.pop("backgroundcolor", None)
+    if behind is not None:
+        given.setdefault("bbox", {"facecolor": behind, "edgecolor": "none"})
+    return given
 
 
 class _Fonts:
@@ -261,12 +266,12 @@ class _Frame:
         self._legend = legend
 
     def set_facecolor(self, color):
-        self._legend._again(facecolor=color, frameon=True)
+        self._legend._again(facecolor=to_rgba(color), frameon=True)
 
     set_fc = set_facecolor
 
     def set_edgecolor(self, color):
-        self._legend._again(edgecolor=color, frameon=True)
+        self._legend._again(edgecolor=to_rgba(color), frameon=True)
 
     set_ec = set_edgecolor
 
@@ -634,7 +639,7 @@ class FigureWriting:
             raise NotImplementedError("vizers writes on the whole figure: use `text` of that, or of a chart")
         text = FigureText(self, self._core.figure_text(float(x), float(y), str(s)))
         text._text, text._at = str(s), (x, y)
-        text.set(**{**(fontdict or {}), **given})
+        text.set(**_one_name({**(fontdict or {}), **given}))
         return text
 
     def legend(self, *args, **given):

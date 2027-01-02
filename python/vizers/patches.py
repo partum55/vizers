@@ -26,6 +26,7 @@ class Patch(PatchState, Artist):
         "linestyle": "dash",
         "fill": "filled",
         "hatch": "hatch",
+        "hatchcolor": "hatch_color",
     }
 
     def __init__(self, **given):
@@ -110,7 +111,9 @@ class Wedge(Patch):
     """A part of a disc from `theta1` to `theta2` degrees. `width` is how far it goes in from the edge."""
 
     def __init__(self, center, r, theta1, theta2, *, width=None, **given):
-        place = (*center, r, theta1, _after(theta1, theta2), r if width is None else width)
+        self.center, self.r, self.width = tuple(center), r, width
+        self.theta1, self.theta2 = theta1, _after(theta1, theta2)
+        place = (*center, r, theta1, self.theta2, r if width is None else width)
         self._make("wedge", place, given)
 
 

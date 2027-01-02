@@ -4,11 +4,12 @@ import math
 
 import numers as nm
 
-from . import _moments, ticker
+from . import _moments, _vizers, ticker
 from ._artist import only, take
 from ._data import many, number, numbers, values
 from ._text import Words
 from .cbook import CallbackRegistry
+from .transforms import Transform
 
 # What can be asked of the lines behind a chart.
 _LINES = {"color": "color", "alpha": "alpha", "linewidth": "width", "linestyle": "dash"}
@@ -29,6 +30,34 @@ def _function(f):
         return float(found if not getattr(found, "shape", ()) else found.reshape(-1)[0])
 
     return call
+
+
+# Turned numbers always end at their mark, which is what the last three ask for.
+_TURNS = ("default", "anchor", "xtick", "ytick")
+
+
+class ScaleTransform(Transform):
+    """Numbers to their places on a scale: `transform(values)`, and back with `inverted()`."""
+
+    input_dims = output_dims = 1
+    is_separable = has_inverse = True
+    _NAMES = {"log": ("base",), "symlog": ("base", "linthresh", "linscale"), "asinh": ("linear_width",)}
+
+    def __init__(self, scale, back=False):
+        super().__init__()
+        self._scale, self._back = scale, back
+        for name, value in zip(self._NAMES.get(scale[0], ()), scale[1:]):
+            setattr(self, name, value)
+
+    def transform_non_affine(self, values):
+        row = numbers(values)
+        found = numbers(_vizers.scaled(self._scale, row.reshape(-1), self._back))
+        return found.reshape(getattr(values, "shape", row.shape))
+
+    transform = transform_non_affine
+
+    def inverted(self):
+        return ScaleTransform(self._scale, not self._back)
 
 
 def _scale(value, given):
@@ -52,7 +81,12 @@ def _scale(value, given):
         raise ValueError(f"no scale {value!r}: there are {', '.join(map(repr, known))}")
     only(f"the scale {value!r}", [k for k in given if k not in known[value]])
     subs = given.get("subs")
-    minor = None if subs is None else ("powers", float(take("base", 10)), numbers(list(subs)), 1000)
+    minor = None
+    if subs is not None and value == "log":
+        minor = ticker.LogLocator(take("base", 10), list(subs), numticks=1000)
+    elif subs is not None:
+        near = take("linthresh", 2) if value == "symlog" else take("linear_width", 1)
+        minor = ticker.SymmetricalLogLocator(None, list(subs), near, take("base", 10))
     if value == "log":
         return ("log", float(take("base", 10)), take("nonpositive", "clip")), minor
     if value == "symlog":
@@ -304,6 +338,12 @@ class Axis:
     def get_scale(self):
         return self.axes._kind_of(self._i)[0]
 
+    _scale = ("linear",)
+
+    def get_transform(self):
+        """What its scale does to numbers, with what the scale was given: `base`, `linthresh`, `linscale`, `linear_width`."""
+        return ScaleTransform(self._scale)
+
     def set_inverted(self, inverted):
         self.axes.figure._core.set_inverted(self.axes._index, self._i, bool(inverted))
 
@@ -492,11 +532,18 @@ class Scaled:
         scale, minor = _scale(value, given)
         self.figure._core.set_scale(self._index, i, scale)
         axis = self._of(i)
+        axis._scale = scale
         axis._locators[0] = {"log": ticker.LogLocator, "symlog": ticker.SymmetricalLogLocator}.get(
             scale[0], ticker.AutoLocator
         )()
         axis._put("find", ("auto",))
-        axis._put("find_minor", minor or ("auto",))
+        if minor is None and scale[0] == "symlog":
+            minor = ticker.SymmetricalLogLocator(None, None, scale[2], scale[1])
+        if minor is None:
+            axis._put("find_minor", ("auto",))
+            axis._locators[1] = ticker.NullLocator()
+        else:
+            axis._find(1, minor)
 
     def set_xscale(self, value, **given):
         """`"linear"`, `"log"`, `"symlog"`, `"logit"`, `"asinh"`, or `"function"` with `functions=(there, back)`."""
@@ -744,6 +791,8 @@ class Scaled:
     # ------------------------------------------------------------------------------------------------------- marks
 
     def _set_ticks(self, axis, ticks, labels, rotation=None, minor=False, color=None, fontsize=None, size=None, **rest):
+        if rest.pop("rotation_mode", "xtick") not in _TURNS:
+            raise ValueError(f"rotation_mode is one of {', '.join(map(repr, _TURNS))}")
         only("set_ticks", [k for k in rest if k not in ("ha", "va", "horizontalalignment", "verticalalignment")])
         self._dated(axis, ticks)
         if minor:
@@ -868,8 +917,8 @@ class Scaled:
         marks = {"length": "length", "width": "width", "color": "color", "direction": "way"}
         words = {"labelsize": "numbers.size", "labelcolor": "numbers.color", "pad": "gap"}
         places = [name for side in _SIDES for name in (side, f"label{side}")]
-        if given.pop("rotation_mode", "xtick") not in ("default", "anchor", "xtick", "ytick"):
-            raise ValueError("rotation_mode is 'default', 'anchor', 'xtick' or 'ytick'")
+        if given.pop("rotation_mode", "xtick") not in _TURNS:
+            raise ValueError(f"rotation_mode is one of {', '.join(map(repr, _TURNS))}")
         lines = {k: given.pop(k) for k in [k for k in given if k.startswith("grid_")]}
         if lines:
             self._grid_look(axis, which, {k.removeprefix("grid_"): v for k, v in lines.items()})
@@ -936,6 +985,9 @@ class Scaled:
 
     def get_zorder(self):
         return self.figure._core.get_axes(self._index, "zorder")
+
+    def set_rasterization_zorder(self, z):
+        """Changes nothing that is seen: in files of lines a matrix is one picture already, and all else stays sharp."""
 
     def get_xaxis(self):
         return self.xaxis

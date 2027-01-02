@@ -53,6 +53,8 @@ pub struct Shape {
     /// The same words as letters, for files that keep text as text. They stand where the path does, so what moves one has to
     /// move the other: see [`Shape::moved`].
     pub spelled: Spelled,
+    /// An address that it leads to, in an SVG or a PDF.
+    pub link: Option<Arc<str>>,
 }
 
 /// What a shape is cut to.

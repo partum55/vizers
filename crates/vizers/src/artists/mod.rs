@@ -43,6 +43,7 @@ mod violins;
 
 use std::any::Any;
 use std::fmt::Debug;
+use std::sync::Arc;
 
 pub use areas::Area;
 pub use arrows::{ArrowHead, ArrowKey, ArrowUnit, Arrows, KeyGround, KeySide, Length, Pivot};
@@ -89,6 +90,7 @@ use crate::hatch::Hatch;
 use crate::layout::{Chart, Extent, Limits, Marks};
 use crate::scale::Scale;
 use crate::scene::Shape;
+use crate::sketch::Sketch;
 use crate::style::{Look, Style};
 use crate::transform::Transform;
 
@@ -271,6 +273,10 @@ pub struct Common {
     pub transform: Option<Transform>,
     /// What it is cut off at.
     pub clipping: Clipping,
+    /// An address that it leads to, in an SVG or a PDF.
+    pub link: Option<Arc<str>>,
+    /// Lines as if drawn by hand.
+    pub sketch: Option<Sketch>,
 }
 
 /// What an artist is cut off at.
@@ -302,6 +308,8 @@ impl Common {
             series: 0,
             transform: None,
             clipping: Clipping::default(),
+            link: None,
+            sketch: None,
         }
     }
 
