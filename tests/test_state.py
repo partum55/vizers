@@ -225,7 +225,7 @@ def test_what_vizers_does_not_take_is_said():
     _, ax = plt.subplots()
     line = ax.plot([1, 2], [1, 2])[0]
     for wrong, kind in {
-        lambda: line.set_markevery(0.1): NotImplementedError,
+        lambda: line.set_markevery(-0.1): ValueError,
         lambda: line.set_markevery(0): ValueError,
         lambda: ax.set_prop_cycle(hatch=["/"]): NotImplementedError,
         lambda: ax.set_axisbelow("line"): NotImplementedError,

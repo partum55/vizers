@@ -74,6 +74,16 @@ enum Patterns<'a> {
     One(&'a mut Option<Hatch>),
 }
 
+macro_rules! with_patterns {
+    ($find:ident) => {
+        $find!(
+            Bars: hatches Each, Boxes: hatches Each, Violins: hatches Each, Contours: hatches Each,
+            Scatter: hatches Each, Area: hatch One, Wedge: hatch One, Guide: hatch One, Patches: hatch One,
+            Patch: hatch One, Stairs: hatch One
+        );
+    };
+}
+
 fn patterns_of<'a>(artist: &'a mut (dyn Artist + 'static)) -> Option<Patterns<'a>> {
     macro_rules! find {
         ($($kind:ty: $field:ident $how:ident),*) => {
@@ -82,12 +92,23 @@ fn patterns_of<'a>(artist: &'a mut (dyn Artist + 'static)) -> Option<Patterns<'a
             })*
         };
     }
-    find!(
-        Bars: hatches Each, Boxes: hatches Each, Violins: hatches Each, Contours: hatches Each,
-        Scatter: hatches Each, Area: hatch One, Wedge: hatch One, Guide: hatch One, Patches: hatch One,
-        Patch: hatch One, Stairs: hatch One
-    );
+    with_patterns!(find);
     None
+}
+
+/// The patterns that an artist has.
+pub fn hatches_of(artist: &(dyn Artist + 'static)) -> Vec<Option<Hatch>> {
+    macro_rules! read {
+        ($($kind:ty: $field:ident $how:ident),*) => {
+            $(if let Some(a) = artist.get::<$kind>() {
+                return read!(@$how a.$field);
+            })*
+        };
+        (@Each $all:expr) => { $all.clone() };
+        (@One $one:expr) => { vec![$one.clone()] };
+    }
+    with_patterns!(read);
+    Vec::new()
 }
 
 /// Patterns and their colours, for all that can have one. Either may come first.

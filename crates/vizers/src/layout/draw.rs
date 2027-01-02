@@ -93,9 +93,9 @@ pub(super) fn lay_out(pages: &[Page], style: &Style) -> Vec<Laid> {
             continue;
         };
         for ((figure, _), laid) in pages.iter().zip(&mut all) {
-            for (k, chart) in laid.charts.iter_mut().enumerate() {
+            for (k, (rect, _)) in laid.charts.iter_mut().enumerate() {
                 if figure.stands_in(k, i) {
-                    chart.0.x += by;
+                    rect.x += by;
                 }
             }
         }

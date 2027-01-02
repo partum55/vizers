@@ -92,8 +92,8 @@ def test_the_canvas():
     assert fig.canvas.get_width_height() == (150, 100) and plt.get_figlabels() == ["My window"]
     pixels = np.asarray(fig.canvas.buffer_rgba())
     assert pixels.shape == (100, 150, 4) and (pixels == (255, 0, 0, 255)).all(2).any()
-    with pytest.raises(NotImplementedError, match="button_press_event"):
-        fig.canvas.mpl_connect("button_press_event", print)
+    with pytest.raises(NotImplementedError, match="blit"):
+        fig.canvas.blit()
 
 
 def test_frames_of_a_transition_are_figures():

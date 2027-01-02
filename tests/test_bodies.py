@@ -374,7 +374,8 @@ def test_what_is_not_there_says_so(ax):
         lambda: ax.fill_between(at, at, at, at, at, at, mode="round"),
         lambda: ax.voxels(at, at),
         lambda: ax.errorbar(at, at, at, -1),
-        lambda: ax.errorbar(at, at, at, 1, zlolims=True),
+        lambda: ax.plot(at, at, at, axlim_clip=False),
+        lambda: ax.bar3d(1, 1, 1, 1, 1, 1, zsort="first"),
         lambda: ax.hist(at),
         lambda: ax.plot_trisurf(at, [0, 1, 0]),
     ):

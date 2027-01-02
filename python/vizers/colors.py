@@ -321,10 +321,11 @@ colormaps = _Colormaps()
 
 
 def get_cmap(name=None, lut=None):
-    """A map by its name; `None` is that of the settings."""
-    from ._settings import rcParams
+    """A map by its name, and without one that of the style. `lut` is how many steps it has."""
+    if name is None:
+        from ._settings import rcParams
 
-    name = rcParams["image.cmap"] if name is None else name
+        name = rcParams["image.cmap"]
     cmap = name if isinstance(name, Colormap) else colormaps[name]
     return cmap if lut is None else cmap.resampled(lut)
 
