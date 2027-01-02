@@ -120,7 +120,7 @@ class Artist(ArtistState):
         if self._index is not None:
             return self.figure._core, self.axes._index, self._index
         if getattr(self, "_made", None) is None:
-            raise ValueError("this was taken out of its chart for good: make another one")
+            raise RuntimeError("this is in no chart: it was taken out of its own for good, so make another one")
         core = _vizers.Figure()
         core.add_at((0, 0, 1, 1))
         twin = copy.copy(self)

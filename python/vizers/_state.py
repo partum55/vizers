@@ -660,7 +660,7 @@ class AxesState:
         """Puts an artist that was made by itself into the chart. Something else draws it if it is `hosted`."""
         if not hasattr(artist, "_enter"):
             raise TypeError(
-                "vizers adds lines, shapes, words and collections; its functions, such as scatter, add the rest"
+                "vizers adds lines, shapes, words and what is in vizers.collections; its functions, such as scatter, add the rest"
             )
         if artist._index is not None:
             raise ValueError("this is in a chart already")

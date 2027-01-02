@@ -535,6 +535,7 @@ class Legend:
         """Does nothing but say so: a legend stays where it is in the window of vizers."""
         Text.draggable(self, state, use_blit)
 
+    draggable._refuses = True
     set_draggable = draggable
 
     def _size(self):
