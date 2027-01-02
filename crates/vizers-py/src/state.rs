@@ -403,12 +403,6 @@ impl Figure {
                 let links = links.unwrap_or_default().iter().map(|l| l.as_deref());
                 return links.collect::<Vec<_>>().into_bound_py_any(py);
             }
-            "wedge" => {
-                if let Some(w) = artist.get::<Wedge>() {
-                    let (from, to) = (w.start.to_degrees(), w.end.to_degrees());
-                    return (w.center, w.radius, w.hole, from, to).into_bound_py_any(py);
-                }
-            }
             _ => {}
         }
         if let Some(a) = artist.get::<Line>()

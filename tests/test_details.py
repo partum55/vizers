@@ -174,7 +174,7 @@ def test_a_wedge_says_its_angles(ax):
     assert [(round(w.theta1), round(w.theta2)) for w in wedges] == [(0, 90), (90, 180), (180, 360)]
     assert wedges[0].width == pytest.approx(0.3) and wedges[0].r == 1 and wedges[0].center == (0, 0)
     own = patches.Wedge((1, 2), 3, 350, 20)
-    assert (own.theta1, own.theta2, own.center) == (350, 380, (1, 2))
+    assert (own.theta1, own.theta2, own.center) == (350, 20, (1, 2))
 
 
 # --------------------------------------------------------------------------------------------------- legends and boxes
