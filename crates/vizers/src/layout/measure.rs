@@ -370,6 +370,7 @@ fn measure(
     limits: &Limits,
     style: &Style,
     (w, h): (f64, f64),
+    free: f64,
     agreed: Agreed,
 ) -> Measure {
     let ax = &figure.axes[number];
@@ -476,12 +477,22 @@ fn measure(
                 .line(&axis.label, size, Weight::Regular, style)
         })
     });
+    let mut free = free;
     let title = if ax.title.is_empty() {
         Vec::new()
     } else {
         let font = ax.title_font.over(&style.fonts.title);
         let size = font.points(style.title_size, style);
-        wrap(&ax.title, size, font.cut(Weight::SemiBold, style), w)
+        // A title that begins where the chart does may go on over the room that the chart leaves.
+        let align = ax.title_align.unwrap_or(style.title_align);
+        let beyond = if align == Align::Left { free } else { 0.0 };
+        let cut = font.cut(Weight::SemiBold, style);
+        let whole = wrap(&ax.title, size, cut, f64::INFINITY);
+        let long = whole.iter().map(|l| l.width).fold(0.0, f64::max);
+        if long > w {
+            free = (free - (long - w)).max(0.0);
+        }
+        wrap(&ax.title, size, cut, w + beyond)
     };
 
     // At the ends of lines stand their names, so that a legend would say them twice.
@@ -701,7 +712,7 @@ fn measure(
         margin: [0.0; 4],
         inner: margin,
         below,
-        free: 0.0,
+        free,
     };
     measure.add_up(style);
     measure
@@ -922,9 +933,8 @@ fn measure_alike(pages: &[Page], i: usize, style: &Style, rects: &[Vec<Rect>]) -
                 figure.axes.get(i)?;
                 let base = figure.base(i);
                 let (w, h) = shape(&rects[i], &figure.axes[base], &limits[base]);
-                let mut m = measure((figure, i), &limits[i], style, (w, h), agreed);
-                m.free = rects[i].w - w;
-                Some(m)
+                let free = rects[i].w - w;
+                Some(measure((figure, i), &limits[i], style, (w, h), free, agreed))
             })
             .collect()
     };

@@ -198,7 +198,7 @@ class Line2D(LineState, Artist):
         self.set(marker=marker)
 
 
-_SHADES = {"cmap": "map", "norm": "norm", "vmin": "vmin", "vmax": "vmax"}
+_SHADES = {"cmap": "map", "norm": "norm", "vmin": "vmin", "vmax": "vmax", "colorizer": "colorizer"}
 
 
 def _shades(given):
@@ -232,6 +232,13 @@ class ScalarMappable(Artist):
             self._mapped = True
 
     def _put_all(self, given):
+        shared = given.pop("colorizer", None)
+        if shared is not None:
+            if any(given.get(k) is not None for k in ("map", "norm", "vmin", "vmax")):
+                raise ValueError("a colorizer has the map and the norm already")
+            shared._users.add(self)
+            given = {"norm": shared.norm, "map": shared.cmap} | {k: v for k, v in given.items() if v is not None}
+            self._colorizer = shared
         norm = given.get("norm")
         super()._put_all(_shades(given))
         if isinstance(norm, str):
@@ -266,11 +273,26 @@ class ScalarMappable(Artist):
             raise RuntimeError("this is in no chart yet: add it to one before you ask")
         return getattr(self.figure._core, name)(self.axes._index, self._index)
 
+    _colorizer = None
+
+    @property
+    def colorizer(self):
+        """The norm and the map that it is drawn with, for others to share: `ax.imshow(data, colorizer=image.colorizer)`."""
+        from .colorizer import Colorizer
+
+        if self._colorizer is None:
+            self._colorizer = Colorizer(self.get_cmap(), self.norm)
+            self._colorizer._users.add(self)
+        return self._colorizer
+
     def set_cmap(self, cmap):
         self.set(cmap=cmap)
 
     def get_cmap(self):
-        return self._shaded("color_map")
+        """Its map. What is set on that is drawn too: `image.cmap.set_bad("0.8")`."""
+        found = self._shaded("color_map")
+        found._tell(lambda cmap: self.set(cmap=cmap))
+        return found
 
     cmap = property(get_cmap, set_cmap)
 

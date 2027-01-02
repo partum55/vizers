@@ -50,6 +50,8 @@ pub struct Violins {
     /// One for all violins, or one for each.
     pub hatches: Vec<Option<Hatch>>,
     pub edge_width: Option<f64>,
+    /// The same for each, where one differs.
+    pub edge_widths: Vec<Option<f64>>,
     pub sideways: bool,
     pub side: Side,
     /// Whether the median is marked: between the quartiles in a whole violin, by a line in half of one.
@@ -209,7 +211,7 @@ impl Axes {
         groups: Vec<Vec<f64>>,
         stats: Vec<Option<ViolinStats>>,
     ) -> &mut Violins {
-        let common = self.common(2.0);
+        let common = self.common(1.0);
         self.add(Violins {
             at: (1..=groups.len()).map(|i| i as f64).collect(),
             names: Vec::new(),
@@ -226,6 +228,7 @@ impl Axes {
             hatches: Vec::new(),
             edges: Vec::new(),
             edge_width: None,
+            edge_widths: Vec::new(),
             sideways: false,
             side: Side::Both,
             median: true,
@@ -319,7 +322,12 @@ impl Artist for Violins {
                 marks.push(key, Shape { clip, ..line });
                 continue;
             }
-            let around = edge(&self.edges, i, self.edge_width, self.common.alpha);
+            let around = edge(
+                &self.edges,
+                i,
+                pick(&self.edge_widths, i).flatten().or(self.edge_width),
+                self.common.alpha,
+            );
             let hatch = pick_hatch(&self.hatches, i);
             marks.area(
                 key,

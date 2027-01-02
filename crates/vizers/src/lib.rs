@@ -59,7 +59,7 @@ pub use axis::{Axis, AxisSide, End, Mark, TickMarks, TickWay};
 pub use backend::{About, FileFormat, Format, Image, Pixels, pdf};
 pub use calendar::{Calendar, Date, Words, Zone};
 pub use color::{Color, Paint};
-pub use colormap::Colormap;
+pub use colormap::{Colormap, Turns};
 pub use contour::{Curve, Field, Grid};
 pub use data::{Bins, Data, Histogram, bin_edges, histogram};
 pub use easing::Easing;

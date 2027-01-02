@@ -38,6 +38,8 @@ pub struct Boxes {
     /// The colours of a line around the body, one for all or one for each; empty for none.
     pub edges: Vec<Option<Color>>,
     pub edge_width: Option<f64>,
+    /// The same for each, where one differs.
+    pub edge_widths: Vec<Option<f64>>,
     /// Whether the boxes lie.
     pub sideways: bool,
     /// Whether the boxes are full, and not outlines.
@@ -296,6 +298,7 @@ impl Axes {
             colors,
             edges: Vec::new(),
             edge_width: None,
+            edge_widths: Vec::new(),
             sideways: false,
             filled: true,
             notch: false,
@@ -441,7 +444,12 @@ impl Artist for Boxes {
             let (fill, line_around) = if self.filled {
                 (
                     Some(area),
-                    edge(&self.edges, i, self.edge_width, self.common.alpha),
+                    edge(
+                        &self.edges,
+                        i,
+                        pick(&self.edge_widths, i).flatten().or(self.edge_width),
+                        self.common.alpha,
+                    ),
                 )
             } else {
                 (None, Some(line.clone()))

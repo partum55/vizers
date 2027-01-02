@@ -5,7 +5,7 @@ use pyo3::exceptions::PyIndexError;
 use pyo3::prelude::*;
 use vizers::{Artist, Bars, Line, Marker, Paint, Scatter};
 
-use crate::convert::{Floats, Painted, Values, dash, fixed, paints, size, wrong};
+use crate::convert::{Floats, Painted, Values, dash, fixed, in_style, paints, size, wrong};
 use crate::{Figure, added, fields, marks, stats};
 
 /// Sets one thing of an artist. Gives `false` if it has no such thing, or is of another kind.
@@ -201,14 +201,21 @@ impl Figure {
         key: &str,
         value: &Bound<'_, PyAny>,
     ) -> PyResult<()> {
+        let style = self.0.style.clone();
         let artists = &mut self.axes(ax)?.artists;
         let artist = artists
             .get_mut(artist)
             .ok_or_else(|| PyIndexError::new_err("this was removed from the chart"))?;
-        for setter in SETTERS {
-            if setter(&mut **artist, key, value)? {
-                return Ok(());
+        let found = in_style(&style, || -> PyResult<bool> {
+            for setter in SETTERS {
+                if setter(&mut **artist, key, value)? {
+                    return Ok(true);
+                }
             }
+            Ok(false)
+        });
+        if found? {
+            return Ok(());
         }
         Err(pyo3::exceptions::PyValueError::new_err(format!(
             "this has no {key:?}"

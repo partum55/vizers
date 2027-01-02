@@ -236,6 +236,11 @@ Of its own, vizers has `values=True` for `imshow` and `pcolormesh`, which writes
 `BoundaryNorm`, `AsinhNorm`, `FuncNorm`, `BASE_COLORS`, `TABLEAU_COLORS`, `CSS4_COLORS`, `ListedColormap`, `LinearSegmentedColormap.from_list` and `from_levels_and_colors`. `vizers.colormaps`, `plt.cm`
 and `plt.get_cmap` have the maps, `tab10`, `Set2` and the like among them, and `vizers.color_sequences` has the colours of those.
 
+Colours have all of matplotlib's names, those of the xkcd survey too, and may come with how opaque they are: `("green", 0.3)`.
+`LinearSegmentedColormap` takes parts with jumps and `gamma`, both `register` names of your own, and a `colorizer.Colorizer` is
+shared by several pictures. Colours are kept as whole numbers from 0 to 255, so that `cmap(0.3)` is off by up to 0.002.
+The cycle of colours is that of the style and not `tab10`; `plt.style.use("tableau-colorblind10")` or `axes.prop_cycle` change it.
+
 ## Charts in space
 
 `add_subplot(projection="3d")`, `subplots(subplot_kw={"projection": "3d"})` and `plt.axes(projection="3d")`.

@@ -9,6 +9,9 @@ mod formulas;
 mod more;
 mod tables;
 
+use std::collections::BTreeMap;
+use std::sync::{Mutex, MutexGuard};
+
 use crate::color::Color;
 use crate::error::{Error, Result};
 
@@ -173,9 +176,78 @@ fn of_parts(name: &str, t: f64) -> Option<Color> {
     Some(Color { r, g, b, a: 255 })
 }
 
+/// Maps that somebody gave a name to.
+static REGISTERED: Mutex<BTreeMap<String, Colormap>> = Mutex::new(BTreeMap::new());
+
+fn registered() -> MutexGuard<'static, BTreeMap<String, Colormap>> {
+    REGISTERED.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The turns of one part of a colour: each is a place from 0 to 1, what the part comes to there, and what it goes on from.
+pub type Turns = Vec<(f64, f64, f64)>;
+
 impl Colormap {
-    /// A built-in map: one of [`names`](Self::names), or with `_r` at its end the same the other way round.
+    /// Gives a map to all who ask for it by its name, styles too. A name that a built-in map has is an error, and so is one that
+    /// is taken unless `again`.
+    pub fn register(self, again: bool) -> Result<()> {
+        let (name, mut all) = (self.name.clone(), registered());
+        let built_in = Self::names().contains(&name.trim_end_matches("_r"));
+        if built_in || !again && all.contains_key(&name) {
+            return Err(Error::value(format!(
+                "there is a colour map {name:?} already"
+            )));
+        }
+        all.insert(name, self);
+        Ok(())
+    }
+
+    /// Takes the name from a map that was registered.
+    pub fn unregister(name: &str) -> Option<Self> {
+        registered().remove(name)
+    }
+
+    /// The names that were registered.
+    pub fn registered() -> Vec<String> {
+        registered().keys().cloned().collect()
+    }
+
+    /// A map in `n` steps whose red, green, blue and opacity each turn at places of their own, which go up from 0 to 1. With a
+    /// `gamma` over 1 the steps are finer at the low end.
+    pub fn by_parts(name: &str, parts: [&Turns; 4], n: usize, gamma: f64) -> Result<Self> {
+        for turns in parts {
+            let ends = turns.first().zip(turns.last());
+            let whole = ends.is_some_and(|(a, b)| a.0 == 0.0 && b.0 == 1.0);
+            if !whole || turns.windows(2).any(|w| w[0].0 > w[1].0) {
+                return Err(Error::value(
+                    "the places of each part of a colour go up from 0 to 1",
+                ));
+            }
+        }
+        if !(gamma > 0.0 && gamma.is_finite()) {
+            return Err(Error::value("gamma is a number over 0"));
+        }
+        let part = |turns: &Turns, i: usize| {
+            if i == 0 {
+                return turns[0].2;
+            }
+            if i + 1 == n {
+                return turns[turns.len() - 1].1;
+            }
+            let t = (i as f64 / (n - 1) as f64).powf(gamma);
+            let k = turns.partition_point(|p| p.0 < t).max(1);
+            let (a, b) = (turns[k - 1], turns[k]);
+            a.2 + (b.1 - a.2) * (t - a.0) / (b.0 - a.0)
+        };
+        let color = |i| Color::from_parts(parts.map(|p| part(p, i)));
+        Self::listed(name, (0..n).map(color).collect())
+    }
+
+    /// A built-in map: one of [`names`](Self::names), or with `_r` at its end the same the other way round. Or one that was
+    /// [registered](Self::register).
     pub fn named(name: &str) -> Result<Self> {
+        if let Some(map) = registered().get(name) {
+            return Ok(map.clone());
+        }
         if let Some(base) = name.strip_suffix("_r") {
             return Ok(Self::named(base)?.reversed());
         }
@@ -554,6 +626,30 @@ mod tests {
         );
         let few = Colormap::named("viridis").unwrap().resampled(3);
         assert_eq!(few.stops.len(), 3);
+    }
+
+    #[test]
+    fn a_registered_map_is_known_by_its_name() {
+        let map = Colormap::listed("mine", vec![Color::hex(1), Color::hex(2)]).unwrap();
+        map.clone().register(false).unwrap();
+        assert!(map.clone().register(false).is_err() && map.clone().register(true).is_ok());
+        assert_eq!(Colormap::named("mine").unwrap(), map);
+        assert_eq!(Colormap::named("mine_r").unwrap().stops[0], Color::hex(2));
+        assert_eq!(Colormap::unregister("mine"), Some(map));
+        assert!(Colormap::named("mine").is_err());
+        let taken = Colormap::named("gray").unwrap();
+        assert!(taken.register(true).is_err());
+    }
+
+    #[test]
+    fn parts_turn_where_they_say() {
+        let flat = vec![(0.0, 0.0, 0.0), (1.0, 0.0, 0.0)];
+        let red = vec![(0.0, 9.0, 0.0), (0.5, 0.4, 1.0), (1.0, 0.0, 9.0)];
+        let full = vec![(0.0, 1.0, 1.0), (1.0, 1.0, 1.0)];
+        let map = Colormap::by_parts("m", [&red, &flat, &flat, &full], 5, 1.0).unwrap();
+        let reds: Vec<u8> = map.stops.iter().map(|c| c.r).collect();
+        assert_eq!(reds, [0, 51, 102, 128, 0]);
+        assert!(Colormap::by_parts("m", [&flat, &flat, &flat, &vec![]], 5, 1.0).is_err());
     }
 
     #[test]

@@ -181,8 +181,9 @@ class Bins:
         several = len(groups) > 1 or getattr(x, "ndim", 1) > 1
         rows = [] if weights is None else _groups(weights)
         paints, labels = _one_look(color, len(groups)), label
-        if labels is None or isinstance(labels, str):
+        if labels is None or not many(labels):
             labels = [labels] + [None] * (len(groups) - 1)
+        labels = [None if name is None else str(name) for name in labels]
         bins = rcParams["hist.bins"] if bins is None else bins
         bins = bins if isinstance(bins, str) else numbers(bins) if many(bins) else int(bins)
         tops, edges, first = self.figure._core.hist(

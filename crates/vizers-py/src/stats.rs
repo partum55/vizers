@@ -78,7 +78,14 @@ pub fn boxes(
             let (i, color): (usize, Bound<'_, PyAny>) = value.extract()?;
             set_one(&mut a.edges, n, None, i, seen(fixed(&color)?))?;
         }
-        "edge_width" => a.edge_width = Some(size(value)?),
+        "edge_width" => {
+            a.edge_width = Some(size(value)?);
+            a.edge_widths.clear();
+        }
+        "one_edge_width" => {
+            let (i, width): (usize, Bound<'_, PyAny>) = value.extract()?;
+            set_one(&mut a.edge_widths, n, None, i, Some(size(&width)?))?;
+        }
         "names" => drop_ref(a.names(value.extract::<Vec<String>>()?).map_err(wrong)?),
         "ticks" => a.ticks = value.extract()?,
         "at" => drop_ref(a.at(value.extract::<Floats>()?.0).map_err(wrong)?),
@@ -161,7 +168,14 @@ pub fn violins(
             let (i, color): (usize, Bound<'_, PyAny>) = value.extract()?;
             set_one(&mut a.edges, n, None, i, seen(fixed(&color)?))?;
         }
-        "edge_width" => a.edge_width = Some(size(value)?),
+        "edge_width" => {
+            a.edge_width = Some(size(value)?);
+            a.edge_widths.clear();
+        }
+        "one_edge_width" => {
+            let (i, width): (usize, Bound<'_, PyAny>) = value.extract()?;
+            set_one(&mut a.edge_widths, n, None, i, Some(size(&width)?))?;
+        }
         "names" => drop_ref(a.names(value.extract::<Vec<String>>()?).map_err(wrong)?),
         "ticks" => a.ticks = value.extract()?,
         "at" => drop_ref(a.at(value.extract::<Floats>()?.0).map_err(wrong)?),

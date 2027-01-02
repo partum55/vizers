@@ -73,6 +73,11 @@ class QuadContourSet(ScalarMappable):
         "corner_mask": "corners",
     }
 
+    def set_linestyle(self, ls):
+        self._put("dashes", [ls] if ls is None or isinstance(ls, (str, tuple)) else list(ls))
+
+    set_ls = set_linestyles = set_linestyle
+
     @property
     def levels(self):
         return numbers(self.figure._core.contour_levels(self.axes._index, self._index))

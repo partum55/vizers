@@ -241,7 +241,9 @@ impl Line {
         if let Some(face) = self.marker_face {
             look.fill = Some(chart.color(Some(face), &self.common)).filter(|c| c.a > 0);
         }
-        if edge.is_some() || width.is_some() || look.fill.is_none() {
+        // An inside of another colour than the line needs an edge in that of the line, or nobody sees whose it is.
+        let other = self.marker_face.is_some() && look.fill != Some(color);
+        if edge.is_some() || width.is_some() || other {
             look.stroke = Some(Stroke::solid(edge.unwrap_or(color), width.unwrap_or(1.2)))
                 .filter(|s| s.color.a > 0);
         }

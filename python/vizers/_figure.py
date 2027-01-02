@@ -4,7 +4,7 @@ import os
 import pathlib
 
 from . import _charts, _layout, _table, _vizers
-from ._artist import BarContainer, Line2D, PathCollection, only, scatter_look, take
+from ._artist import BarContainer, Line2D, PathCollection, ScalarMappable, only, scatter_look, take
 from ._axis import Spines
 from ._data import flat, numbers, parse_format, values
 from ._settings import rcParams
@@ -49,6 +49,11 @@ class Axes(*_charts.MIXINS):
         try:
             if given.get("label") is not None:
                 given["label"] = str(given["label"])
+            if isinstance(artist, ScalarMappable) and (artist._mapped or "numbers" in given):
+                # What was set after the figure was made is for new charts, as in matplotlib.
+                cmap = rcParams["image.cmap"]
+                if not given.keys() & {"map", "colorizer"} and cmap != self.figure._root._made.get("image.cmap"):
+                    given["map"] = cmap
             artist._put_all(given)
         except BaseException:
             artist.remove()  # half an artist is worse than none

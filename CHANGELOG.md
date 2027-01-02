@@ -67,6 +67,8 @@ All notable changes to this project will be documented in this file.
 - `data=`, with the names of columns of a table in place of the columns, in all functions that have it in matplotlib.
 - Other fonts than Inter: `serif` and `monospace` are built in, and any font of the computer or of a file works by its name, in PDF
   too. `font.family` and its like, `math_fontfamily`, `small-caps`, and `vizers.font_manager` and `vizers.ft2font`.
+- Colours by the names of the xkcd survey (`"xkcd:sea green"`) and with how opaque they are (`("green", 0.3)`), colour maps of
+  your own by their parts, `register` for maps and for cycles, `set_under` and its like, and `vizers.colorizer.Colorizer`.
 
 ### Changed
 

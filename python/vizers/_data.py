@@ -111,6 +111,8 @@ def colors(value):
     """Whether it is one colour (as the core takes it) or one for each mark (a list of them)."""
     if isinstance(value, str) or value is None:
         return value, None
+    if _with_alpha(value):
+        return _made_one(value), None
     if isinstance(value, (int, float)):
         raise TypeError("a number is not a colour; a grey is a string, such as '0.5'")
     if hasattr(value, "tolist"):
@@ -120,7 +122,24 @@ def colors(value):
         if len(value) in (3, 4):
             return tuple(float(v) for v in value), None
         raise ValueError(f"{len(value)} numbers are not a colour, and not one number for each mark")
-    return None, [v if isinstance(v, str) else tuple(float(p) for p in v) for v in value]
+    return None, [
+        v if isinstance(v, str) else _made_one(v) if _with_alpha(v) else tuple(float(p) for p in v) for v in value
+    ]
+
+
+def _with_alpha(value):
+    """Whether it is one colour with how opaque it is: `("green", 0.3)`."""
+    return isinstance(value, tuple) and len(value) == 2 and many(value[0]) | isinstance(value[0], str) and is_number(value[1])
+
+
+def is_number(value):
+    return isinstance(value, (int, float)) or hasattr(value, "dtype") and not value.shape
+
+
+def _made_one(value):
+    from .colors import to_rgba
+
+    return to_rgba(value)
 
 
 def are_numbers(c, n):

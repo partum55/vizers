@@ -5,8 +5,8 @@ use pyo3::IntoPyObjectExt;
 use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
 use vizers::{
-    Area, Artist, Axes, Bars, Color, Dash, Every, Faces, Guide, Line, Marker, Paint, Patch,
-    Patches, Path, Point, Scatter, Steps, Strands, Style, Turn, Wedge,
+    Area, Artist, Axes, Bars, Boxes, Color, Dash, Every, Faces, Guide, Line, Marker, Paint, Patch,
+    Patches, Path, Point, Scatter, Steps, Strands, Style, Turn, Violins, Wedge,
 };
 
 use crate::artists::{drop_ref, marker};
@@ -58,6 +58,13 @@ fn filling(ax: &Axes, style: &Style, artist: &(dyn Artist + 'static)) -> Option<
         Some((color, width)) => (vec![color.fade(common.alpha)], vec![width]),
         None => Default::default(),
     };
+    // Boxes and violins, of which each may have no edge.
+    let groups = |colors: &[Paint], edges: &[Option<Color>], width: Option<f64>| {
+        let clear = Color::hex(0).fade(0.0);
+        let edge = |e: &Option<Color>| e.map_or(clear, |e| e.fade(common.alpha));
+        let edges: Vec<Color> = edges.iter().map(edge).collect();
+        (all(colors, true), (edges, vec![width.unwrap_or(1.0)]))
+    };
     if let Some(a) = artist.get::<Faces>() {
         let n = if a.is_one_color() { 1 } else { a.things() };
         return Some(Filling {
@@ -93,6 +100,10 @@ fn filling(ax: &Axes, style: &Style, artist: &(dyn Artist + 'static)) -> Option<
             true => (faces, around(a.edge)),
             false => (faces, each.unzip()),
         }
+    } else if let Some(a) = artist.get::<Boxes>() {
+        groups(&a.colors, &a.edges, a.edge_width)
+    } else if let Some(a) = artist.get::<Violins>() {
+        groups(&a.colors, &a.edges, a.edge_width)
     } else if let Some(a) = artist.get::<Patches>() {
         let faces = all(&a.colors, true);
         let edges = match (a.edge, a.hollow) {

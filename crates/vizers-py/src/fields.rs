@@ -2,11 +2,11 @@
 
 use pyo3::exceptions::{PyIndexError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyInt, PyList};
+use pyo3::types::PyBytes;
 use vizers::{
     ArrowHead, ArrowUnit, Arrows, Artist, BarOf, BarPlace, Barbs, Blend, Color, ColorBar, Colormap,
     Contours, Edge, Faces, Heat, Hexes, Length, Levels, LineLabels, Matrix, Mesh, Norm, Paint,
-    Pivot, Scatter, Shaded, Shades, Strands, Streams, Surface, grid_places,
+    Pivot, Scatter, Shaded, Shades, Strands, Streams, Surface, Turns, grid_places,
 };
 
 use crate::Figure;
@@ -29,14 +29,29 @@ fn shaded<'a>(artist: &'a mut (dyn Artist + 'static)) -> Option<&'a mut dyn Shad
 }
 
 /// Colours from the lowest number to the highest. Called with numbers from 0 to 1, it gives their colours.
-#[pyclass(name = "Colormap", module = "vizers._vizers", frozen, subclass, eq)]
-#[derive(Clone, PartialEq)]
-pub struct Map(vizers::Colormap);
+#[pyclass(name = "Colormap", module = "vizers._vizers", subclass)]
+pub struct Map {
+    map: vizers::Colormap,
+    /// Who is told when it changes.
+    told: Option<Py<PyAny>>,
+}
+
+impl From<vizers::Colormap> for Map {
+    fn from(map: vizers::Colormap) -> Self {
+        Self { map, told: None }
+    }
+}
 
 pub fn parts(c: Color) -> (f64, f64, f64, f64) {
     let part = |v: u8| f64::from(v) / 255.0;
     (part(c.r), part(c.g), part(c.b), part(c.a))
 }
+
+/// One colour for each number, as red, green, blue and alpha.
+type Row = (f64, f64, f64, f64);
+
+/// The turns of red, green, blue and opacity of a map.
+type Parts = (Turns, Turns, Turns, Turns);
 
 #[pymethods]
 impl Map {
@@ -52,15 +67,15 @@ impl Map {
     ) -> PyResult<Self> {
         let colors = colors.iter().map(fixed).collect::<PyResult<Vec<_>>>()?;
         let map = Colormap::listed(name, colors).map_err(wrong)?;
-        Self(map).with_extremes(bad, under, over)
+        Self::from(map).with_extremes(bad, under, over, None)
     }
 
-    /// A built-in map.
+    /// A built-in map, or one that was registered.
     #[staticmethod]
     fn named(name: &str) -> PyResult<Self> {
         let mut map = Colormap::named(name).map_err(wrong)?;
         map.name = name.into();
-        Ok(Self(map))
+        Ok(map.into())
     }
 
     /// A map that blends from each colour to the next, each at its place from 0 to 1.
@@ -69,81 +84,225 @@ impl Map {
         let stops = stops.iter().map(|(t, c)| Ok((*t, fixed(c)?)));
         let stops = stops.collect::<PyResult<Vec<_>>>()?;
         Colormap::through(name, &stops, steps)
-            .map(Self)
+            .map(Self::from)
             .map_err(wrong)
+    }
+
+    /// A map whose parts turn at places of their own.
+    #[staticmethod]
+    fn by_parts(name: &str, parts: Parts, steps: usize, gamma: f64) -> PyResult<Self> {
+        let parts = [&parts.0, &parts.1, &parts.2, &parts.3];
+        Colormap::by_parts(name, parts, steps, gamma)
+            .map(Self::from)
+            .map_err(wrong)
+    }
+
+    /// Makes its name lead to it.
+    fn register(&self, name: &str, again: bool) -> PyResult<()> {
+        let map = Colormap {
+            name: name.into(),
+            ..self.map.clone()
+        };
+        map.register(again).map_err(wrong)
     }
 
     #[getter]
     fn name(&self) -> &str {
-        &self.0.name
+        &self.map.name
+    }
+
+    #[setter]
+    fn set_name(&mut self, name: String) {
+        self.map.name = name;
     }
 
     #[getter(N)]
     fn len(&self) -> usize {
-        self.0.stops.len()
+        self.map.stops.len()
     }
 
-    fn __call__<'py>(&self, x: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-        let py = x.py();
-        // A whole number counts the colours.
-        if let Ok(i) = x.cast::<PyInt>() {
-            let (i, n) = (i.extract::<i64>()?, self.0.stops.len() as i64);
-            let t = match i {
-                ..0 => -1.0,
-                i if i >= n => 2.0,
-                i => (i as f64 + 0.5) / n as f64,
-            };
-            return Ok(parts(self.0.at(t)).into_pyobject(py)?.into_any());
-        }
-        if let Ok(t) = x.extract::<f64>() {
-            return Ok(parts(self.0.at(t)).into_pyobject(py)?.into_any());
-        }
-        let x = match x.getattr("tolist") {
-            Ok(list) => list.call0()?,
-            Err(_) => x.clone(),
+    fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {
+        other.cast::<Self>().is_ok_and(|o| match o.try_borrow() {
+            Ok(o) => o.map == self.map,
+            Err(_) => false,
+        })
+    }
+
+    /// The colours of numbers: a whole number counts them, and others go from 0 to 1.
+    fn colors_of(&self, x: Floats, whole: bool) -> Vec<Row> {
+        let n = self.map.stops.len() as f64;
+        let place = |v: f64| match whole {
+            true if v < 0.0 => -1.0,
+            true if v >= n => 2.0,
+            true => (v + 0.5) / n,
+            false => v,
         };
-        let all = x.try_iter()?.map(|v| self.__call__(&v?));
-        Ok(PyList::new(py, all.collect::<PyResult<Vec<_>>>()?)?.into_any())
+        x.0.iter().map(|v| parts(self.map.at(place(*v)))).collect()
+    }
+
+    /// The same as bytes of `float64`, for arrays.
+    fn bytes_of<'py>(&self, py: Python<'py>, x: Floats, whole: bool) -> Bound<'py, PyBytes> {
+        let rows = self.colors_of(x, whole).into_iter();
+        let bytes = rows.flat_map(|(r, g, b, a)| [r, g, b, a].map(f64::to_ne_bytes));
+        PyBytes::new(py, &bytes.flatten().collect::<Vec<u8>>())
+    }
+
+    /// The colours of numbers from 0 to 1, or of whole numbers, which count its colours: red, green, blue and alpha of one
+    /// number, and for an array of numbers an array with these in its last direction.
+    #[pyo3(signature = (X, alpha=None, bytes=false))]
+    #[allow(non_snake_case)] // it is called so in matplotlib
+    fn __call__<'py>(
+        slf: PyRef<'py, Self>,
+        X: &Bound<'py, PyAny>,
+        alpha: Option<&Bound<'py, PyAny>>,
+        bytes: bool,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let py = X.py();
+        let mapped = py.import("vizers.colors")?.getattr("_mapped")?;
+        mapped.call1((slf, X, alpha, bytes))
     }
 
     #[pyo3(signature = (name=None))]
     fn reversed(&self, name: Option<String>) -> Self {
-        let mut map = self.0.clone().reversed();
+        let mut map = self.map.clone().reversed();
         map.name = name.unwrap_or(map.name);
-        Self(map)
+        map.into()
     }
 
     /// Its colours as rows of red, green, blue and alpha.
     #[getter]
-    fn colors(&self) -> Vec<(f64, f64, f64, f64)> {
-        self.0.stops.iter().map(|c| parts(*c)).collect()
+    fn colors(&self) -> Vec<Row> {
+        self.map.stops.iter().map(|c| parts(*c)).collect()
     }
 
     /// The same map in this many steps.
     fn resampled(&self, lutsize: usize) -> Self {
-        Self(self.0.clone().resampled(lutsize))
+        self.map.clone().resampled(lutsize).into()
+    }
+
+    fn copy(&self) -> Self {
+        self.map.clone().into()
+    }
+
+    fn __copy__(&self) -> Self {
+        self.copy()
+    }
+
+    fn __deepcopy__(&self, _memo: &Bound<'_, PyAny>) -> Self {
+        self.copy()
     }
 
     /// The same map with other colours for gaps, and for values below and above the limits.
-    #[pyo3(signature = (*, bad=None, under=None, over=None))]
+    #[pyo3(signature = (*, bad=None, under=None, over=None, alpha=None))]
     fn with_extremes(
         &self,
         bad: Option<&Bound<'_, PyAny>>,
         under: Option<&Bound<'_, PyAny>>,
         over: Option<&Bound<'_, PyAny>>,
+        alpha: Option<f64>,
     ) -> PyResult<Self> {
         let [bad, under, over] = [bad, under, over].map(|c| c.map(fixed).transpose());
-        let mut map = self.0.clone();
+        let mut map = self.map.clone();
         map.bad = bad?.unwrap_or(map.bad);
         (map.under, map.over) = (under?.or(map.under), over?.or(map.over));
-        Ok(Self(map))
+        if let Some(alpha) = alpha {
+            map.stops
+                .iter_mut()
+                .for_each(|c| *c = Color { a: 255, ..*c }.fade(alpha));
+        }
+        Ok(map.into())
     }
+
+    fn with_alpha(&self, alpha: f64) -> PyResult<Self> {
+        self.with_extremes(None, None, None, Some(alpha))
+    }
+
+    /// Sets one of these colours on the map itself, and on what is drawn with it if it came from there.
+    #[pyo3(signature = (*, bad=None, under=None, over=None))]
+    fn set_extremes(
+        slf: &Bound<'_, Self>,
+        bad: Option<&Bound<'_, PyAny>>,
+        under: Option<&Bound<'_, PyAny>>,
+        over: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<()> {
+        let map = slf.borrow().with_extremes(bad, under, over, None)?.map;
+        slf.borrow_mut().map = map;
+        let told = slf.borrow().told.as_ref().map(|t| t.clone_ref(slf.py()));
+        match told {
+            Some(told) => told.call1(slf.py(), (slf,)).map(|_| ()),
+            None => Ok(()),
+        }
+    }
+
+    #[pyo3(signature = (color, alpha=None))]
+    fn set_bad(
+        slf: &Bound<'_, Self>,
+        color: &Bound<'_, PyAny>,
+        alpha: Option<f64>,
+    ) -> PyResult<()> {
+        Self::set_extremes(slf, Some(&faded(color, alpha)?), None, None)
+    }
+
+    #[pyo3(signature = (color, alpha=None))]
+    fn set_under(
+        slf: &Bound<'_, Self>,
+        color: &Bound<'_, PyAny>,
+        alpha: Option<f64>,
+    ) -> PyResult<()> {
+        Self::set_extremes(slf, None, Some(&faded(color, alpha)?), None)
+    }
+
+    #[pyo3(signature = (color, alpha=None))]
+    fn set_over(
+        slf: &Bound<'_, Self>,
+        color: &Bound<'_, PyAny>,
+        alpha: Option<f64>,
+    ) -> PyResult<()> {
+        Self::set_extremes(slf, None, None, Some(&faded(color, alpha)?))
+    }
+
+    fn get_bad(&self) -> Row {
+        parts(self.map.bad)
+    }
+
+    fn get_under(&self) -> Row {
+        parts(self.map.at(-1.0))
+    }
+
+    fn get_over(&self) -> Row {
+        parts(self.map.at(2.0))
+    }
+
+    /// Calls this with the map after each change of it.
+    fn _tell(&mut self, told: Py<PyAny>) {
+        self.told = Some(told);
+    }
+}
+
+/// A colour with its alpha, as it was given if there is none.
+fn faded<'py>(color: &Bound<'py, PyAny>, alpha: Option<f64>) -> PyResult<Bound<'py, PyAny>> {
+    let Some(alpha) = alpha else {
+        return Ok(color.clone());
+    };
+    let (r, g, b, _) = parts(fixed(color)?);
+    Ok((r, g, b, alpha).into_pyobject(color.py())?.into_any())
+}
+
+/// Takes the name from a map that was registered.
+#[pyfunction]
+fn unregister_colormap(name: &str) -> bool {
+    Colormap::unregister(name).is_some()
+}
+
+#[pyfunction]
+fn registered_colormaps() -> Vec<String> {
+    Colormap::registered()
 }
 
 /// A name, or a map.
 pub fn colormap(value: &Bound<'_, PyAny>) -> PyResult<Colormap> {
     match value.cast::<Map>() {
-        Ok(map) => Ok(map.get().0.clone()),
+        Ok(map) => Ok(map.borrow().map.clone()),
         Err(_) => Colormap::named(&value.extract::<String>()?).map_err(wrong),
     }
 }
@@ -581,7 +740,7 @@ impl Figure {
         let artist = self.axes(ax)?.artists.get_mut(artist);
         let shaded = artist.and_then(|a| shaded(&mut **a));
         shaded
-            .map(|a| Map(a.shades().map(&style)))
+            .map(|a| Map::from(a.shades().map(&style)))
             .ok_or_else(|| PyTypeError::new_err("this does not draw numbers as colours"))
     }
 
@@ -630,6 +789,8 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("COLORMAPS", Colormap::names())?;
     m.add("COLOR_NAMES", Color::names().collect::<Vec<_>>())?;
     m.add_class::<Map>()?;
+    m.add_function(wrap_pyfunction!(unregister_colormap, m)?)?;
+    m.add_function(wrap_pyfunction!(registered_colormaps, m)?)?;
     m.add_function(wrap_pyfunction!(normed, m)?)?;
     m.add_function(wrap_pyfunction!(round_numbers, m)?)?;
     m.add_function(wrap_pyfunction!(color_parts, m)?)?;
