@@ -248,7 +248,7 @@ impl Extent {
         let mut e = Self::on(scale);
         let flat = !matches!(ax.view, View::Orbit(_));
         let upright = usize::from(!ax.is_sideways());
-        for artist in ax.artists.iter().filter(|a| a.common().visible) {
+        for artist in ax.artists.iter().filter(|a| a.common().is_seen()) {
             let scope = Scope {
                 style,
                 flat,

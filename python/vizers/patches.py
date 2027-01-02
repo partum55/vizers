@@ -29,14 +29,17 @@ class Patch(PatchState, Artist):
     }
 
     def __init__(self, **given):
-        self._make("nothing", (), given)
+        self._begin("nothing", (), given)
 
-    def _make(self, kind, place, given):
+    def _begin(self, kind, place, given):
         # `color` is that of the inside, and of the line where there is one. A line on a see-through shape of its own colour would
         # only be seen as a darker rim.
         look = take(type(self).__name__, given, self._keys)
         self._shape = (kind, [float(v) for v in place])
         self._wait(self._shape, look)
+
+    def _make(self, axes):
+        return axes.figure._core.patch(axes._index, self._made)
 
     def get_path(self):
         """Its outline, in the numbers that it was made with."""
@@ -64,7 +67,7 @@ class Patch(PatchState, Artist):
 
     def _put_outline(self, kind, place):
         made = self._shape = kind, [float(v) for v in place]
-        if self.axes is None:
+        if self._index is None:
             self._made = made
         else:
             self._put("outline", made)
@@ -80,14 +83,14 @@ class Rectangle(Patch):
         (x, y), (w, h) = xy, (width, height)
         middle = (x + w / 2, y + h / 2)
         about = {"xy": (x, y), "center": middle}.get(rotation_point, rotation_point)
-        self._make("rectangle", (x, y, w, h, angle, *about), given)
+        self._begin("rectangle", (x, y, w, h, angle, *about), given)
 
 
 class Ellipse(Patch):
     """About `xy`, turned by `angle` degrees."""
 
     def __init__(self, xy, width, height, *, angle=0, **given):
-        self._make("ellipse", (*xy, width, height, angle), given)
+        self._begin("ellipse", (*xy, width, height, angle), given)
 
 
 class Circle(Ellipse):
@@ -103,7 +106,7 @@ class Arc(Patch):
     def __init__(self, xy, width, height, *, angle=0.0, theta1=0.0, theta2=360.0, **given):
         if given.pop("fill", False):
             raise ValueError("an arc has no inside: take a Wedge")
-        self._make("arc", (*xy, width, height, angle, theta1, _after(theta1, theta2)), {"fill": False} | given)
+        self._begin("arc", (*xy, width, height, angle, theta1, _after(theta1, theta2)), {"fill": False} | given)
 
 
 class Wedge(Patch):
@@ -111,7 +114,7 @@ class Wedge(Patch):
 
     def __init__(self, center, r, theta1, theta2, *, width=None, **given):
         place = (*center, r, theta1, _after(theta1, theta2), r if width is None else width)
-        self._make("wedge", place, given)
+        self._begin("wedge", place, given)
 
 
 class Polygon(Patch):
@@ -119,7 +122,7 @@ class Polygon(Patch):
 
     def __init__(self, xy, *, closed=True, **given):
         self._closed = bool(closed)
-        self._make(*self._through(xy), given)
+        self._begin(*self._through(xy), given)
 
     def _through(self, xy):
         rows = values(xy)
@@ -135,7 +138,7 @@ class RegularPolygon(Patch):
     """As many equal sides, with the corners `radius` from the middle. `orientation` turns it, in radians."""
 
     def __init__(self, xy, numVertices, *, radius=5, orientation=0, **given):
-        self._make("regular", (*xy, numVertices, radius, math.degrees(orientation)), given)
+        self._begin("regular", (*xy, numVertices, radius, math.degrees(orientation)), given)
 
 
 def _after(first, last):

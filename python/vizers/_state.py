@@ -1,5 +1,7 @@
 """What charts and the things in them say of themselves when they are asked, with matplotlib's names."""
 
+import contextvars
+
 import numers as nm
 
 from . import _vizers
@@ -36,6 +38,9 @@ def _rows(tuples, width):
     return numbers(rows).reshape(len(rows) // width, width) if rows else nm.zeros((0, width))
 
 
+# The artists that were drawn since a figure asked those with a `draw` of their own.
+_DRAWN = contextvars.ContextVar("drawn", default=None)
+
 # What says where an artist is, and what it is cut off at.
 PLACING = ("transform", "clip_on", "clip_box", "clip_path")
 
@@ -70,7 +75,7 @@ class Moved:
 
     def get_transform(self):
         """What its numbers mean: those of the data, unless another one was set."""
-        if self.axes is None:
+        if self._index is None:
             return as_transform(self._waiting.get("transform")) or IdentityTransform()
         return self._transform or self.axes.transData
 
@@ -79,7 +84,7 @@ class Moved:
         self._put("transform", t)
 
     def is_transform_set(self):
-        return self._transform is not None or self.axes is None and self._waiting.get("transform") is not None
+        return self._transform is not None or self._index is None and self._waiting.get("transform") is not None
 
     def set_clip_on(self, b):
         """Whether it ends where the chart does."""
@@ -111,7 +116,7 @@ class Moved:
 
     def get_window_extent(self, renderer=None):
         """The box around it, in pixels from the left lower corner of the page."""
-        if self.axes is None:
+        if self._index is None:
             raise RuntimeError("this is in no chart yet: add it to one before you ask")
         chart = self.axes._index
         return self._box(_core(self).box_of(None if chart == _vizers.PAGE else chart, self._index))
@@ -127,9 +132,8 @@ class ArtistState(Moved):
     """What everything in a chart can be asked."""
 
     def _get(self, key):
-        if self.axes is None:
-            raise RuntimeError("this is in no chart yet: add it to one before you ask")
-        return _core(self).get_artist(self.axes._index, self._index, key)
+        core, axes, index = self._home()
+        return core.get_artist(axes, index, key)
 
     def get_alpha(self):
         return self._get("alpha")
@@ -154,7 +158,7 @@ class ArtistState(Moved):
         self._get("visible")  # says so if it is in none
         _core(self).remove(self.axes._index, self._index)
         self.axes._artists = [a for a in self.axes._artists if a is not self]
-        self.axes = None
+        self.axes = self._index = None
 
     def update(self, props):
         """`set`, with a dict."""
@@ -166,6 +170,19 @@ class ArtistState(Moved):
 
     def findobj(self, match=None, include_self=True):
         return findobj(self, match, include_self)
+
+    def set_figure(self, fig):
+        """Says which figure it is for, before it is added to a chart of that."""
+        self.figure = fig
+
+    def get_figure(self, root=False):
+        return self.figure
+
+    def draw(self, renderer=None):
+        """Has it drawn. A class of your own may call it in its `draw`, and have other artists drawn there too."""
+        drawn = _DRAWN.get()
+        if drawn is not None:
+            drawn.append(self)
 
 
 @_alias(
@@ -504,32 +521,42 @@ class AxesState:
 
     def add_line(self, line):
         """Puts a `Line2D` of your own into the chart."""
-        return self._adopt(line, lambda: _core(self).line(self._index, *line._made))
+        return self._adopt(line)
 
     def add_patch(self, p):
         """Puts a shape of `vizers.patches` into the chart."""
-        return self._adopt(p, lambda: _core(self).patch(self._index, p._made))
+        return self._adopt(p)
 
     def add_artist(self, a):
-        """Puts a line or a shape of your own into the chart."""
-        from ._artist import Line2D
-        from .patches import Patch
+        """Puts something of your own into the chart: a line, a shape, words, a box of `vizers.offsetbox`, or another legend
+        besides the last one."""
+        enter = getattr(a, "_enter", None)
+        if enter is None:
+            raise TypeError(
+                "vizers adds lines, shapes, words, boxes of vizers.offsetbox and legends; its functions, such as scatter, add "
+                "the rest"
+            )
+        return enter(self)
 
-        for kind, add in ((Line2D, self.add_line), (Patch, self.add_patch)):
-            if isinstance(a, kind):
-                return add(a)
-        raise TypeError(
-            "vizers adds a Line2D or a shape of vizers.patches; its functions, such as scatter, add the rest"
-        )
-
-    def _adopt(self, artist, make):
-        if artist.axes is not None:
+    def _adopt(self, artist, make=None, hosted=False):
+        """Puts an artist that was made by itself into the chart. Something else draws it if it is `hosted`."""
+        if artist._index is not None:
             raise ValueError("this is in a chart already")
         if getattr(artist, "_made", None) is None:
             raise ValueError("this was taken out of its chart for good: make another one")
-        index, given = make(), artist._waiting
-        artist.axes, artist.figure, artist._index, artist._made = self, self.figure, index, None
-        return self._dress(artist, given)
+        index, given = artist._make(self) if make is None else make(), artist._waiting
+        artist._index, artist._made = index, None
+        artist.axes = self
+        if type(artist).set_figure is not ArtistState.set_figure:
+            artist.set_figure(self.figure)
+        artist.figure = self.figure
+        self._dress(artist, given)
+        if not artist.is_transform_set() and type(artist).set_transform is not Moved.set_transform:
+            artist.set_transform(self.transData)
+        if hosted:
+            self._artists.remove(artist)
+            _core(self).host(self._index, [index], True)
+        return artist
 
     # ------------------------------------------------------------------------------------------------------- words
 

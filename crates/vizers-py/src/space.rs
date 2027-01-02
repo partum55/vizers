@@ -102,7 +102,16 @@ fn strands(a: &mut Strands, key: &str, value: &Bound<'_, PyAny>) -> PyResult<boo
             };
             drop_ref(a.set_widths(widths).map_err(wrong)?);
         }
-        "dash" => a.dash = dash(value)?,
+        "dash" => {
+            // One for all, or for one line after the other.
+            a.dashes = match dash(value) {
+                Ok(one) => vec![one],
+                Err(wrong) => match value.extract::<Vec<Bound<'_, PyAny>>>() {
+                    Ok(each) => each.iter().map(dash).collect::<PyResult<_>>()?,
+                    Err(_) => return Err(wrong),
+                },
+            };
+        }
         "head" => a.head = Some(value.extract()?),
         "cap" => a.cap = size(value)?,
         "cap_width" => a.cap_width = Some(size(value)?),

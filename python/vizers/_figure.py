@@ -4,10 +4,11 @@ import os
 import pathlib
 
 from . import _charts, _layout, _table, _vizers
-from ._artist import BarContainer, Line2D, PathCollection, ScalarMappable, only, scatter_look, take
+from ._artist import Artist, BarContainer, Line2D, PathCollection, ScalarMappable, only, scatter_look, take
 from ._axis import Spines
 from ._data import flat, numbers, parse_format, values
 from ._settings import rcParams
+from ._state import _DRAWN
 from ._stats import _bar_errors
 
 
@@ -233,6 +234,27 @@ def _info(metadata):
     return [(str(key), str(words)) for key, words in (metadata or {}).items() if words is not None]
 
 
+class _Pen:
+    """What the `draw` of an artist of your own is given. What it asks to be drawn, the core draws."""
+
+    def __init__(self, figure):
+        self.figure, self.dpi = figure, figure.dpi
+
+    def points_to_pixels(self, points):
+        return points * self.dpi / 72
+
+    def get_canvas_width_height(self):
+        return tuple(v * self.dpi for v in self.figure.get_size_inches())
+
+    def flipy(self):
+        return False
+
+    def __getattr__(self, name):
+        if name.startswith("_"):
+            raise AttributeError(name)
+        raise NotImplementedError(f"vizers draws in Rust: a draw of your own has other artists drawn, and no {name}")
+
+
 class _Canvas:
     """The little of matplotlib's canvas that programs call by themselves."""
 
@@ -262,7 +284,7 @@ class _Canvas:
     def buffer_rgba(self):
         """The pixels of the figure: rows, columns, and red, green, blue and alpha, as bytes."""
         w, h = self.get_width_height()
-        return memoryview(self.figure._core.file("raw")).cast("B", (h, w, 4))
+        return memoryview(self.figure._ready().file("raw")).cast("B", (h, w, 4))
 
     tostring_rgba = buffer_rgba
 
@@ -422,7 +444,7 @@ class Figure(*_charts.FIGURE_MIXINS):
         suffix = pathlib.PurePath(fname).suffix if named else ""
         kind = (format or suffix.lstrip(".") or rcParams["savefig.format"]).lower()
         dpi = rcParams["savefig.dpi"] if dpi is None else dpi
-        data = self._core.file(
+        data = self._ready().file(
             kind,
             None if dpi == "figure" else float(dpi),
             style,
@@ -438,7 +460,28 @@ class Figure(*_charts.FIGURE_MIXINS):
 
     def _repr_png_(self):
         # Notebooks are light or dark, so the figure brings its own slide.
-        return self._core.file("png", background="paper")
+        return self._ready().file("png", background="paper")
+
+    def _ready(self):
+        """Has artists with a `draw` of their own say what they draw. Gives the core, which draws the rest."""
+        root = self._root
+        for place in (*root._charts, root._page):
+            for artist in [a for a in place._artists if isinstance(a, Artist)]:
+                if type(artist).draw is Artist.draw:
+                    continue
+                drawn = []
+                before = _DRAWN.set(drawn)
+                try:
+                    artist.draw(_Pen(root))
+                finally:
+                    _DRAWN.reset(before)
+                for one in drawn:
+                    if one is not artist and one._index is None:
+                        home = one.axes or place
+                        home._adopt(one, hosted=True)
+                        root._core.host(home._index, [one._index], False)
+                root._core.host(place._index, [artist._index], artist not in drawn)
+        return root._core
 
     def show(self, warn=True):
         """Shows the figure in a notebook or in a window, and waits until that is closed.

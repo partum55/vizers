@@ -393,7 +393,9 @@ impl Artist for Violins {
                 let mut look = chart.marker(&Marker::Diamond, 0.9 * chart.style.marker_size, area);
                 look.fill = Some(area);
                 look.stroke = Some(line);
-                look.at(vec![Point::new(p.x, p.y)]).into_iter().for_each(&mut push);
+                look.at(vec![Point::new(p.x, p.y)])
+                    .into_iter()
+                    .for_each(&mut push);
             }
         }
     }

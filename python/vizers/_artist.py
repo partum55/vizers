@@ -1,5 +1,8 @@
 """What all kinds of artists share."""
 
+import copy
+from types import SimpleNamespace
+
 from . import _vizers
 from ._data import are_numbers, colors, many, numbers, values
 from ._state import PLACING, ArtistState, CollectionState, LineState, PointsState
@@ -70,19 +73,26 @@ class Artist(ArtistState):
             if name != "antialiased" and _ALIASES.get(name) != "antialiased" and not hasattr(cls, f"set_{name}"):
                 setattr(cls, f"set_{name}", _setter(name))
 
-    def __init__(self, axes, index, label):
-        self.axes, self.figure, self._index, self._label = axes, axes.figure, index, label
+    _axes = figure = _index = None
+
+    @property
+    def axes(self):
+        """The chart that it is in."""
+        return self._axes
+
+    @axes.setter
+    def axes(self, axes):
+        self._axes = axes
 
     def _wait(self, made, given):
         """Keeps what it was made of, and its look, until it is in a chart."""
-        self.axes = self.figure = self._index = None
         self._label = str(given.get("label", ""))
         self._made, self._waiting = made, given
 
     def _put(self, key, value):
         if key == "effects":
             value = self._effects = list(value or ())
-        if self.axes is None:
+        if self._index is None:
             if getattr(self, "_made", None) is None:
                 raise ValueError("this was taken out of its chart")
             self._waiting[key] = value
@@ -90,6 +100,30 @@ class Artist(ArtistState):
         if key in PLACING:
             value = self._placed(key, value)
         self.figure._core.set_artist(self.axes._index, self._index, key, value)
+
+    def _make(self, axes):
+        """Has the core of a chart make what waited, and gives its number there."""
+        raise TypeError(f"vizers can't add a {type(self).__name__} that was made by itself: the functions of a chart make it")
+
+    def _enter(self, axes):
+        """What `add_artist` does."""
+        return axes._adopt(self)
+
+    def _home(self):
+        """The core that has it, the number of its chart and its own. One that waits gets a figure which nobody sees."""
+        if self._index is not None:
+            return self.figure._core, self.axes._index, self._index
+        if getattr(self, "_made", None) is None:
+            raise ValueError("this was taken out of its chart for good: make another one")
+        core = _vizers.Figure()
+        core.add_at((0, 0, 1, 1))
+        twin = copy.copy(self)
+        figure = SimpleNamespace(_core=core)
+        figure._root = figure
+        twin.__dict__.update(figure=figure, _axes=SimpleNamespace(figure=figure, _index=0))
+        twin.__dict__["_index"] = twin._make(twin._axes)
+        twin._put_all(dict(self._waiting))
+        return core, 0, twin._index
 
     def _put_all(self, given):
         for key, value in given.items():
@@ -108,7 +142,8 @@ class Artist(ArtistState):
 
     def get_color(self):
         """The colour that it was given, or its place in the style's cycle, such as "C0"."""
-        return self.figure._core.color_of(self.axes._index, self._index)
+        core, *home = self._home()
+        return core.color_of(*home)
 
     def get_label(self):
         return self._label
@@ -152,6 +187,28 @@ class Line2D(LineState, Artist):
 
     def __init__(self, xdata, ydata, **given):
         self._wait((numbers(xdata), numbers(ydata)), take("Line2D", given, self._keys))
+        if type(self).set_data is not Line2D.set_data:
+            self.set_data(*self._made)
+
+    def _make(self, axes):
+        return axes.figure._core.line(axes._index, *self._made)
+
+    def update_from(self, other):
+        """Takes the look of another line, or of a shape or a collection as far as it has the same things."""
+        for name, of in (("color", "edgecolor"), ("linewidth", "linewidth"), ("linestyle", "linestyle")):
+            get = getattr(other, f"get_{name}", None) or getattr(other, f"get_{of}", None)
+            if get is not None:
+                found = get()
+                if hasattr(found, "tolist") and name != "linestyle":
+                    found = found.tolist()
+                    found = found[0] if found else None
+                if found is not None:
+                    self.set(**{name: found})
+        if isinstance(other, Line2D):
+            for name in ("marker", "markersize", "markerfacecolor", "markeredgecolor", "markeredgewidth", "fillstyle"):
+                found = getattr(other, f"get_{name}")()
+                if found is not None:
+                    self.set(**{name: found})
 
     def _put_all(self, given):
         if not given.pop("antialiased", True):
@@ -179,10 +236,14 @@ class Line2D(LineState, Artist):
         super()._put_all(given)
 
     def set_data(self, x, y):
-        self._put("data", (numbers(x), numbers(y)))
+        if self._index is None:
+            self._made = numbers(x), numbers(y)
+        else:
+            self._put("data", (numbers(x), numbers(y)))
 
     def get_data(self):
-        x, y = self.figure._core.data(self.axes._index, self._index)
+        core, *home = self._home()
+        x, y = core.data(*home)
         return numbers(x), numbers(y)
 
     def get_xdata(self):
@@ -259,7 +320,7 @@ class ScalarMappable(Artist):
         super()._put_all(_shades(given))
         if isinstance(norm, str):
             norm = named_norm(norm)
-        if isinstance(norm, Normalize) and self.axes is not None:
+        if isinstance(norm, Normalize) and self._index is not None:
             self._use(norm)
             norm._fill(*self.get_clim())
         elif "norm" in given:  # new limits for the same kind of norm
@@ -277,7 +338,7 @@ class ScalarMappable(Artist):
 
     def _follow(self, norm):
         """Takes a norm of its own after that has changed."""
-        if self.axes is not None:
+        if self._index is not None:
             self._put("norm", norm_parts(norm, None, None))
 
     def remove(self):
@@ -285,9 +346,8 @@ class ScalarMappable(Artist):
         super().remove()
 
     def _shaded(self, name):
-        if self.axes is None:
-            raise RuntimeError("this is in no chart yet: add it to one before you ask")
-        return getattr(self.figure._core, name)(self.axes._index, self._index)
+        core, *home = self._home()
+        return getattr(core, name)(*home)
 
     _colorizer = None
 

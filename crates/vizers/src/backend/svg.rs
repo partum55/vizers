@@ -69,15 +69,14 @@ fn look(shape: &Shape) -> String {
             Cap::Round => " stroke-linecap=\"round\"",
             Cap::Projecting => " stroke-linecap=\"square\"",
         };
-        out += match s.join() {
-            Join::Miter if s.sharpest() == SHARP => "",
+        match s.join() {
+            Join::Miter if s.sharpest() == SHARP => {}
             Join::Miter => {
                 let _ = write!(out, " stroke-miterlimit=\"{}\"", N(s.sharpest()));
-                ""
             }
-            Join::Round => " stroke-linejoin=\"round\"",
-            Join::Bevel => " stroke-linejoin=\"bevel\"",
-        };
+            Join::Round => out += " stroke-linejoin=\"round\"",
+            Join::Bevel => out += " stroke-linejoin=\"bevel\"",
+        }
         if !s.dash.is_empty() {
             let dash: Vec<String> = s.dash.iter().map(|d| N(*d).to_string()).collect();
             let _ = write!(out, " stroke-dasharray=\"{}\"", dash.join(" "));

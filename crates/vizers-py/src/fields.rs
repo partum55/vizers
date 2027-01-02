@@ -630,6 +630,29 @@ impl Figure {
         Ok(added(ax))
     }
 
+    /// A picture that changes nothing of its chart: no limits and no shape. `parts` is 1 for numbers, and 4 for colours.
+    #[allow(clippy::too_many_arguments)]
+    fn picture(
+        &mut self,
+        ax: usize,
+        rows: usize,
+        cols: usize,
+        parts: usize,
+        z: Floats,
+        extent: [f64; 4],
+        down: bool,
+    ) -> PyResult<usize> {
+        let own = self.axes(ax)?;
+        let kept = (own.x.limits, own.y.limits, own.aspect);
+        let i = match parts {
+            1 => self.image(ax, rows, cols, z, Some(extent), down),
+            _ => self.image_colors(ax, rows, cols, z, Some(extent), down),
+        };
+        let own = self.axes(ax)?;
+        (own.x.limits, own.y.limits, own.aspect) = kept;
+        i
+    }
+
     /// Red, green, blue and alpha of each cell, from 0 to 255.
     #[allow(clippy::too_many_arguments)]
     fn image_colors(

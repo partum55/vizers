@@ -72,7 +72,9 @@ impl Sign {
     pub fn words(words: &str, cut: Cut) -> Result<Self> {
         let path = text::line(words, 100.0, cut).path;
         let Some(r) = path.bounds().filter(|r| r.w.max(r.h) > 0.0) else {
-            return Err(Error::value(format!("there is nothing to see in {words:?}")));
+            return Err(Error::value(format!(
+                "there is nothing to see in {words:?}"
+            )));
         };
         let (size, x, y) = (1.0 / r.w.max(r.h), r.x + r.w / 2.0, r.y + r.h / 2.0);
         Ok(Self {

@@ -44,6 +44,8 @@ pub struct Spacing {
     pub columns: Option<f64>,
     /// How long the samples are.
     pub sample: Option<f64>,
+    /// How high they are.
+    pub high: Option<f64>,
     /// Between a sample and its name.
     pub beside: Option<f64>,
     /// Around all of it.
@@ -66,4 +68,13 @@ pub enum Sample {
     Of(usize, usize),
     /// Something that is not in a chart.
     Own(Box<dyn Artist>),
+    /// Several in one place. It is parted into so many pieces with `apart` sizes of the text between them, and they stand in
+    /// those in turn: with one piece they lie over each other.
+    Several {
+        samples: Vec<Sample>,
+        pieces: usize,
+        apart: f64,
+    },
+    /// Artists of the axes with this number, drawn in points from the left lower corner of the place for the sample.
+    Sheet(usize, Vec<usize>),
 }

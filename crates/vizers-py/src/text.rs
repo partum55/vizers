@@ -8,7 +8,7 @@ use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use vizers::{
     Across, Align, Arrow, Artist, Body, Family, Font, FontSize, Formulas, Ground, Handle, Legend,
-    Panel, Sample, Spot, Text, Up, Way, Weight,
+    Panel, Spot, Text, Up, Way, Weight,
 };
 
 use crate::Figure;
@@ -153,7 +153,7 @@ fn unknown(of: &str, key: &str) -> PyErr {
 }
 
 /// matplotlib's `bbox`.
-fn panel(given: &Bound<'_, PyDict>) -> PyResult<Panel> {
+pub fn panel(given: &Bound<'_, PyDict>) -> PyResult<Panel> {
     let mut panel = match given.get_item("boxstyle")? {
         Some(style) => Panel::parse(&style.extract::<String>()?).map_err(wrong)?,
         None => Panel::default(),
@@ -325,17 +325,17 @@ pub fn text(
 
 /// A place on an axis: a number, or one of its names.
 #[derive(FromPyObject)]
-enum Coordinate {
+pub enum Coordinate {
     Number(f64),
     Name(String),
 }
 
 /// Numbers of a place, and what they mean.
-type Place<'py> = (Coordinate, Coordinate, f64, Meaning<'py>, Meaning<'py>);
+pub type Place<'py> = (Coordinate, Coordinate, f64, Meaning<'py>, Meaning<'py>);
 
 /// What a number of a place is counted in: a name of matplotlib's, or a transform of both numbers.
 #[derive(FromPyObject)]
-enum Meaning<'py> {
+pub enum Meaning<'py> {
     Name(String),
     Through(PyRef<'py, Transform>),
 }
@@ -349,11 +349,8 @@ impl Meaning<'_> {
     }
 }
 
-/// A name in a legend, and the figure, the axes and the number of the artist that it is of.
-type Named<'py> = (Words, Bound<'py, Figure>, usize, usize);
-
 impl Figure {
-    fn spot(&mut self, ax: usize, (x, y, z, of_x, of_y): Place<'_>) -> PyResult<Spot> {
+    pub fn spot(&mut self, ax: usize, (x, y, z, of_x, of_y): Place<'_>) -> PyResult<Spot> {
         let ax = self.axes(ax)?;
         let mut number = |c, i| match c {
             Coordinate::Number(v) => v,
@@ -366,7 +363,7 @@ impl Figure {
     }
 }
 
-fn missing() -> PyErr {
+pub fn missing() -> PyErr {
     PyIndexError::new_err("these words are not on the figure")
 }
 
@@ -435,11 +432,14 @@ impl Figure {
             return legend_title(legend, key, value);
         }
         let ax = self.axes(of.ok_or_else(missing)?)?;
+        if let Some(slot) = which.strip_prefix("legend") {
+            let legend = match slot.parse::<usize>() {
+                Ok(slot) => ax.more_legends.get_mut(slot),
+                Err(_) => ax.legend.as_mut(),
+            };
+            return legend_title(legend.ok_or_else(missing)?, key, value);
+        }
         match which {
-            "legend" => {
-                let legend = ax.legend.as_mut().ok_or_else(missing)?;
-                return legend_title(legend, key, value);
-            }
             "title" => match key {
                 "words" => ax.title = value.extract::<Words>()?.0,
                 "align" => {
@@ -475,13 +475,16 @@ impl Figure {
         if let Some((words, ..)) = self.heading(which, of)? {
             return Ok(words.clone());
         }
-        let title = |legend: &Option<Legend>| legend.as_ref().map(|l| l.title.clone());
+        let title = |legend: Option<&Legend>| legend.map(|l| l.title.clone()).ok_or_else(missing);
         if which == "figure_legend" {
-            return title(self.legend_of(of)?).ok_or_else(missing);
+            return title(self.legend_of(of)?.as_ref());
         }
         let ax = self.axes(of.ok_or_else(missing)?)?;
-        if which == "legend" {
-            return title(&ax.legend).ok_or_else(missing);
+        if let Some(slot) = which.strip_prefix("legend") {
+            return title(match slot.parse::<usize>() {
+                Ok(slot) => ax.more_legends.get(slot),
+                Err(_) => ax.legend.as_ref(),
+            });
         }
         Ok(match which {
             "title" => &ax.title,
@@ -492,30 +495,23 @@ impl Figure {
         .clone())
     }
 
-    /// A legend of a chart, or without `ax` one of the whole figure or of a part of it. Each handle is a name, and the figure, the axes and the
-    /// number of the artist that it is of.
-    #[pyo3(signature = (ax, place, options, handles=None, panel=None))]
+    /// A legend of a chart, or without `ax` one of the whole figure or of a part of it. Each handle is a name
+    /// and what stands before it. `slot` is the number of one that a chart has besides its first.
+    #[pyo3(signature = (ax, place, options, handles=None, panel=None, slot=None))]
     fn set_legend(
         slf: &Bound<'_, Self>,
         ax: Option<usize>,
         place: &str,
         options: &Bound<'_, PyDict>,
-        handles: Option<Vec<Named<'_>>>,
+        handles: Option<Vec<(Words, Bound<'_, PyAny>)>>,
         panel: Option<usize>,
+        slot: Option<usize>,
     ) -> PyResult<()> {
         let mut legend = Legend::named(place).map_err(wrong)?;
         if let Some(handles) = handles {
             let mut all = Vec::new();
-            for (Words(label), figure, of, artist) in handles {
-                let sample = match ax {
-                    Some(ax) if figure.is(slf) && of == ax => Sample::Artist(artist),
-                    None if figure.is(slf) => Sample::Of(of, artist),
-                    _ => {
-                        let figure = figure.borrow();
-                        let found = figure.0.axes.get(of).and_then(|a| a.artists.get(artist));
-                        Sample::Own(found.ok_or_else(missing)?.clone())
-                    }
-                };
+            for (Words(label), of) in handles {
+                let sample = crate::nests::sample(&of, slf, ax)?;
                 all.push(Handle { label, sample });
             }
             legend.handles = Some(all);
@@ -556,6 +552,7 @@ impl Figure {
                 "rows" => legend.spacing.rows = value.extract()?,
                 "column_gap" => legend.spacing.columns = value.extract()?,
                 "sample" => legend.spacing.sample = value.extract()?,
+                "sample_high" => legend.spacing.high = value.extract()?,
                 "beside" => legend.spacing.beside = value.extract()?,
                 "around" => legend.spacing.around = value.extract()?,
                 _ => match key.strip_prefix("title_") {
@@ -566,7 +563,13 @@ impl Figure {
         }
         let mut figure = slf.borrow_mut();
         match ax {
-            Some(ax) => figure.axes(ax)?.legend = Some(legend),
+            Some(ax) => match slot {
+                None => figure.axes(ax)?.legend = Some(legend),
+                Some(slot) => {
+                    let kept = figure.axes(ax)?.more_legends.get_mut(slot);
+                    *kept.ok_or_else(missing)? = legend;
+                }
+            },
             None => *figure.legend_of(panel)? = Some(legend),
         }
         Ok(())

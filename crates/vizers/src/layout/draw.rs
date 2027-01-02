@@ -14,7 +14,7 @@ use super::measure::{
 };
 use super::numbers::Tick;
 use super::{around, polar};
-use crate::artists::{self, Artist, BarPlace, Bars, Common, Edge, Line, Region, Text};
+use crate::artists::{self, Artist, BarPlace, Bars, Common, Edge, Line, Nest, Region, Text};
 use crate::axes::{Align, Axes, Site};
 use crate::axis::Mark;
 use crate::backend::Image;
@@ -134,6 +134,9 @@ impl<'a> Whole<'a> {
         let artist = chart.ax.artists.get(artist)?;
         if let Some(text) = artist.get::<Text>() {
             return chart.words_of(text).map(artists::Set::inner);
+        }
+        if let Some(nest) = artist.get::<Nest>() {
+            return nest.bounds(&chart);
         }
         let mut marks = Marks::default();
         chart.draw_one(&**artist, &mut marks);
@@ -673,7 +676,7 @@ impl Chart<'_> {
             .ax
             .artists
             .iter()
-            .filter(|a| a.common().visible)
+            .filter(|a| a.common().is_seen())
             .collect();
         if !self.space.is_flat() {
             // There depth decides, and this only where nothing is in front.
@@ -773,10 +776,61 @@ impl Chart<'_> {
         }
     }
 
+    /// Another chart of the figure.
+    pub(super) fn beside(&self, number: usize) -> Option<Chart<'_>> {
+        (number < self.figure.axes.len()).then(|| self.whole.chart(number))
+    }
+
+    /// Artists on a sheet whose zero is that of the page and whose `y` goes up, drawn in their order.
+    pub(crate) fn on_sheet(&self, artists: &[usize]) -> Vec<Shape> {
+        self.hosted(artists, Affine::SAME.scale(1.0, -1.0).into())
+    }
+
+    /// The same artists in the numbers of a transform, where that takes them.
+    pub(crate) fn on_sheet_through(&self, way: &Transform, artists: &[usize]) -> Vec<Shape> {
+        let boxes = |of, i| self.box_of(of, i);
+        self.hosted(artists, self.route(way, &boxes))
+    }
+
+    fn hosted(&self, artists: &[usize], route: Route) -> Vec<Shape> {
+        let sheet = Chart {
+            texts: OnceCell::new(),
+            route: Some(route),
+            open: true,
+            space: Space::new(View::Flat, self.rect),
+            ..*self
+        };
+        let all = artists.iter().filter_map(|i| self.ax.artists.get(*i));
+        let mut shown: Vec<&Box<dyn Artist>> = all.filter(|a| a.common().visible).collect();
+        shown.sort_by(|a, b| a.common().zorder.total_cmp(&b.common().zorder));
+        let mut out = Vec::new();
+        for artist in shown {
+            if let Some(text) = artist.get::<Text>() {
+                let set = artists::set_in(text, &sheet);
+                out.extend(set.into_iter().flat_map(|s| text.shapes(&s, self.style)));
+                continue;
+            }
+            let mut marks = Marks::default();
+            sheet.draw_one(&**artist, &mut marks);
+            marks.flat.sort_by(|a, b| a.0.total_cmp(&b.0));
+            out.extend(marks.flat.into_iter().map(|m| m.1));
+        }
+        out
+    }
+
+    /// Where a transform puts the square between 0 and 1 on the page.
+    pub(crate) fn rect_of(&self, way: &Transform) -> Option<Rect> {
+        let boxes = |of, i| self.box_of(of, i);
+        let route = self.route(way, &boxes);
+        let [a, b] = [[0.0; 2], [1.0; 2]].map(|p| route.apply(p));
+        let all = [a, b].concat();
+        (all.iter().all(|v| v.is_finite())).then(|| Rect::from_corners(a.into(), b.into()))
+    }
+
     /// What is on the page and in no chart, those of them that are this far up.
     fn on_page(&self, which: impl Fn(f64) -> bool, out: &mut Vec<Shape>) {
         let mut marks = Marks::default();
-        let shown = self.ax.artists.iter().filter(|a| a.common().visible);
+        let shown = self.ax.artists.iter().filter(|a| a.common().is_seen());
         for artist in shown.filter(|a| which(a.common().zorder)) {
             self.draw_one(&**artist, &mut marks);
         }
@@ -818,7 +872,7 @@ impl Chart<'_> {
 
     /// Whether something covers the whole chart.
     fn covered(&self) -> bool {
-        let mut shown = self.ax.artists.iter().filter(|a| a.common().visible);
+        let mut shown = self.ax.artists.iter().filter(|a| a.common().is_seen());
         shown.any(|a| a.covers())
     }
 
@@ -949,7 +1003,10 @@ impl Chart<'_> {
                 }
                 let drawn = out.len();
                 let line = self.grid_line(i, color, width);
-                out.extend(line.filter(|_| !path.is_empty()).map(|l| Shape::stroked(path, l)));
+                out.extend(
+                    line.filter(|_| !path.is_empty())
+                        .map(|l| Shape::stroked(path, l)),
+                );
                 effects::over(out, drawn, &axis.grid_effects);
             }
         }
@@ -1235,12 +1292,17 @@ impl Chart<'_> {
         if let Some((legend, block, at)) = self.number.and_then(inside) {
             block.draw(legend, self, all, Point::new(r.x + at.x, r.y + at.y), out);
         }
+        for legend in &self.ax.more_legends {
+            if let Some((block, at)) = legend::alone(legend, self.ax, all, style, (r.w, r.h)) {
+                block.draw(legend, self, all, Point::new(r.x + at.x, r.y + at.y), out);
+            }
+        }
     }
 
     pub(super) fn values_at_lines(&self, out: &mut Vec<Shape>) {
         let (r, size) = (self.rect, self.style.text_size);
         let mut ends = Vec::new();
-        for artist in self.ax.artists.iter().filter(|a| a.common().visible) {
+        for artist in self.ax.artists.iter().filter(|a| a.common().is_seen()) {
             let Some(line) = artist.get::<Line>() else {
                 continue;
             };
@@ -1287,7 +1349,7 @@ impl Chart<'_> {
 
     pub(super) fn values_at_bars(&self, out: &mut Vec<Shape>) {
         let size = self.style.text_size;
-        for artist in self.ax.artists.iter().filter(|a| a.common().visible) {
+        for artist in self.ax.artists.iter().filter(|a| a.common().is_seen()) {
             let Some(bars) = artist.get::<Bars>().filter(|b| b.labels.is_empty()) else {
                 continue;
             };

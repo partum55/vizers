@@ -176,9 +176,8 @@ fn effect_of(kind: &str, given: &Bound<'_, PyDict>) -> PyResult<Effect> {
     let get = |key: &str| -> PyResult<Option<Bound<'_, PyAny>>> {
         Ok(given.get_item(key)?.filter(|v| !v.is_none()))
     };
-    let number = |key: &str, usual: f64| -> PyResult<f64> {
-        get(key)?.map_or(Ok(usual), |v| v.extract())
-    };
+    let number =
+        |key: &str, usual: f64| -> PyResult<f64> { get(key)?.map_or(Ok(usual), |v| v.extract()) };
     let color = |key: &str| get(key)?.map(|v| fixed(&v)).transpose();
     let pen = Pen {
         color: color("color")?,

@@ -25,6 +25,7 @@ mod hexes;
 mod histograms;
 mod line;
 mod mesh;
+mod nest;
 mod patch;
 mod patches;
 mod pie;
@@ -65,6 +66,7 @@ pub use hexes::{Hexes, Reduce};
 pub use histograms::{HistKind, HistLook};
 pub use line::{Every, Line};
 pub use mesh::Mesh;
+pub use nest::{Along, Item, Nest, Pack, Seat as NestSeat};
 pub use patch::Patch;
 pub use patches::{Patches, Pointer};
 pub use pie::{Pie, PieLabels, Shadow, Wedge, WedgeWords};
@@ -79,7 +81,7 @@ pub use streams::Streams;
 pub use surface::{Sheet, Surface, Wires};
 pub use table::{Table, TableCell, TablePlace};
 pub use text::{Across, Ground, Panel, PanelShape, Spot, Text, Up};
-pub(crate) use text::{Set, on_figure, places, set_on_figure};
+pub(crate) use text::{Set, on_figure, places, set_in, set_on_figure};
 pub use violins::{Side, ViolinPart, Violins};
 
 use crate::axes::Axes;
@@ -279,6 +281,8 @@ pub struct Common {
     pub clipping: Clipping,
     /// The layers that are drawn of everything in it, in place of it alone.
     pub effects: Vec<Effect>,
+    /// Whether a box of the chart draws it, or a legend, and the chart itself does not: see [`Nest`].
+    pub hosted: bool,
 }
 
 /// What an artist is cut off at.
@@ -311,11 +315,17 @@ impl Common {
             transform: None,
             clipping: Clipping::default(),
             effects: Vec::new(),
+            hosted: false,
         }
     }
 
+    /// Whether the chart draws it.
+    pub fn is_seen(&self) -> bool {
+        self.visible && !self.hosted
+    }
+
     pub fn is_named(&self) -> bool {
-        self.visible && !self.label.is_empty() && !self.label.starts_with('_')
+        self.is_seen() && !self.label.is_empty() && !self.label.starts_with('_')
     }
 }
 

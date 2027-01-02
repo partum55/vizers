@@ -949,7 +949,11 @@ impl Style {
             "grid.linewidth" => self.grid_width.into(),
             "grid.linestyle" => self.grid_dash.value(),
             "lines.linestyle" => self.line_dash.clone().unwrap_or_default().value(),
-            "lines.marker" => self.line_marker.as_ref().map_or("None", Marker::name).into(),
+            "lines.marker" => self
+                .line_marker
+                .as_ref()
+                .map_or("None", Marker::name)
+                .into(),
             "legend.fontsize" => size(&self.fonts.legend, self.text_size),
             "legend.title_fontsize" => match self.fonts.legend_title.size {
                 Some(_) => size(&self.fonts.legend_title, self.text_size),

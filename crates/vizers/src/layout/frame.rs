@@ -33,7 +33,7 @@ impl Chart<'_> {
         let own = self.ax.over.as_ref().map_or(1, |over| over.axis);
         if self.m.tinted && axis == own {
             let things = self.ax.artists.iter();
-            let mut shown = things.filter(|a| a.common().visible && !a.is_note());
+            let mut shown = things.filter(|a| a.common().is_seen() && !a.is_note());
             if let (Some(only), None) = (shown.next(), shown.next())
                 && only.shades_end().is_none()
             {

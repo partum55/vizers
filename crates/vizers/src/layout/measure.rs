@@ -277,7 +277,7 @@ fn direct(ax: &Axes, limits: &Limits, (w, h): (f64, f64), style: &Style) -> Dire
     let shown: Vec<&dyn Artist> = ax
         .artists
         .iter()
-        .filter(|a| a.common().visible && !a.is_note())
+        .filter(|a| a.common().is_seen() && !a.is_note())
         .map(|a| &**a)
         .collect();
     if shown.is_empty() {
@@ -652,7 +652,7 @@ fn measure(
         .artists
         .iter()
         .enumerate()
-        .filter(|(_, a)| a.common().visible);
+        .filter(|(_, a)| a.common().is_seen());
     for (_, artist) in shown.clone() {
         let room = artist.room(limits, style, (w, h));
         for (margin, room) in margin.iter_mut().zip(room) {
@@ -962,7 +962,7 @@ fn measure_alike(pages: &[Page], i: usize, style: &Style, rects: &[Vec<Rect>]) -
             };
             ax.artists
                 .iter()
-                .any(|a| a.common().visible && !empty(&**a))
+                .any(|a| a.common().is_seen() && !empty(&**a))
         })
     };
     let (mut direct, mut rotation, mut scale) = (None, 0.0_f64, 1.0_f64);

@@ -14,6 +14,7 @@ pub type Setter = fn(&mut (dyn Artist + 'static), &str, &Bound<'_, PyAny>) -> Py
 
 pub const SETTERS: &[Setter] = &[
     crate::text::text,
+    crate::nests::nest,
     marks::table,
     marks::patterns,
     common,

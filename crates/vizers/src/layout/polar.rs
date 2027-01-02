@@ -3,8 +3,8 @@
 use super::draw::{Chart, write_turned};
 use super::limits::Limits;
 use super::measure::{Plot, Tick};
-use crate::effects;
 use crate::color::Color;
+use crate::effects;
 use crate::geom::{Path, Point, Rect};
 use crate::scene::{Shape, Stroke};
 use crate::space::{Disc, Polar, Space};

@@ -66,6 +66,14 @@ pub enum Clip {
 }
 
 impl Clip {
+    fn shifted(&self, x: f64, y: f64) -> Self {
+        match self {
+            Self::Rect(r) => Self::Rect(r.moved(x, y)),
+            Self::Path(path) => Self::Path(Arc::new(path.translated(x, y))),
+            Self::Both(a, b) => Self::Both(Box::new(a.shifted(x, y)), Box::new(b.shifted(x, y))),
+        }
+    }
+
     /// One line after the other: what is seen is inside of all of them.
     pub fn paths(&self) -> Vec<Path> {
         match self {
@@ -176,6 +184,23 @@ impl Shape {
         let own = self.path.flat(FLAT).bounds()?;
         let all = self.at.iter().map(|at| own.moved(at.x, at.y));
         all.reduce(|a, b| a.union(&b))
+    }
+
+    /// The shape somewhere else, with what it is cut to.
+    pub(crate) fn shifted(self, x: f64, y: f64) -> Self {
+        let clip = self.clip.as_ref().map(|clip| clip.shifted(x, y));
+        let picture = self.picture.clone().map(|mut picture| {
+            match &mut picture.turned {
+                Some(turned) => *turned = turned.translate(x, y),
+                None => picture.area = picture.area.moved(x, y),
+            }
+            picture
+        });
+        Self {
+            clip,
+            picture,
+            ..self.moved(1.0, 0.0, Point::new(x, y))
+        }
     }
 
     /// The shape made larger about the origin of the page, then turned about it against the clock, then moved by `to`.

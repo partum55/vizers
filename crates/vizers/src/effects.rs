@@ -176,7 +176,8 @@ impl Effect {
                     let color = pen.alpha(pen.color.or(shape.fill)?);
                     Some(Stroke::solid(color, pen.width.unwrap_or(1.0)))
                 });
-                let (path, Some(stroke)) = (strokes(&shape.path, *apart, *degrees, *length), stroke)
+                let (path, Some(stroke)) =
+                    (strokes(&shape.path, *apart, *degrees, *length), stroke)
                 else {
                     return Vec::new();
                 };

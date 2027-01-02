@@ -63,7 +63,7 @@ def open_windows(figures):
     for number, figure in _ids(figures).items():
         moves = figure._animation
         if moves is None:
-            _vizers.show_figure(number, _name(figure), figure._core)
+            _vizers.show_figure(number, _name(figure), figure._ready())
         elif number not in _open:
             _vizers.show_frames(number, _name(figure), moves._timed(), moves._repeat, moves._playing)
         _open.add(number)
