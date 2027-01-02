@@ -3,8 +3,6 @@
 Every artist takes a list of them as `path_effects`. Without `Normal()` among them the artist itself is not drawn.
 """
 
-import math
-
 from ._data import colors
 
 __all__ = [

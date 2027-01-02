@@ -41,7 +41,8 @@ pub fn fitted(figure: &Figure, mut limits: Vec<Limits>, style: &Style) -> Vec<Li
             };
             // How high the chart would be for its width, beside how high it is.
             let more = rect.h / rect.w / (long(1) * aspect / long(0));
-            if !(more.is_finite() && more > 0.0) {
+            let settled = (more - 1.0).abs() < 1e-9;
+            if !more.is_finite() || more <= 0.0 || settled {
                 continue;
             }
             let (axis, more) = if more > 1.0 {

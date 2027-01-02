@@ -1,6 +1,6 @@
 //! The names that people gave to colours in the survey of xkcd (<https://xkcd.com/color/rgb/>, CC0), sorted.
 
-pub const XKCD: [(&str, u32); 949] = [
+pub static XKCD: [(&str, u32); 949] = [
     ("xkcd:acid green", 0x8ffe09),
     ("xkcd:adobe", 0xbd6c48),
     ("xkcd:algae", 0x54ac68),

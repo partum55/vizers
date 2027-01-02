@@ -162,8 +162,7 @@ impl Marker {
         let mut sign = self.sign();
         let way = Affine::default().scale(1.0, -1.0).then(by).scale(1.0, -1.0);
         let go = |path: &Path| path.map(|p| way.apply([p.x, p.y]).into());
-        sign.path = go(&sign.path);
-        sign.other = sign.other.as_ref().map(go);
+        (sign.path, sign.other) = (go(&sign.path), sign.other.as_ref().map(go));
         sign.into()
     }
 

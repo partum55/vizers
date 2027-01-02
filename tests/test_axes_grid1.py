@@ -179,6 +179,13 @@ def test_things_that_stand_in_a_corner():
         assert svg(ax.figure) != before
 
 
+def test_the_automatic_marks_can_be_told_how_many_they_are():
+    _fig, ax = plt.subplots()
+    ax.set_ylim(0, 100)
+    ax.yaxis.get_major_locator().set_params(nbins=2)
+    assert list(ax.get_yticks()) == [0, 50, 100]
+
+
 def test_arrows_say_what_is_right_and_up():
     """What goes to the left of the zero or under it is as whole as the rest, and so are letters as small as a part of a chart."""
     _fig, ax = plt.subplots()

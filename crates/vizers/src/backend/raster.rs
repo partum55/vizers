@@ -230,7 +230,6 @@ pub fn draw(scene: &Scene, dpi: f64) -> Result<Image> {
                 },
                 miter_limit: s.sharpest() as f32,
                 dash: StrokeDash::new(s.dash.iter().map(|d| *d as f32).collect(), 0.0),
-                ..tiny_skia::Stroke::default()
             };
             (stroke, paint(s.color))
         });

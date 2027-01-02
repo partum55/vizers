@@ -9,13 +9,13 @@ What is not there raises an error that says so. vizers never ignores an argument
 
 | matplotlib | vizers |
 | --- | --- |
-| `plot` | `y`, `x, y`, formats such as `"r--o"`, several in one call, columns; `color`, `linewidth`, `linestyle`, `marker`, `markersize`, `markerfacecolor`, `markeredgecolor`, `markeredgewidth`, `markevery` by numbers, `fillstyle` `full` or `none`, `drawstyle`, cap styles `round` and `butt`, `alpha`, `label`, `zorder` and their short names |
-| `scatter` | `s`, `c` as colours or as numbers with `cmap`, `norm`, `vmin` and `vmax`, `marker`, `edgecolors`, `linewidths`, `alpha`, `label` |
+| `plot` | `y`, `x, y`, formats such as `"r--o"`, several in one call, columns; `color`, `linewidth`, `linestyle`, `marker`, `markersize`, `markerfacecolor`, `markeredgecolor`, `markeredgewidth`, `markevery` by numbers or by distance, `gapcolor`, `fillstyle` `full` or `none`, `drawstyle`, cap styles `round` and `butt`, `alpha`, `label`, `zorder` and their short names |
+| `scatter` | `s`, `c` as colours or as numbers with `cmap`, `norm`, `vmin` and `vmax`, `marker`, `edgecolors` and `linewidths` for all or each, `hatch`, `urls`, `alpha`, `label` |
 | `bar` | names or numbers, `width`, `bottom`, `align`, `color`, `edgecolor`, `linewidth` and `hatch` for all or each, `linestyle`, `xerr`, `yerr`, `ecolor`, `capsize`, `error_kw`, `tick_label` |
 | `figure`, `subplots`, `subplot`, `add_subplot` | `figsize`, `dpi`, `facecolor`, `FigureClass`, `sharex`, `sharey`, `squeeze`, charts over several cells |
-| `title`, `xlabel`, `ylabel`, `suptitle` | size, weight, style, colour, place and distance of the words, and `set_text` and its like on what they give |
-| `legend`, `figlegend` | `handles`, `labels`, every `loc`, `bbox_to_anchor`, `ncols`, `title`, fonts, frame, colours, also `labelcolor="linecolor"`, spacing, `reverse`; `vizers.patches.Patch` and `vizers.lines.Line2D` as handles |
-| `grid`, `axis` | on and off; `axis` takes limits, `"equal"`, `"off"` |
+| `title`, `xlabel`, `ylabel`, `suptitle` | size, weight, style, colour, place, distance and frame of the words, a title at each of `left`, `center` and `right`, `fig.align_labels`, and `set_text` and its like on what they give |
+| `legend`, `figlegend` | `handles`, `labels`, every `loc`, `bbox_to_anchor`, `ncols`, `title`, fonts, frame, colours, also `labelcolor="linecolor"`, `shadow`, spacing, `reverse`, and for a figure `"outside right upper"` and its like; `vizers.patches.Patch` and `vizers.lines.Line2D` as handles |
+| `grid`, `axis` | on and off, and the colour, width, style and `alpha` of a grid; `axis` takes limits, `"equal"`, `"off"` |
 | `xlim`, `ylim`, `xticks`, `yticks`, `tick_params` | limits, places, names, `rotation` along `x` |
 | `savefig` | see [Files](#files) |
 | `show`, `pause`, `draw`, `ion`, `ioff` | see [Windows](#windows); in a notebook, a picture |
@@ -25,7 +25,7 @@ What is not there raises an error that says so. vizers never ignores an argument
 
 `docs/matplotlib.toml` has every public name of matplotlib with its state in vizers, and a test checks it.
 
-Of the 443 examples in matplotlib's gallery that need no window of their own, 229 run with vizers when only the imports are changed. What
+Of the 443 examples in matplotlib's gallery that need no window of their own, 313 run with vizers when only the imports are changed. What
 the others want is under [What is not there yet](#what-is-not-there-yet).
 
 Data are lists and arrays of numers, NumPy, pandas and polars, as the [README](README.md#what-it-draws) lists them. Names make an axis of
@@ -93,7 +93,8 @@ picture is not the same. `classic` has the colours and the frame, and not the ol
 | `subplot_mosaic` | words, lists, nested lists, `empty_sentinel`, `per_subplot_kw`, ratios |
 | `subfigures`, `add_subfigure` | with a title, a legend, labels and a colour of their own; no frame around them |
 | `add_axes`, `inset_axes`, `indicate_inset_zoom` | places in parts of the figure or the chart; `transform` is refused |
-| `subplots_adjust`, `tight_layout`, `layout=` | charts always keep the room that words need, so distances are the least ones |
+| `subplots_adjust`, `tight_layout`, `layout=`, `set_layout_engine` | charts always keep the room that words need, so distances are the least ones; `pad`, `w_pad`, `h_pad`, `rect`, and `layout_engine.ConstrainedLayoutEngine` and `TightLayoutEngine` with theirs |
+| `GridSpec.update`, `GridSpec.tight_layout`, `set_subplotspec`, `set_anchor` | yes, also after the charts were made |
 | `colorbar` | `ax=` one chart or several, `cax=`, `location` at all four sides, `orientation`, `shrink`, also for a `ScalarMappable` alone, `ticks`, `format`, `extend`, `spacing`, `drawedges`, and several bars for one artist |
 
 ## Files
@@ -120,7 +121,8 @@ left over.
 | `h`, `s`, `g`, `f`, `q` | back to the start, save, grid, full screen, close. `F1` shows all keys |
 | Space | stops and plays an animation |
 
-Without a screen, or with `vizers.use("agg")`, nothing opens. Events (`mpl_connect`, `ginput`, `widgets`) are not there. It was tried on
+Without a screen, or with `vizers.use("agg")`, nothing opens. `canvas.mpl_connect` tells functions of buttons, the
+pointer, the wheel, keys, drawing and closing, and `ax.callbacks` of other limits. `pick_event`, `ginput` and `widgets` are not there. It was tried on
 Linux with X11 on a screen that nobody sees, and not yet on Wayland, macOS and Windows.
 
 ## Words, lines and marks
@@ -128,7 +130,7 @@ Linux with X11 on a screen that nobody sees, and not yet on Wayland, macOS and W
 | matplotlib | vizers |
 | --- | --- |
 | `$...$` | formulas wherever words go, as matplotlib's own `mathtext` sets them: no LaTeX needed. Fractions, roots, sums, accents, brackets that grow, `\mathrm` and its like, and the names of 590 signs |
-| `text`, `figtext` | places in the data, in parts of the chart (`transform=ax.transAxes`) or of both; fonts, `ha`, `va`, `ma`, `rotation`, `rotation_mode`, `bbox` with its box styles, several lines |
+| `text`, `figtext` | places in the data, in parts of the chart (`transform=ax.transAxes`) or of both; fonts, `ha`, `va`, `ma`, `rotation`, `rotation_mode`, `bbox` with its box styles, several lines, `wrap`, `transform_rotates_text`, `url` |
 | `annotate` | `xytext`, `xycoords`, `textcoords` (data, fractions, offsets), `arrowprops` with matplotlib's arrow styles and the connections `arc3`, `angle3`, `angle`, or `width`, `headwidth`, `shrink` |
 | `arrow` | all sizes, `length_includes_head` |
 | `axhline`, `axvline`, `axline`, `axhspan`, `axvspan`, `hlines`, `vlines` | all of their own arguments, colours, widths, line styles, `hatch`, `label` |
@@ -137,6 +139,7 @@ Linux with X11 on a screen that nobody sees, and not yet on Wayland, macOS and W
 | `pie_label` | `distance`, `textprops`, `rotate`, formats with `absval` and `frac` |
 | `table` | `cellText`, all colours and alignments, `colWidths`, `bbox`, `loc` but those beside the chart, `scale`, `set_fontsize`, `table[row, column]`; `edges` is `closed`, `horizontal` or `open` |
 | `quiverkey` | all but `zorder` |
+| `plt.xkcd`, `path.sketch`, `set_sketch_params` | lines as if drawn by hand, with the same hand each time; the letters stay those of Inter |
 | `hatch` | `/ \ \| - + x o O . *`, on bars, areas, layers, wedges, boxes, violins, spans and filled contours |
 
 **Fonts:** `sans-serif` is Inter, `serif` is STIX Two Text and `monospace` is JetBrains Mono, all built in, so that they are the same
@@ -147,8 +150,7 @@ the first that has it. `small-caps` are made from the capitals if need be. Formu
 unless `math_fontfamily` or `mathtext.fontset` say `cm`, `stix` or `dejavuserif` (all STIX Two), or `dejavusans` or `stixsans`
 (Inter). `vizers.ft2font` reads what is in a font, but makes no bitmaps of it. The files of matplotlib's own fonts are not there.
 
-**Not there:** `$...$` as a marker, markers that are half full, `wrap`, and
-in formulas `\not` and a few rare accents such as `\overarc`.
+**Not there:** in formulas `\not` and a few rare accents such as `\overarc`.
 
 What differs in them:
 
@@ -157,7 +159,7 @@ What differs in them:
 - Lines and bands at a value are thin and grey, behind the data, and take no colour from the cycle.
 - Labels of bars that are wider than their bars get smaller, and then stand upright. They stand beyond error bars, and lines
   under them are broken.
-- Hatches have the colour of the edge, or one that can be seen on the area. Words on them stay free.
+- Hatches have the colour of `hatchcolor`, of the edge, or one that can be seen on the area. Words on them stay free.
 - `arrow` without sizes is a line with a head, and its head is never crooked where the units of the axes differ.
 - A table has thin lines between the rows and no frame, and stands under the numbers and the name of the axis.
 
@@ -166,12 +168,12 @@ What differs in them:
 | matplotlib | vizers |
 | --- | --- |
 | `set_xscale`, `xscale`, `loglog`, `semilogx`, `semilogy` | `linear`, `log`, `symlog`, `logit`, `asinh`, and `function` and `functionlog` with two functions of your own; `base`, `subs`, `linthresh`, `linscale`, `linear_width`, `nonpositive` |
-| dates | `datetime`, `date`, `numpy.datetime64`, arrays of numers, pandas with time zones and periods, wherever numbers go: also as limits and marks, and `timedelta` as the width of a bar. An axis of dates writes the larger unit once, in a second row. `vizers.dates` has the locators and formatters, `date2num` and the rest, and `set_language("uk")` for Ukrainian months |
+| dates | `datetime`, `date`, `numpy.datetime64`, arrays of numers, pandas with time zones and periods, wherever numbers go: also as limits and marks, and `timedelta` as the width of a bar. An axis of dates writes the larger unit once, in a second row. `vizers.dates` has the locators and formatters, `date2num` and the rest, `rrulewrapper` and `RRuleLocator` with rules of the calendar that need no dateutil, and `set_language("uk")` for Ukrainian months |
 | `twinx`, `twiny`, `secondary_xaxis`, `secondary_yaxis` | yes; a second axis stands at a side, at a part of the chart, or at a value with `transform=ax.transData` |
 | `projection="polar"`, `polar`, `rgrids`, `thetagrids` | yes, with lines, points, bars, areas, contours, `pcolormesh` and the rest; `set_theta_zero_location`, `set_theta_direction`, `set_thetamin`, `set_thetamax`, `set_rlim`, `set_rorigin`, `set_rlabel_position` |
-| `vizers.ticker` | locators and formatters, also a function and a class of your own; `minorticks_on`, `locator_params`, `ticklabel_format`, `tick_params` with `which`, sides, lengths, colours and the grid |
-| `margins`, `autoscale`, `set_xbound`, `invert_xaxis`, `axis`, `set_anchor` | yes |
-| `ax.spines` | `set_visible`, `set_color`, `set_linewidth`, `set_position` with `"zero"`, `"center"`, `("data", v)`, `("axes", v)` and `("outward", points)` |
+| `vizers.ticker` | locators and formatters, also a function and a class of your own; `SymmetricalLogLocator`, `minorticks_on`, `locator_params`, `ticklabel_format`, `tick_params` with `which`, sides, lengths, colours and the grid |
+| `margins`, `autoscale`, `set_xbound`, `invert_xaxis`, `axis`, `set_anchor` | yes, and `set_adjustable("datalim")`, `axes.autolimit_mode` |
+| `ax.spines` | `set_visible`, `set_color`, `set_linewidth`, `set_position` with `"zero"`, `"center"`, `("data", v)`, `("axes", v)` and `("outward", points)`, `set_bounds` |
 
 What differs in them:
 
@@ -294,11 +296,11 @@ What is not listed as an argument here raises an error, and is never ignored in 
 | --- | --- |
 | `imshow`, `matshow` | `cmap`, `norm`, `vmin`, `vmax`, `clim`, `aspect`, `origin`, `extent`, `alpha` (one for all, or one for each cell), all 17 kinds of `interpolation`, `interpolation_stage`. Numbers, or colours as `(rows, columns, 3 or 4)` |
 | `pcolormesh`, `pcolor`, `pcolorfast` | `X` and `Y` as edges or middles, in one or two dimensions; `cmap`, `norm`, `vmin`, `vmax`, `alpha` (one for all, or one for each cell), `edgecolors`, `linewidth`, `shading`: `auto`, `flat`, `nearest` or `gouraud` |
-| `contour`, `contourf` | `X`, `Y`, `levels`, `colors`, `cmap`, `norm`, `vmin`, `vmax`, `alpha`, `extend`, `extent`, `origin`, `corner_mask`, for bands `hatches`, and for lines `linewidths`, `linestyles` and `negative_linestyles` |
-| `clabel` | `levels`, `fontsize`, `fmt` |
+| `contour`, `contourf` | `X`, `Y`, `levels`, `colors`, `cmap`, `norm`, `vmin`, `vmax`, `alpha`, `extend`, `extent`, `origin`, `corner_mask`, `locator`, for bands `hatches`, and for lines `linewidths`, `linestyles` and `negative_linestyles` |
+| `clabel` | `levels`, `fontsize`, `fmt`, `colors`, `manual` places |
 | `quiver` | `X`, `Y`, `C`, `scale`, `scale_units` and `units` of every kind, `angles`: `uv`, `xy` or degrees, `headwidth`, `headlength`, `headaxislength`, `minshaft`, `minlength`, `pivot`, `width`, `color`, `cmap`, `norm`, `alpha` |
 | `quiverkey` | `angle`, `coordinates`, `color`, `labelsep`, `labelpos`, `labelcolor`, `fontproperties` |
-| `colorbar` | `label`, `ticks`, `format`, `shrink`, `extend`, `location`, `orientation`, `ax` with one chart or several, `cax`, `spacing`, `drawedges`, `boundaries`, `values`, and any `cm.ScalarMappable`; `fraction`, `pad` and `aspect` change nothing |
+| `colorbar` | `label`, `ticks`, `format`, `shrink`, `extend`, `location`, `orientation`, `ax` with one chart or several, `cax`, `spacing`, `drawedges`, `boundaries`, `values`, `anchor`, `minorticks_on`, `add_lines`, and any `cm.ScalarMappable`; `fraction`, `pad` and `aspect` change nothing |
 
 Of its own, vizers has `values=True` for `imshow` and `pcolormesh`, which writes the numbers into the cells.
 
@@ -337,7 +339,7 @@ The cycle of colours is that of the style and not `tab10`; `plt.style.use("table
 | `contour`, `contourf`, `tricontour`, `tricontourf` | yes, with `zdir` and `offset`, `extend3d` and `clabel` |
 | `quiver`, `stem`, `errorbar`, `bar` with `zs` and `zdir` | yes |
 | `add_collection3d` | `Poly3DCollection` and `Line3DCollection` of `vizers.art3d`, and flat ones of `vizers.collections` with `zs` and `zdir` |
-| `text`, `text2D` | yes; words face the reader, and `zdir` is refused |
+| `text`, `text2D` | yes; with `zdir` words go along an axis or a direction |
 | `colorbar` | yes, of all that has a map |
 | `colors.LightSource` | `hillshade`, `shade`, `shade_rgb` with the blends of matplotlib |
 
@@ -372,15 +374,21 @@ not tried in the programs themselves:
 | `.mp4` (H.264) | Yes | Yes, from Google Drive | Yes | No |
 | Animated `.png` | A still picture | Not documented | Not documented | Yes |
 
+## Helpers and sample data
+
+`vizers.cbook` has `boxplot_stats`, `violin_stats`, `get_sample_data`, `flatten`, `contiguous_regions`, `pts_to_prestep` and its
+like, `simple_linear_interpolation`, `CallbackRegistry` and some more. `get_sample_data` reads the files of a matplotlib that is
+installed beside vizers, or of the folder in `VIZERS_DATA_PATH`. vizers has no copies, since not all of these files say what may be
+done with them.
+
 ## What is not there yet
 
 - **Places:** scales of your own.
 - **Shapes:** `sankey`.
-- **Fonts:** another than Inter.
-- **Windows:** events, `widgets`, `ginput`.
-- **Triangles:** the finders, smoothers and refiners of `matplotlib.tri`.
-- **Helpers:** `cbook` with its sample data, `units`, `mlab`, `scale`, `legend_handler`.
-- **Looks:** `xkcd`, markers of two colours, frames around a whole figure.
+- **Windows:** `pick_event`, `widgets`, `ginput`.
+- **Helpers:** `units`, `mlab`, `scale`, and image classes of your own that draw with matplotlib's renderer.
+- **Looks:** frames around a whole figure.
+- **Dates:** another epoch than 1970, which changes only numbers that nobody sees.
 - **In space:** `vertical_axis` of `view_init`.
 - **Colours:** maps of two and more variables, such as `BivarColormap`.
 

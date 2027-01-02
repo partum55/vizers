@@ -255,7 +255,7 @@ fn strokes(path: &Path, apart: f64, degrees: f64, length: f64) -> Path {
         let long = |w: &[Point]| (w[1].x - w[0].x).hypot(w[1].y - w[0].y);
         let whole: f64 = points.windows(2).map(long).sum();
         let n = (whole / apart).ceil() as usize;
-        if n < 2 || n > 1_000_000 {
+        if !(2..=1_000_000).contains(&n) {
             continue;
         }
         let n = n - 1;

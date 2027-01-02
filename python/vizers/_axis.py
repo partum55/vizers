@@ -163,6 +163,7 @@ class Axis:
     def __init__(self, axes, i):
         self.axes, self._i = axes, i
         self._locators = [ticker.AutoLocator(), ticker.NullLocator()]
+        self._tell(self._locators[0])
         self._formatters = [ticker.ScalarFormatter(), ticker.NullFormatter()]
 
     axis_name = property(lambda self: "xyz"[self._i])
@@ -544,6 +545,7 @@ class Scaled:
         axis._locators[0] = {"log": ticker.LogLocator, "symlog": ticker.SymmetricalLogLocator}.get(
             scale[0], ticker.AutoLocator
         )()
+        axis._tell(axis._locators[0])
         axis._put("find", ("auto",))
         if minor is None and scale[0] == "symlog":
             minor = ticker.SymmetricalLogLocator(None, None, scale[2], scale[1])
