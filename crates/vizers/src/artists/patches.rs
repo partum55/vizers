@@ -1,7 +1,7 @@
 //! Areas by their corners, and arrows that are as large as the data says.
 
 use super::{Artist, Common, Scope, common_setters, one_or_each, pick};
-use crate::arrow::{Arrow, Body};
+use crate::arrow::{Arrow, Body, Dart};
 use crate::axes::Axes;
 use crate::color::{Color, Paint};
 use crate::data::Data;
@@ -113,6 +113,7 @@ impl Axes {
                 ..Arrow::default()
             },
             sizes: None,
+            half: None,
             head_inside: false,
             common: Common::plain(2.1),
         })
@@ -169,12 +170,21 @@ pub struct Pointer {
     pub arrow: Arrow,
     /// The widths of the shaft and of the head, and the length of the head, in units of the axes.
     pub sizes: Option<[f64; 3]>,
+    /// Only one half of an arrow with sizes: that at its left or at its right, as matplotlib has them where up is up.
+    pub half: Option<ArrowHalf>,
     /// Whether the head is a part of the length, and does not go on beyond it.
     pub head_inside: bool,
     pub common: Common,
 }
 
 common_setters!(Pointer);
+
+/// A side of an arrow. The left one is under an arrow that goes to the right, as in matplotlib.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ArrowHalf {
+    Left,
+    Right,
+}
 
 impl Pointer {
     fn to(&self) -> [f64; 2] {
@@ -185,12 +195,33 @@ impl Pointer {
         let mut arrow = self.arrow.clone();
         arrow.alpha *= self.common.alpha;
         if let Some([shaft, wide, long]) = sizes {
-            arrow.body = Body::Area {
-                tail: [shaft; 2],
+            arrow.body = Body::Dart(Dart {
+                tail: [shaft; 3],
                 head: [wide, long],
-            };
+                ..Dart::default()
+            });
         }
-        arrow.shapes(a, b, None, chart.style.ink, chart.style)
+        let mut shapes = arrow.shapes(a, b, None, chart.style.ink, chart);
+        if let (Some(half), Some([shaft, wide, head])) = (self.half, sizes) {
+            let long = (b.x - a.x).hypot(b.y - a.y).max(1e-9);
+            let (ux, uy) = ((b.x - a.x) / long, (b.y - a.y) / long);
+            let side = if half == ArrowHalf::Left { 0.5 } else { -0.5 };
+            let at = |back: f64, out: f64| {
+                let out = out * side;
+                Point::new(b.x - back * ux - out * uy, b.y - back * uy + out * ux)
+            };
+            let corners = [
+                (0.0, 0.0),
+                (head, wide),
+                (head, shaft),
+                (long, shaft),
+                (long, 0.0),
+            ];
+            for shape in &mut shapes {
+                shape.path = Path::polygon(&corners.map(|(back, out)| at(back, out)));
+            }
+        }
+        shapes
     }
 }
 

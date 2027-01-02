@@ -1,98 +1,125 @@
-//! Words as outlines: Inter, built in, shaped with its kerning. Every backend draws the same curves, so a chart looks the
-//! same on a computer that has no such font. What stands between dollar signs is a formula, see [`formula`].
+//! Words as outlines: Inter, built in, or another font that was asked for, shaped with its kerning. Every backend draws the same
+//! curves, so a chart looks the same on a computer that has no such font. What stands between dollar signs is a formula, see
+//! [`formula`].
 
+mod fonts;
 mod formula;
 mod glyphs;
 mod letters;
 mod parse;
 mod symbols;
+mod system;
 
-use std::sync::OnceLock;
-
-use harfrust::{Buffer, Feature, Font as Shaping, ShapeOptions, ShaperFont, Tag};
+use harfrust::{Buffer, Feature, ShapeOptions, ShaperFont, Tag};
 use skrifa::instance::{LocationRef, Size};
 use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::{FontRef, GlyphId, MetadataProvider};
 
 use crate::color::Color;
 use crate::error::Result;
-use crate::geom::{Path, Point, Step};
+use crate::geom::{Path, Point, Rect, Step};
 use crate::scene::Shape;
+use glyphs::Kind;
 use parse::Piece;
 
+pub use fonts::{Face, Family, Measures};
 pub use letters::{Glyph, Letters, Spelled};
+pub use system::About as FontAbout;
 
-/// The height of a capital letter or a digit, per size.
+/// The height of a capital letter or a digit of Inter, per size. Others are almost as high.
 pub const CAP: f64 = 0.727;
 /// From one line to the next, per size.
 pub const LINE: f64 = 1.25;
 /// How far letters such as p go under the line, per size. Lines have room for that.
 const DESCENT: f64 = 0.22;
 
-/// The weights of the built-in font.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Weight {
-    #[default]
-    Regular,
-    SemiBold,
+/// How heavy letters are, from 1 to 1000. A font gives the nearest that it has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Weight(pub u16);
+
+#[allow(non_upper_case_globals)] // they are the names of weights, as `Color` has names of colours in other languages
+impl Weight {
+    pub const Light: Self = Self(300);
+    pub const Regular: Self = Self(400);
+    pub const Medium: Self = Self(500);
+    pub const SemiBold: Self = Self(600);
+    pub const Bold: Self = Self(700);
+    pub const Black: Self = Self(900);
+
+    pub fn is_bold(self) -> bool {
+        self.0 > 550
+    }
 }
 
-/// One of the four fonts of ordinary letters.
+impl Default for Weight {
+    fn default() -> Self {
+        Self::Regular
+    }
+}
+
+/// The letters and the signs that formulas are set in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Formulas {
+    /// Those of the words around it. Beside letters that are all as wide they are of Inter.
+    #[default]
+    Words,
+    /// Inter with the signs of Noto Sans Math.
+    Sans,
+    /// STIX Two, as in a scientific paper.
+    Serif,
+    /// The letters of another font, with the signs that go with them.
+    Of(Family),
+}
+
+impl Formulas {
+    fn of(self, words: Family) -> (Family, Kind) {
+        let family = match self {
+            Self::Words if words.face(Weight::Regular, false).fixed => Family::SANS,
+            Self::Words => words,
+            Self::Sans => Family::SANS,
+            Self::Serif => Family::SERIF,
+            Self::Of(family) => family,
+        };
+        let serifs = family.face(Weight::Regular, false).about.serifs;
+        (family, if serifs { Kind::Serif } else { Kind::Sans })
+    }
+}
+
+/// The font of ordinary letters.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Cut {
+    pub family: Family,
     pub weight: Weight,
     pub italic: bool,
+    /// Small letters as capitals of a lower height.
+    pub small_caps: bool,
+    pub formulas: Formulas,
 }
 
 impl Cut {
-    /// The file of the font.
-    pub(crate) fn font(self) -> &'static [u8] {
-        match (self.weight, self.italic) {
-            (Weight::Regular, false) => include_bytes!("../../fonts/Inter-Regular.otf"),
-            (Weight::SemiBold, false) => include_bytes!("../../fonts/Inter-SemiBold.otf"),
-            (Weight::Regular, true) => include_bytes!("../../fonts/Inter-Italic.otf"),
-            (Weight::SemiBold, true) => include_bytes!("../../fonts/Inter-SemiBoldItalic.otf"),
-        }
+    pub(crate) fn face(self) -> &'static Face {
+        self.family.face(self.weight, self.italic)
     }
+}
 
-    pub(crate) fn name(self) -> &'static str {
-        match (self.weight, self.italic) {
-            (Weight::Regular, false) => "Inter-Regular",
-            (Weight::SemiBold, false) => "Inter-SemiBold",
-            (Weight::Regular, true) => "Inter-Italic",
-            (Weight::SemiBold, true) => "Inter-SemiBoldItalic",
+impl Family {
+    pub(crate) fn cut(self, weight: Weight) -> Cut {
+        Cut {
+            family: self,
+            weight,
+            ..Cut::default()
         }
     }
 }
 
 impl From<Weight> for Cut {
     fn from(weight: Weight) -> Self {
-        Self {
-            weight,
-            italic: false,
-        }
+        Family::SANS.cut(weight)
     }
 }
 
-struct Face {
-    shaping: Shaping,
-    outlines: FontRef<'static>,
-}
-
-fn face(cut: Cut) -> &'static Face {
-    static FACES: [OnceLock<Face>; 4] = [const { OnceLock::new() }; 4];
-    FACES[cut.weight as usize + 2 * usize::from(cut.italic)].get_or_init(|| {
-        let data = cut.font();
-        Face {
-            shaping: Shaping::new(data, 0).expect("the built-in font"),
-            outlines: FontRef::new(data).expect("the built-in font"),
-        }
-    })
-}
-
 fn has(cut: Cut, c: char) -> bool {
-    let glyph = face(cut).outlines.charmap().map(c);
-    glyph.is_some_and(|g| g != GlyphId::NOTDEF)
+    cut.face().has(c)
 }
 
 /// Text as its outline from the origin, on the baseline of its first line, to the right.
@@ -107,18 +134,22 @@ pub struct Line {
     /// How far it goes under what one line of words takes.
     pub fall: f64,
     size: f64,
+    /// How high a capital letter is.
+    cap: f64,
 }
 
 impl Line {
-    fn new(text: &str, (path, width, spelled): Shaped, size: f64) -> Self {
+    fn new(text: &str, (path, width, spelled): Shaped, size: f64, cut: Cut) -> Self {
+        let cap = cut.face().cap * size;
         Self {
             text: text.into(),
             path,
             spelled,
             width,
-            rise: CAP * size,
+            rise: cap,
             fall: 0.0,
             size,
+            cap,
         }
     }
 
@@ -131,6 +162,7 @@ impl Line {
             &mut self.size,
             &mut self.rise,
             &mut self.fall,
+            &mut self.cap,
         ] {
             *length *= scale;
         }
@@ -151,7 +183,7 @@ impl Line {
 
     /// How much more room it needs over the baseline than words do.
     pub fn over(&self) -> f64 {
-        self.rise - CAP * self.size
+        self.rise - self.cap
     }
 
     pub fn high(&self) -> f64 {
@@ -202,15 +234,15 @@ pub fn block(text: &str, size: f64, cut: impl Into<Cut>, align: f64) -> Line {
 fn one_line(text: &str, size: f64, cut: Cut) -> Line {
     let pieces = parse::pieces(text).unwrap_or_else(|_| vec![Piece::Words(text.into())]);
     if let [Piece::Words(words)] = pieces.as_slice() {
-        return Line::new(text, spell(words, size, cut), size);
+        return Line::new(text, spell(words, size, cut), size, cut);
     }
-    let mut all = Line::new(text, Shaped::default(), size);
+    let mut all = Line::new(text, Shaped::default(), size, cut);
     let mut sources = sources(text).into_iter();
     for piece in &pieces {
         let (path, width, spelled) = match piece {
             Piece::Words(words) => spell(words, size, cut),
             Piece::Formula(nodes) => {
-                let set = formula::set(nodes, size, cut.weight == Weight::SemiBold);
+                let set = formula::set(nodes, size, cut);
                 all.rise = all.rise.max(set.rise);
                 all.fall = all.fall.max(set.fall - DESCENT * size);
                 let source = sources.next().unwrap_or_default();
@@ -245,7 +277,7 @@ fn sources(text: &str) -> Vec<&str> {
 
 /// Letters that are not seen over something that has only outlines, and say what it means.
 fn unseen(words: &str, width: f64, size: f64, cut: Cut) -> Vec<Letters> {
-    let (_, own, letters) = shape_run(words, size, cut);
+    let (_, own, letters) = shape_run(words, size, cut.face());
     letters.into_iter().map(|l| l.hide(own, width)).collect()
 }
 
@@ -280,52 +312,120 @@ pub fn parts(text: &str) -> Vec<String> {
 /// An outline, its width, and the same as letters.
 type Shaped = (Path, f64, Spelled);
 
-/// Words in one font, as an outline and its width. What Inter lacks comes from the font of formulas, if that has it.
+/// Words as an outline and its width.
 fn shape(text: &str, size: f64, cut: Cut) -> (Path, f64) {
     let (path, width, _) = spell(text, size, cut);
     (path, width)
 }
 
+/// How high the small capitals are, of the others.
+const SMALL: f64 = 0.78;
+
 /// The same as letters too.
 fn spell(text: &str, size: f64, cut: Cut) -> Shaped {
-    let foreign = |c: char| !has(cut, c) && glyphs::has(c);
+    if !cut.small_caps {
+        return spell_run(text, size, cut);
+    }
+    let letters: Vec<char> = text.chars().collect();
+    let mut all = Shaped::default();
+    for run in letters.chunk_by(|a, b| a.is_lowercase() == b.is_lowercase()) {
+        let words: String = run.iter().collect();
+        let size = if run[0].is_lowercase() {
+            SMALL * size
+        } else {
+            size
+        };
+        join(&mut all, spell_run(&words.to_uppercase(), size, cut));
+    }
+    all
+}
+
+fn join(all: &mut Shaped, (path, width, spelled): Shaped) {
+    all.0.extend(path.translated(all.1, 0.0));
+    all.2
+        .extend(spelled.moved(1.0, 0.0, Point::new(all.1, 0.0)));
+    all.1 += width;
+}
+
+/// What none of the fonts has: a sign of formulas, or nothing at all.
+const SIGN: usize = usize::MAX;
+const NONE: usize = usize::MAX - 1;
+
+/// What is drawn in place of a letter that no font has: an empty box.
+fn unknown(size: f64) -> (Path, f64) {
+    let side = |x: f64, y: f64, w: f64, h: f64| {
+        Path::rect(Rect::new(x * size, -y * size, w * size, h * size))
+    };
+    let mut path = side(0.08, 0.72, 0.44, 0.05);
+    for more in [
+        side(0.08, 0.05, 0.44, 0.05),
+        side(0.08, 0.67, 0.05, 0.62),
+        side(0.47, 0.67, 0.05, 0.62),
+    ] {
+        path.extend(more);
+    }
+    (path, 0.6 * size)
+}
+
+/// Words with each letter in the first font that has it. What none has comes from the signs of formulas, if it is there, or from
+/// a font of the computer.
+fn spell_run(text: &str, size: f64, cut: Cut) -> Shaped {
     let of_run = |(path, width, letters): (Path, f64, Option<Letters>)| {
         let letters = letters.into_iter().collect();
         let rest = Path::new();
         (path, width, Spelled { letters, rest })
     };
-    if !text.contains(foreign) {
-        return of_run(shape_run(text, size, cut));
+    let mut faces = cut.family.faces(cut.weight, cut.italic);
+    if text.chars().all(|c| faces[0].has(c)) {
+        return of_run(shape_run(text, size, faces[0]));
     }
-    let (mut path, mut x, mut spelled) = Shaped::default();
-    let chars: Vec<char> = text.chars().collect();
-    for run in chars.chunk_by(|a, b| foreign(*a) == foreign(*b)) {
-        if foreign(run[0]) {
-            for &c in run {
-                let glyph = glyphs::sign(c, size, cut.weight == Weight::SemiBold);
-                let outline = glyph.path.translated(x, 0.0);
-                spelled.rest.extend(outline.clone());
-                let meaning = unseen(c.encode_utf8(&mut [0; 4]), glyph.width, size, cut);
-                let at = Point::new(x, 0.0);
-                spelled
-                    .letters
-                    .extend(meaning.iter().map(|l| l.moved(1.0, 0.0, at)));
-                path.extend(outline);
-                x += glyph.width;
-            }
-        } else {
-            let words: String = run.iter().collect();
-            let (more, width, letters) = of_run(shape_run(&words, size, cut));
-            path.extend(more.translated(x, 0.0));
-            spelled.extend(letters.moved(1.0, 0.0, Point::new(x, 0.0)));
-            x += width;
+    // The number of the font.
+    let mut font = |c: char| -> usize {
+        if let Some(i) = faces.iter().position(|f| f.has(c)) {
+            return i;
+        }
+        // What is not seen anyway, such as what asks for a letter in colour.
+        if c.is_whitespace()
+            || c.is_control()
+            || matches!(c, '\u{200b}'..='\u{200f}' | '\u{fe00}'..='\u{fe0f}')
+        {
+            return 0;
+        }
+        if glyphs::has(Kind::Sans, c) {
+            return SIGN;
+        }
+        let Some(face) = Face::lent(c, cut.weight.is_bold()) else {
+            return NONE;
+        };
+        faces.push(face);
+        faces.len() - 1
+    };
+    let mut all = Shaped::default();
+    let chars: Vec<(char, usize)> = text.chars().map(|c| (c, font(c))).collect();
+    for run in chars.chunk_by(|a, b| a.1 == b.1) {
+        if let Some(face) = faces.get(run[0].1) {
+            let words: String = run.iter().map(|(c, _)| c).collect();
+            join(&mut all, of_run(shape_run(&words, size, face)));
+            continue;
+        }
+        for (c, from) in run {
+            let (path, width) = if *from == SIGN {
+                let glyph = glyphs::sign(Kind::Sans, *c, size, cut.weight.is_bold());
+                (glyph.path, glyph.width)
+            } else {
+                unknown(size)
+            };
+            let spelled = Spelled {
+                letters: unseen(c.encode_utf8(&mut [0; 4]), width, size, cut),
+                rest: path.clone(),
+            };
+            join(&mut all, (path, width, spelled));
         }
     }
-    (path, x, spelled)
+    all
 }
 
-fn shape_run(text: &str, size: f64, cut: Cut) -> (Path, f64, Option<Letters>) {
-    let face = face(cut);
+fn shape_run(text: &str, size: f64, face: &'static Face) -> (Path, f64, Option<Letters>) {
     let shaper = ShaperFont::new(&face.shaping);
     let mut buffer = Buffer::new();
     buffer.push_str(text);
@@ -337,7 +437,7 @@ fn shape_run(text: &str, size: f64, cut: Cut) -> (Path, f64, Option<Letters>) {
     if harfrust::shape(&shaper, &mut buffer, options).is_err() {
         return (Path::new(), 0.0, None);
     }
-    let scale = size / f64::from(face.shaping.units_per_em());
+    let scale = size / face.per_em;
     let (mut path, mut x) = (Path::new(), 0.0);
     let mut row: Vec<Glyph> = Vec::new();
     for (info, pos) in buffer.glyph_infos().iter().zip(buffer.glyph_positions()) {
@@ -359,7 +459,7 @@ fn shape_run(text: &str, size: f64, cut: Cut) -> (Path, f64, Option<Letters>) {
     }
     let letters = Letters {
         words: text.into(),
-        cut,
+        face,
         size,
         at: Point::default(),
         turn: 0.0,
@@ -425,13 +525,9 @@ mod tests {
     /// Whether the font has every letter: glyph 0 is the empty box.
     fn complete(text: &str) -> bool {
         text.chars().all(|c| {
-            [Weight::Regular, Weight::SemiBold].into_iter().all(|w| {
-                face(w.into())
-                    .outlines
-                    .charmap()
-                    .map(c)
-                    .is_some_and(|g| g.to_u32() != 0)
-            })
+            [Weight::Regular, Weight::SemiBold]
+                .into_iter()
+                .all(|w| Family::SANS.face(w, false).has(c))
         })
     }
 

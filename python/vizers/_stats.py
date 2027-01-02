@@ -5,7 +5,7 @@ from ._data import colors, flat, many, number, numbers, parse_format, values
 from ._marks import pie_words
 from ._settings import rcParams
 from ._state import CollectionState, PatchState
-from ._text import FONT
+from ._text import FONT, _one_name
 
 
 def _bar_errors(given):
@@ -72,14 +72,47 @@ class _Body:
     def set_facecolor(self, color):
         self._artist._put("one_color", (self._index, colors(color)[0]))
 
-    set_color = set_facecolor
+    def set_color(self, color):
+        """The colour of a box: of its area, or as in matplotlib of its outline if `patch_artist` did not ask for areas."""
+        self.set_facecolor(color)
+        if not getattr(self._artist, "_areas", True):
+            self._artist._put("one_hollow", self._index)
+
+    def get_xdata(self):
+        """The corners of a box, from the lower left one and round to it again."""
+        return self._corners(0)
+
+    def get_ydata(self):
+        return self._corners(1)
+
+    def _corners(self, side):
+        at, half, *_ = self._artist._spans(self._index)
+        s = self._artist.stats[self._index]
+        across, along = (
+            [at - half, at + half, at + half, at - half, at - half],
+            [s[q] for q in ("q1", "q1", "q3", "q3", "q1")],
+        )
+        return numbers(across if side == int(self._artist._lying) else along)
 
     def set_edgecolor(self, color):
         self._artist._put("one_edge", (self._index, colors(color)[0]))
 
+    set_fc, set_ec = set_facecolor, set_edgecolor
+
+    def set_linewidth(self, width):
+        """That of its edge, which is seen once it has a colour."""
+        self._artist._put("one_edge_width", (self._index, float(width)))
+
+    set_lw = set_linewidth
+
+    def get_facecolor(self):
+        faces = self._artist._get("faces")
+        return faces[self._index if len(faces) > 1 else 0]
+
     def set_alpha(self, alpha):
-        if alpha not in (None, 1):
-            raise NotImplementedError("one of several has no alpha of its own: give alpha to the chart")
+        """How opaque its inside is."""
+        if alpha is not None:
+            self.set_facecolor((*map(float, self.get_facecolor()[:3]), float(alpha)))
 
     def set(self, **given):
         for key, value in given.items():
@@ -105,6 +138,8 @@ class _Line:
         self._artist, self._place = artist, place
 
     def set(self, **given):
+        if "marker" in given and self._place[0] == "fliers":
+            self._artist._put("one_marker", (self._place[1], given.pop("marker")))
         keys = self._keys | {"visible": "visible", "alpha": "alpha"}
         for key, value in take(f"{self._place[0]!r}", given, keys).items():
             if key == "visible":
@@ -114,16 +149,24 @@ class _Line:
             self._artist._put("one_line", (*self._place, key, colors(value)[0] if key == "color" else value))
 
     def __getattr__(self, name):
-        if name.startswith("set_") and (key := _ALIASES.get(name[4:], name[4:])) in {*self._keys, "visible", "alpha"}:
+        if name.startswith("set_") and (key := _ALIASES.get(name[4:], name[4:])) in {
+            *self._keys,
+            "visible",
+            "alpha",
+            "marker",
+        }:
             return lambda value: self.set(**{key: value})
         raise AttributeError(f"{self._place[0]!r} have no {name!r}")
 
     def _values(self, lying):
         """Where it is along the axis of the values."""
         kind, i = self._place
+        box = i // 2 if kind in ("whiskers", "caps") else i
+        s = self._artist.stats[box]
         if self._artist._lying != lying:
-            raise NotImplementedError("how wide the boxes are is up to the style: only the values can be asked for")
-        s = self._artist.stats[i // 2 if kind in ("whiskers", "caps") else i]
+            at, half, waist, cap = self._artist._spans(box)
+            far = {"medians": waist, "caps": cap, "means": half}.get(kind, 0.0)
+            return numbers([at] * len(s["fliers"]) if kind == "fliers" else [at - far, at + far])
         end = "whishi" if i % 2 else "whislo"
         found = {"whiskers": (s["q3" if i % 2 else "q1"], s[end]), "caps": (s[end],) * 2, "fliers": s["fliers"]}
         found |= {"medians": (s["med"],) * 2, "means": (s["mean"],) * 2}
@@ -186,6 +229,10 @@ class BoxPlot(_Bodies):
         """What was found in each group: quartiles, whiskers and outliers by matplotlib's names."""
         return self.figure._core.box_stats(self.axes._index, self._index)
 
+    def _spans(self, i):
+        """Where a box stands, and half of its width, of its median and of the ends of its whiskers."""
+        return self.figure._core.box_spans(self.axes._index, self._index)[i]
+
 
 class ViolinPlot(_Bodies):
     """The violins of one call."""
@@ -216,7 +263,7 @@ class PolyCollection(CollectionState, Artist):
     """The area between two curves."""
 
     _keys = Artist._keys | {"color": "color", "facecolor": "color", "edgecolor": "edge", "linewidth": "edge_width"}
-    _keys |= {"linestyle": "dash", "hatch": "hatch"}
+    _keys |= {"linestyle": "dash", "hatch": "hatch", "hatchcolor": "hatch_color"}
 
 
 class _StemPart:
@@ -271,7 +318,28 @@ class Wedge(PatchState, Artist):
     """One wedge of a pie."""
 
     _keys = Artist._keys | {"color": "color", "facecolor": "color", "edgecolor": "edge", "linewidth": "edge_width"}
-    _keys |= {"linestyle": "dash", "hatch": "hatch"}
+    _keys |= {"linestyle": "dash", "hatch": "hatch", "hatchcolor": "hatch_color"}
+
+    def _shaped(self):
+        """The same as a shape of `vizers.patches`."""
+        from . import patches
+
+        x, y, r, start, end, hole = self._get("sector")
+        return patches.Wedge((x, y), r, start, end, width=r - hole)
+
+    center = property(lambda self: self._get("sector")[:2], doc="The middle of its circle.")
+    r = property(lambda self: self._get("sector")[2], doc="The radius of its circle.")
+    theta1 = property(lambda self: self._get("sector")[3], doc="Where it begins, in degrees.")
+    theta2 = property(lambda self: self._get("sector")[4], doc="Where it ends, in degrees.")
+
+    @property
+    def width(self):
+        """How far it goes in from the edge of its circle, or `None` up to the middle."""
+        r, _, _, hole = self._get("sector")[2:]
+        return r - hole if hole else None
+
+    def get_path(self):
+        return self._shaped().get_path()
 
 
 class PieContainer:
@@ -307,7 +375,17 @@ def _lines(name):
     return {"color": f"{name}_color", "linewidth": f"{name}_width", "linestyle": f"{name}_dash"}
 
 
-_FLIERS = {"color": "outlier_color", "markerfacecolor": "outlier_color", "marker": "marker", "markersize": "size"}
+_FLIERS = {
+    "color": "outlier_color",
+    "marker": "marker",
+    "markersize": "size",
+    "markerfacecolor": "outlier_fill",
+    "markeredgecolor": "outlier_edge",
+    "markeredgewidth": "outlier_edge_width",
+}
+
+
+_EDGE = {"edgecolor": "edge", "ec": "edge", "linewidth": "edge_width", "lw": "edge_width"}
 
 
 def error_rows(errors):
@@ -423,7 +501,9 @@ class Statistics:
         The boxes are full; `patch_artist=False` makes them outlines. Values that are not finite are left out.
         """
         look = take("boxplot", given, _Bodies._keys)
-        look |= _props("boxprops", boxprops, {**_DRAWN, **_Bodies._keys})
+        look |= _props("boxprops", boxprops, {**_DRAWN, **_Bodies._keys, "linestyle": "edge_dash"})
+        if patch_artist is None and {"edge_dash", "edge_width"} & look.keys() and "edge" not in look:
+            patch_artist = False  # what is said of lines is for boxes that are outlines, as matplotlib's are
         look |= _props("whiskerprops", whiskerprops, _lines("whisker"))
         look |= _props("medianprops", medianprops, _lines("median"))
         look |= _props("capprops", capprops, _lines("cap") | {"linewidth": "cap_line"})
@@ -462,7 +542,7 @@ class Statistics:
         names = tick_labels if tick_labels is not None else labels
         sideways = _sideways(orientation, vert)
         core = self.figure._core
-        return self._add_groups(
+        made = self._add_groups(
             BoxPlot,
             _make or core.boxes,
             x if _make else _groups(x),
@@ -473,6 +553,8 @@ class Statistics:
             names,
             manage_ticks,
         )
+        made._areas = bool(patch_artist)
+        return made
 
     def bxp(self, bxpstats, positions=None, **given):
         """Box plots of statistics that are there already: a dict for each, with "med", "q1", "q3", "whislo" and "whishi", and if
@@ -603,7 +685,14 @@ class Statistics:
         look = take(
             "stackplot",
             given,
-            {**_DRAWN, "edgecolor": "edge", "linewidth": "edge_width", "linestyle": "dash", "hatch": "hatch"},
+            {
+                **_DRAWN,
+                "edgecolor": "edge",
+                "linewidth": "edge_width",
+                "linestyle": "dash",
+                "hatch": "hatch",
+                "hatchcolor": "hatch_color",
+            },
         )
         hatches = look.pop("hatch", None)
         hatches = [hatches] if isinstance(hatches, str) else list(hatches or [None])
@@ -634,9 +723,9 @@ class Statistics:
         autopct=None,
         pctdistance=None,
         labeldistance=1.1,
-        startangle=90,
+        startangle=None,
         radius=1,
-        counterclock=False,
+        counterclock=None,
         wedgeprops=None,
         center=(0, 0),
         *,
@@ -650,11 +739,14 @@ class Statistics:
     ):
         """A pie, or a ring with `wedgeprops={"width": 0.4}`.
 
-        It starts at twelve o'clock and goes with the clock, unless `startangle` and `counterclock` say otherwise. Shares that do
-        not fit on a wedge are written beside it.
+        It starts at twelve o'clock and goes with the clock. With a `startangle` of your own it goes against the clock from there,
+        as in matplotlib, unless `counterclock` says otherwise. Shares that do not fit on a wedge are written beside it.
         """
         from ._data import colors as paint
 
+        if counterclock is None:
+            counterclock = startangle is not None
+        startangle = 90 if startangle is None else startangle
         only("pie", [k for k, v in rest.items() if v not in (None, False)])
         x = numbers(x)
         props = _props(
@@ -669,7 +761,7 @@ class Statistics:
                 "hatch": "hatch",
             },
         )
-        options = take("textprops", textprops or {}, FONT)
+        options = take("textprops", _one_name(textprops or {}), FONT)
         if hatch is not None:
             options["hatches"] = [hatch] if isinstance(hatch, str) else list(hatch)
         options |= {
@@ -698,8 +790,10 @@ class Statistics:
             given = {"ox": -0.02, "oy": -0.02, "shade": 0.7, "alpha": 0.5} | (
                 shadow if isinstance(shadow, dict) else {}
             )
+            line = take("shadow", {k: given.pop(k) for k in [*given] if k in _EDGE}, _EDGE)
             only("shadow", [k for k in given if k not in ("ox", "oy", "shade", "alpha", "label")])
-            options["shadow"] = [float(given[k]) for k in ("ox", "oy", "shade", "alpha")]
+            sizes = [float(given[k]) for k in ("ox", "oy", "shade", "alpha")]
+            options["shadow"] = (sizes, line.get("edge"), float(line.get("edge_width", 1.0)))
         if "ring" in props:
             options["hole"] = 1.0 - float(props.pop("ring")) / float(radius)
         if colors is not None:

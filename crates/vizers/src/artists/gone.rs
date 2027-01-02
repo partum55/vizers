@@ -10,11 +10,8 @@ pub(super) struct Gone(Common);
 impl Gone {
     pub fn new() -> Self {
         Self(Common {
-            label: String::new(),
-            alpha: 0.0,
-            zorder: 0.0,
             visible: false,
-            series: 0,
+            ..Common::plain(0.0)
         })
     }
 }

@@ -12,9 +12,15 @@ import numpy as np
 import pytest
 
 import vizers.pyplot as plt
-from vizers import colors, patches, ticker
+from vizers import axisartist, colors, patches, ticker
 from vizers import dates as days
 from vizers.animation import FuncAnimation, Transition
+from vizers.axes_grid1 import make_axes_locatable
+from vizers.axes_grid1.inset_locator import inset_axes
+from vizers.axisartist import angle_helper, grid_finder
+from vizers.collections import RegularPolyCollection
+from vizers.projections import PolarAxes
+from vizers.transforms import Affine2D
 
 ROOT = pathlib.Path(__file__).parent.parent
 CHARTS = {}
@@ -133,6 +139,24 @@ def shapes():
     ax.add_patch(patches.Polygon([(6, 2), (9, 2.5), (8, 3)], alpha=0.5))
     ax.set_xbound(-1, 8)
     ax.legend()
+    return fig
+
+
+@chart
+def outlines():
+    fig, (left, right) = one(ncols=2)
+    left.set(xlim=(0, 1), ylim=(0, 1))
+    left.add_patch(patches.Annulus((0.25, 0.75), (0.2, 0.1), 0.05, 30))
+    arrow = {"width": 0.05, "head_width": 0.15, "head_length": 0.1, "length_includes_head": True}
+    left.add_patch(patches.FancyArrow(0.1, 0.2, 0.5, 0.2, color="gold", **arrow))
+    way = {"connectionstyle": "arc3,rad=0.3", "shrinkA": 0, "shrinkB": 0, "mutation_scale": 20}
+    left.add_patch(patches.FancyArrowPatch((0.1, 0.9), (0.9, 0.5), arrowstyle="-|>", color="crimson", **way))
+    left.add_patch(patches.FancyBboxPatch((0.6, 0.7), 0.2, 0.1, "round4,pad=0.1", color="crimson", gid="box"))
+    right.patch.set_visible(False)
+    places = {"offsets": [(1, 1), (2, 3), (3, 2)], "offset_transform": right.transData}
+    look = {"facecolor": "crimson", "edgecolor": "k", "linewidth": 1}
+    right.add_collection(RegularPolyCollection(3, sizes=(400, 900), **look, **places))
+    right.set(xlim=(0, 4), ylim=(0, 4))
     return fig
 
 
@@ -275,6 +299,37 @@ def surfaces():
     ax = fig.add_subplot(1, 2, 2, projection="3d")
     ax.plot_wireframe(at, at, z, rcount=10, ccount=5)
     ax.set_aspect("equal")
+    return fig
+
+
+@chart
+def maps_and_curves():
+    fig = plt.figure()
+    ax = fig.add_subplot(1, 2, 1, projection="mollweide")
+    ax.plot(spaced(-2, 2, 5), [0.2, 0.9, 0, -0.9, 0.4], label="шлях")
+    grid = axisartist.GridHelperCurveLinear(
+        Affine2D().scale(math.pi / 180, 1) + PolarAxes.PolarTransform(),
+        extreme_finder=angle_helper.ExtremeFinderCycle(20, 20, lat_minmax=(0, math.inf)),
+        grid_locator1=angle_helper.LocatorDMS(12),
+        tick_formatter1=angle_helper.FormatterDMS(),
+        grid_locator2=grid_finder.MaxNLocator(5),
+    )
+    ax = fig.add_subplot(1, 2, 2, axes_class=axisartist.Axes, grid_helper=grid, aspect=1, xlim=(-5, 12), ylim=(-5, 10))
+    ax.axis["r = 6"] = axis = ax.new_floating_axis(1, 6)
+    axis.label.set_text("r = 6")
+    return fig
+
+
+@chart
+def charts_beside_charts():
+    fig, ax = one()
+    x, y = chance(30, 1), chance(30, 2)
+    ax.scatter(x, y)
+    ax.set_aspect(1)
+    divider = make_axes_locatable(ax)
+    divider.append_axes("top", 0.6, pad=0.1).hist(x)
+    divider.append_axes("right", 0.6, pad=0.1).plot(y, x)
+    inset_axes(ax, width="30%", height=0.5)
     return fig
 
 

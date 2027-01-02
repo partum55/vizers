@@ -343,6 +343,21 @@ impl Space {
         }
     }
 
+    /// Which part of a flat or a round chart a point of the page is. In space there is no one answer.
+    pub fn unit_at(&self, p: Point) -> Option<[f64; 2]> {
+        let r = self.rect;
+        if let Some(d) = self.disc {
+            let (dx, dy) = (p.x - d.center.x, d.center.y - p.y);
+            // The first turn that the chart has.
+            let turn = (dy.atan2(dx) - d.start) * d.sweep.signum();
+            let turn = turn.rem_euclid(std::f64::consts::TAU) / d.sweep.abs();
+            let out = (dx.hypot(dy) / d.radius - d.hole) / (1.0 - d.hole);
+            return Some([turn, out]);
+        }
+        self.is_flat()
+            .then(|| [(p.x - r.x) / r.w, (r.bottom() - p.y) / r.h])
+    }
+
     /// Whether it lies on the page, and not in space.
     pub fn is_flat(&self) -> bool {
         !matches!(self.view, View::Orbit(_))
@@ -448,6 +463,16 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_place_leads_back_to_its_part_of_the_chart() {
+        let round = Space::round(Polar::default(), RECT, (0.0, std::f64::consts::TAU), 0.2);
+        for space in [Space::new(View::Flat, RECT), round] {
+            let back = space.unit_at(space.place([0.3, 0.8, 0.0]).point).unwrap();
+            assert!((back[0] - 0.3).abs() < 1e-9 && (back[1] - 0.8).abs() < 1e-9);
+        }
+        assert_eq!(orbit(0.0, 0.0, 5.0).unit_at(Point::default()), None);
     }
 
     #[test]

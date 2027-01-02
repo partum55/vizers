@@ -18,6 +18,12 @@ impl Point {
     }
 }
 
+impl From<[f64; 2]> for Point {
+    fn from([x, y]: [f64; 2]) -> Self {
+        Self { x, y }
+    }
+}
+
 /// A rectangle by its left top corner.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Rect {
@@ -40,6 +46,11 @@ impl Rect {
             (a.x - b.x).abs(),
             (a.y - b.y).abs(),
         )
+    }
+
+    /// So far to the right, and so far down.
+    pub fn moved(self, x: f64, y: f64) -> Self {
+        Self::new(self.x + x, self.y + y, self.w, self.h)
     }
 
     /// Whether it has a part in common with another.
@@ -197,6 +208,52 @@ impl Path {
             let (x, y) = (p.x * scale, p.y * scale);
             Point::new(to.x + x * cos + y * sin, to.y - x * sin + y * cos)
         })
+    }
+
+    /// The same with every curve as `n` straight lines.
+    pub fn flat(&self, n: usize) -> Self {
+        let mut out = Vec::with_capacity(self.0.len());
+        let (mut start, mut at) = (Point::default(), Point::default());
+        for step in &self.0 {
+            match *step {
+                Step::Move(p) => {
+                    (start, at) = (p, p);
+                    out.push(*step);
+                }
+                Step::Line(p) => {
+                    at = p;
+                    out.push(*step);
+                }
+                Step::Close => {
+                    at = start;
+                    out.push(*step);
+                }
+                curve => {
+                    let Some((a, b, c)) = curve.as_cubic(at) else {
+                        continue;
+                    };
+                    for i in 1..=n {
+                        let t = i as f64 / n as f64;
+                        let u = 1.0 - t;
+                        let parts = [u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t];
+                        let on = |f: fn(&Point) -> f64| {
+                            parts[0] * f(&at)
+                                + parts[1] * f(&a)
+                                + parts[2] * f(&b)
+                                + parts[3] * f(&c)
+                        };
+                        out.push(Step::Line(Point::new(on(|p| p.x), on(|p| p.y))));
+                    }
+                    at = c;
+                }
+            }
+        }
+        Self(out)
+    }
+
+    /// Whether all its points have a place.
+    pub fn is_finite(&self) -> bool {
+        self.points().iter().flatten().all(|v| v.is_finite())
     }
 
     /// The box around all points, control points included.

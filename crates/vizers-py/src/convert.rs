@@ -2,6 +2,7 @@
 
 use crate::axes::calendar;
 use pyo3::buffer::PyBuffer;
+use std::cell::RefCell;
 use std::ffi::CString;
 use std::path::PathBuf;
 
@@ -9,7 +10,7 @@ use pyo3::exceptions::{
     PyNotImplementedError, PyOSError, PyTypeError, PyUserWarning, PyValueError,
 };
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList, PyMapping};
+use pyo3::types::{PyDict, PyList, PyMapping, PyTuple};
 use vizers::{Align, Background, Color, Dash, Data, Error, Paint, Settings, Style, Value};
 
 /// An error of the core as the exception that Python has for it.
@@ -67,6 +68,11 @@ impl<'py> FromPyObject<'_, 'py> for Painted {
         if let Ok(text) = obj.extract::<String>() {
             return Paint::parse(&text).map(Self).map_err(wrong);
         }
+        // One with its own alpha: `("green", 0.3)`.
+        if obj.cast::<PyTuple>().is_ok_and(|t| t.len() == 2) {
+            let made = obj.py().import("vizers.colors")?.getattr("to_rgba")?;
+            return made.call1((obj,))?.extract();
+        }
         let parts: Vec<f64> = obj
             .extract()
             .map_err(|_| PyTypeError::new_err("a colour is a string or a tuple of numbers"))?;
@@ -85,13 +91,30 @@ impl<'py> FromPyObject<'_, 'py> for Painted {
     }
 }
 
-/// A colour that is not a place in the cycle.
+thread_local! {
+    /// The colours of the figure that is changed, for [`fixed`].
+    static CYCLE: RefCell<Vec<Color>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Does something with a figure of this style, where `"C0"` can be told as a colour.
+pub fn in_style<T>(style: &Style, change: impl FnOnce() -> T) -> T {
+    let cycle = style.cycle.iter().map(|look| look.color).collect();
+    let before = CYCLE.replace(cycle);
+    let done = change();
+    CYCLE.set(before);
+    done
+}
+
+/// A colour that does not change with the style. A place in the cycle is the colour that is there now.
 pub fn fixed(value: &Bound<'_, PyAny>) -> PyResult<Color> {
     match value.extract::<Painted>()?.0 {
         Paint::Fixed(color) => Ok(color),
-        Paint::Cycle(_) => Err(PyValueError::new_err(
-            "this needs a colour of its own, not one of the cycle",
-        )),
+        Paint::Cycle(i) => CYCLE.with_borrow(|cycle| match cycle.len() {
+            0 => Err(PyValueError::new_err(
+                "this needs a colour of its own, not one of the cycle",
+            )),
+            n => Ok(cycle[i % n]),
+        }),
     }
 }
 

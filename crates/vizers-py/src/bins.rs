@@ -7,7 +7,7 @@ use vizers::{
     Pivot, Reduce, Stairs, histogram2, histograms,
 };
 
-use crate::convert::{Floats, Painted, Values, dash, fixed, size, wrong};
+use crate::convert::{Floats, Painted, Values, dash, fixed, paints, size, wrong};
 use crate::{Figure, added};
 
 /// A number of bins, their edges, or the name of a rule.
@@ -114,6 +114,7 @@ pub fn barbs(
     };
     match key {
         "color" => a.color = Some(value.extract::<Painted>()?.0),
+        "colors" => a.colors = paints(value)?,
         "flag_color" => a.flag_color = Some(value.extract::<Painted>()?.0),
         "width" => a.width = Some(size(value)?),
         "length" => a.length = Some(size(value)?),

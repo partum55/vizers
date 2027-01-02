@@ -1,7 +1,5 @@
 //! Lines and bands that go from side to side of a chart and say something of the data: a limit, a mean, a time of the day.
 
-use std::sync::Arc;
-
 use super::{Artist, Common, Scope, common_setters};
 use crate::axes::Axes;
 use crate::color::{Color, Paint};
@@ -211,6 +209,10 @@ impl Axes {
 }
 
 impl Artist for Guide {
+    fn is_free(&self) -> bool {
+        false
+    }
+
     fn common(&self) -> &Common {
         &self.common
     }
@@ -267,8 +269,12 @@ impl Artist for Guide {
                         .for_each(|s| marks.push(key, Shape::stroked(path.clone(), s)));
                     return;
                 }
-                let at = along(self.from);
-                let path = Path::segment(corner(at, self.part[0]), corner(at, self.part[1]));
+                let path = if chart.is_bent() {
+                    chart.line_across(axis, self.from, self.part)
+                } else {
+                    let at = along(self.from);
+                    Path::segment(corner(at, self.part[0]), corner(at, self.part[1]))
+                };
                 let stroke = stroke(
                     chart,
                     self.color,
@@ -276,13 +282,16 @@ impl Artist for Guide {
                     self.dash.as_ref(),
                     &self.common,
                 );
-                stroke
-                    .into_iter()
-                    .for_each(|s| marks.push(key, Shape::stroked(path.clone(), s)));
+                // A slanted line can leave the chart at another side.
+                let clip = chart.is_bent().then(|| chart.whole_clip());
+                if let Some(stroke) = stroke {
+                    let line = Shape::stroked(path, stroke);
+                    marks.push(key, Shape { clip, ..line });
+                }
             }
             return;
         };
-        if chart.space.is_round() {
+        if chart.is_bent() {
             // A part of a circle, or a ring.
             let parts = self.part.map(|p| chart.limits.value(1 - axis, p));
             let corner = |v: f64, part: f64| if self.upright { [v, part] } else { [part, v] };
@@ -390,7 +399,10 @@ impl Artist for Endless {
         let place = |x, y| chart.place([x, y, 0.0], 0.0).map(|p| p.0);
         let (span, r) = (chart.limits.ends[0].1 - chart.limits.ends[0].0, chart.rect);
         let linear = (0..2).all(|i| *chart.limits.scale(i) == Scale::Linear);
-        if let (Toward::Slope(slope), false) = (self.way, linear && !chart.space.is_round()) {
+        let linear = linear || chart.is_moved();
+        // In numbers of its own one is as good a step as any.
+        let span = if chart.is_moved() { 1.0 } else { span };
+        if let (Toward::Slope(slope), false) = (self.way, linear && !chart.is_bent()) {
             // Straight among the numbers, and so bent on the page.
             let on = |i: u32| {
                 let v = chart.limits.value(0, f64::from(i) / 256.0);
@@ -409,12 +421,7 @@ impl Artist for Endless {
                 &self.common,
             );
             if let Some(line) = line {
-                let clip = Some(
-                    chart
-                        .space
-                        .disc
-                        .map_or(Clip::Rect(r), |d| Clip::Path(Arc::new(d.outline()))),
-                );
+                let clip = Some(chart.whole_clip());
                 marks.push(
                     self.common.zorder,
                     Shape {

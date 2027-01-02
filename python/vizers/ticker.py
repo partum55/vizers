@@ -34,6 +34,9 @@ class _Helper:
     def set_axis(self, axis):
         self.axis = axis
 
+    def create_dummy_axis(self, **kwargs):
+        """Does nothing: what is here needs no axis to find or to write numbers."""
+
     def __repr__(self):
         return f"{type(self).__name__}()"
 
@@ -60,13 +63,6 @@ class Locator(_Helper):
             setattr(self, f"_{key}", value)
         if self.axis is not None:
             self.axis._again(self)
-
-
-class AutoLocator(Locator):
-    """Round numbers, as many as have room."""
-
-    def tick_values(self, vmin, vmax):
-        return MaxNLocator(9, steps=[1, 2, 2.5, 5, 10]).tick_values(vmin, vmax)
 
 
 class NullLocator(Locator):
@@ -132,6 +128,26 @@ class MaxNLocator(Locator):
         return ("round", count, steps, bool(self._integer), prune, int(self._min_n_ticks))
 
 
+class AutoLocator(MaxNLocator):
+    """Round numbers, as many as have room. Once it is told something with `set_params` it is a `MaxNLocator`."""
+
+    _told = False
+
+    def __init__(self):
+        super().__init__("auto", steps=[1, 2, 2.5, 5, 10])
+
+    def set_params(self, **given):
+        self._told = True
+        super().set_params(**given)
+
+    def _spec(self):
+        return super()._spec() if self._told else Locator._spec(self)
+
+    def tick_values(self, vmin, vmax):
+        nbins = self._nbins if self._told else 9
+        return MaxNLocator(nbins, self._steps, self._integer, prune=self._prune).tick_values(vmin, vmax)
+
+
 class LogLocator(Locator):
     """Powers of `base` times each of `subs`."""
 
@@ -147,10 +163,21 @@ class LogLocator(Locator):
 
 
 class SymmetricalLogLocator(Locator):
-    """What a symlog axis has by itself."""
+    """Powers of `base` times each of `subs` on both sides of zero, from `linthresh` on. Without a base and a threshold it is what
+    a symlog axis has by itself."""
 
     def __init__(self, transform=None, subs=None, linthresh=None, base=None):
-        pass
+        self._base = getattr(transform, "base", base)
+        self._linthresh = getattr(transform, "linthresh", linthresh)
+        if (self._base is None) != (self._linthresh is None):
+            raise ValueError("a symlog locator needs a transform, or both `linthresh` and `base`")
+        self._subs, self._numticks = subs, None
+
+    def _spec(self):
+        if self._base is None or self._subs is None and self._numticks is None:
+            return ("auto",)
+        subs = numbers(list(self._subs or [1.0]))
+        return ("mirrored", float(self._base), subs, float(self._linthresh), int(self._numticks or 1000))
 
 
 class AsinhLocator(Locator):

@@ -21,11 +21,15 @@ pub struct Strands {
     shades: Shades,
     /// In points: one for all, or one for each; empty for that of the style.
     pub widths: Vec<f64>,
-    pub dash: Dash,
+    /// One for all, or for one line after the other in turn. None is a whole line.
+    pub dashes: Vec<Dash>,
     /// The share of its length that the head of an arrow takes, if these are arrows.
     pub head: Option<f64>,
     /// How long the lines across both ends are, in points.
     pub cap: f64,
+    /// The ends, first and last, where a line has an arrow in place of a cap: an error that is only a limit. Empty for none, or
+    /// one for each line.
+    pub tips: Vec<[bool; 2]>,
     /// Of those lines; `None` is as wide as the others.
     pub cap_width: Option<f64>,
     /// What the axes go by in place of the lines, if it is not all of them.
@@ -43,9 +47,10 @@ impl Strands {
             numbers: None,
             shades: Shades::plain(),
             widths: Vec::new(),
-            dash: Dash::Solid,
+            dashes: Vec::new(),
             head: None,
             cap: 0.0,
+            tips: Vec::new(),
             cap_width: None,
             places: Default::default(),
             common,
@@ -118,14 +123,28 @@ impl Strands {
 
     fn stroke(&self, chart: &Chart, i: usize) -> Stroke {
         let color = self.color_of(i, chart.style, &chart.look(&self.common));
-        self.stroke_in(chart, color, pick(&self.widths, i))
+        self.stroke_in(chart, color, pick(&self.widths, i), self.dash_of(i))
     }
 
-    fn stroke_in(&self, chart: &Chart, color: Color, width: Option<f64>) -> Stroke {
+    /// Those that are drawn, with their numbers.
+    fn seen(&self) -> impl Iterator<Item = (usize, &Vec<[f64; 3]>)> {
+        let all = self.lines.iter().enumerate();
+        all.filter(|(i, _)| *self.dash_of(*i) != Dash::None)
+    }
+
+    /// The dashes of a line.
+    pub fn dash_of(&self, i: usize) -> &Dash {
+        match self.dashes.len() {
+            0 => &Dash::Solid,
+            n => &self.dashes[i % n],
+        }
+    }
+
+    fn stroke_in(&self, chart: &Chart, color: Color, width: Option<f64>, dash: &Dash) -> Stroke {
         let width = width.unwrap_or(0.65 * chart.style.line_width);
         Stroke {
-            dash: self.dash.lengths(width),
-            round: self.dash == Dash::Solid && self.cap == 0.0,
+            dash: dash.lengths(width),
+            round: *dash == Dash::Solid && self.cap == 0.0,
             ..Stroke::solid(color, width)
         }
     }
@@ -290,12 +309,9 @@ impl Artist for Strands {
     }
 
     fn draw(&self, chart: &Chart, marks: &mut Marks) {
-        if self.dash == Dash::None {
-            return;
-        }
         if chart.space.is_flat() {
             let key = self.common.zorder;
-            for (i, line) in self.lines.iter().enumerate() {
+            for (i, line) in self.seen() {
                 let mut path = Path::new();
                 let places: Vec<_> = line.iter().map(|&v| chart.place(v, key)).collect();
                 for run in places.split(Option::is_none) {
@@ -310,10 +326,20 @@ impl Artist for Strands {
             }
             return;
         }
-        for (i, line) in self.lines.iter().enumerate() {
+        for (i, line) in self.seen() {
             let stroke = self.stroke(chart, i);
             if let (Some(head), [from, to]) = (self.head, line.as_slice()) {
                 marks.arrow(chart, *from, *to, head, &stroke);
+                continue;
+            }
+            let tips = self.tips.get(i).copied().unwrap_or_default();
+            if let (true, [from, to]) = (tips != [false; 2], line.as_slice()) {
+                if tips[0] {
+                    marks.arrow(chart, *to, *from, 0.6, &stroke);
+                }
+                if tips[1] {
+                    marks.arrow(chart, *from, *to, 0.6, &stroke);
+                }
                 continue;
             }
             marks.line(chart, line, &stroke);
@@ -333,7 +359,7 @@ impl Artist for Strands {
         };
         let y = area.y + area.h / 2.0;
         let path = Path::segment(Point::new(area.x, y), Point::new(area.right(), y));
-        let stroke = self.stroke_in(chart, color, self.widths.first().copied());
+        let stroke = self.stroke_in(chart, color, self.widths.first().copied(), self.dash_of(0));
         out.push(Shape::stroked(path, stroke));
     }
 

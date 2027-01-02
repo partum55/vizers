@@ -5,20 +5,28 @@ use crate::data::{Data, alike};
 use crate::error::Result;
 use crate::geom::{Path, Point, Rect, thin};
 use crate::layout::{Chart, Extent, MarkerLook, Marks, Place};
-use crate::scene::{Shape, Stroke};
+use crate::scene::{Cap, Ends, Join, Shape, Stroke};
+use crate::sign::Half;
 use crate::stat::Steps;
 use crate::style::{Dash, LineFormat, Marker, Style};
 use crate::tween;
 
 /// Which of many points have something, such as a marker.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Every {
     /// Every so many points, from one on.
-    Nth {
-        first: usize,
-        step: usize,
+    Nth { first: usize, step: usize },
+    /// The same up to a point, which has none. Numbers below zero count from the end, as in a slice of Python.
+    Slice {
+        from: Option<isize>,
+        to: Option<isize>,
+        step: isize,
     },
-    At(Vec<usize>),
+    /// The points with these numbers, which count from the end if they are below zero.
+    At(Vec<isize>),
+    /// One after each part of the line that is so long: `step`, after `first`, in parts of the diagonal of the chart. They
+    /// are as far from each other on a page wherever the points are.
+    Along { first: f64, step: f64 },
 }
 
 impl Default for Every {
@@ -28,10 +36,63 @@ impl Default for Every {
 }
 
 impl Every {
-    pub fn holds(&self, i: usize) -> bool {
+    /// The numbers of those among `n` points. `place` is where a point is, on a page where the chart has this diagonal.
+    fn among(&self, n: usize, place: impl Fn(usize) -> Option<Point>, diagonal: f64) -> Vec<usize> {
+        let count = n as isize;
+        let from_end = |i: isize| if i < 0 { i + count } else { i };
         match self {
-            Self::Nth { first, step } => i >= *first && (i - first).is_multiple_of((*step).max(1)),
-            Self::At(places) => places.contains(&i),
+            Self::Nth { first, step } => (*first..n).step_by((*step).max(1)).collect(),
+            Self::Slice { from, to, step } => {
+                let up = *step > 0;
+                let (low, high) = if up { (0, count) } else { (-1, count - 1) };
+                let end =
+                    |v: Option<isize>, usual| v.map_or(usual, |v| from_end(v).clamp(low, high));
+                let (begin, end) = match up {
+                    true => (end(*from, 0), end(*to, count)),
+                    false => (end(*from, count - 1), end(*to, -1)),
+                };
+                let long = if up { end - begin } else { begin - end };
+                let stride = step.unsigned_abs().max(1);
+                let many = long.max(0).unsigned_abs().div_ceil(stride);
+                let at = |k: usize| begin + k as isize * step;
+                (0..many).map(|k| at(k).unsigned_abs()).collect()
+            }
+            Self::At(places) => {
+                let inside = places.iter().map(|&i| from_end(i));
+                let inside = inside.filter(|i| (0..count).contains(i));
+                inside.map(isize::unsigned_abs).collect()
+            }
+            Self::Along { first, step } => {
+                let (first, step) = (first * diagonal, step * diagonal);
+                let mut far = 0.0;
+                let mut before: Option<Point> = None;
+                let mut along: Vec<(usize, f64)> = Vec::new();
+                for (i, p) in (0..n).filter_map(|i| Some((i, place(i)?))) {
+                    far += before.map_or(0.0, |b| (p.x - b.x).hypot(p.y - b.y));
+                    before = Some(p);
+                    along.push((i, far));
+                }
+                if step <= 0.0 || along.is_empty() {
+                    return Vec::new();
+                }
+                let mut out: Vec<usize> = Vec::new();
+                let mut k = 0;
+                for mark in 0..=100_000 {
+                    let want = first + f64::from(mark) * step;
+                    if want >= far.max(f64::MIN_POSITIVE) {
+                        break;
+                    }
+                    // The point that is the nearest to there.
+                    let off = |k: usize| (along[k].1 - want).abs();
+                    while k + 1 < along.len() && off(k + 1) < off(k) {
+                        k += 1;
+                    }
+                    if out.last() != Some(&along[k].0) {
+                        out.push(along[k].0);
+                    }
+                }
+                out
+            }
         }
     }
 }
@@ -54,13 +115,19 @@ pub struct Line {
     pub dash: Option<Dash>,
     pub marker: Option<Marker>,
     pub marker_size: Option<f64>,
-    /// Whether its ends and corners are round. By itself a solid line has them round, and a dashed one has not.
-    pub round: Option<bool>,
+    /// Between the dashes, where nothing is otherwise.
+    pub gap_color: Option<Paint>,
+    /// Its ends and corners while it is solid, which are round by themselves, and while it is broken.
+    pub ends: Ends,
+    pub broken_ends: Ends,
     /// The colour inside the markers: that of the line where absent, and nothing if it is see-through.
     pub marker_face: Option<Paint>,
     /// The colour around the markers: that of the slide where absent, which parts them from each other.
     pub marker_edge: Option<Paint>,
     pub marker_edge_width: Option<f64>,
+    /// The half of the markers that is in this colour. The other one is empty, or in [`marker_other`](Self::marker_other).
+    pub marker_half: Option<Half>,
+    pub marker_other: Option<Paint>,
     /// Which points have markers.
     pub every: Every,
     /// Joins the points by steps in place of straight lines.
@@ -69,6 +136,22 @@ pub struct Line {
 }
 
 common_setters!(Line);
+
+impl Line {
+    /// Takes the look of another line, its name and what its numbers mean, and keeps its own points and its place in the order.
+    pub fn look_like(&mut self, other: &Self) {
+        let other = other.clone();
+        let mut common = std::mem::replace(&mut self.common, Common::plain(0.0));
+        common.like(&other.common);
+        *self = Self {
+            x: std::mem::take(&mut self.x),
+            y: std::mem::take(&mut self.y),
+            z: self.z.take(),
+            common,
+            ..other
+        };
+    }
+}
 
 impl Line {
     pub fn color(&mut self, color: impl Into<Paint>) -> &mut Self {
@@ -81,7 +164,7 @@ impl Line {
         let format = LineFormat::parse(text)?;
         self.color = format.color.or(self.color);
         self.dash = format.dash.or(self.dash.take());
-        self.marker = format.marker.or(self.marker);
+        self.marker = format.marker.or(self.marker.take());
         Ok(self)
     }
 
@@ -98,6 +181,24 @@ impl Line {
 
     pub fn marker(&mut self, marker: Marker) -> &mut Self {
         self.marker = Some(marker);
+        self
+    }
+
+    /// How it ends.
+    pub fn cap(&mut self, cap: Cap) -> &mut Self {
+        (self.ends.cap, self.broken_ends.cap) = (Some(cap), Some(cap));
+        self
+    }
+
+    /// How it goes round corners.
+    pub fn join(&mut self, join: Join) -> &mut Self {
+        (self.ends.join, self.broken_ends.join) = (Some(join), Some(join));
+        self
+    }
+
+    /// Markers of which this half is in the colour of the line, and the other one in another colour.
+    pub fn marker_half(&mut self, half: Half, other: impl Into<Paint>) -> &mut Self {
+        (self.marker_half, self.marker_other) = (Some(half), Some(other.into()));
         self
     }
 
@@ -183,7 +284,8 @@ impl Axes {
     fn add_line(&mut self, x: Vec<f64>, y: Vec<f64>, z: Option<Vec<f64>>) -> &mut Line {
         let common = self.common(2.0);
         let (color, width, dash, marker, marker_size, steps) = Default::default();
-        let (marker_face, marker_edge, marker_edge_width, every, round) = Default::default();
+        let (marker_face, marker_edge, marker_edge_width, every) = Default::default();
+        let (ends, broken_ends, marker_half, marker_other) = Default::default();
         self.add(Line {
             x,
             y,
@@ -197,7 +299,11 @@ impl Axes {
             marker_edge,
             marker_edge_width,
             every,
-            round,
+            gap_color: None,
+            ends,
+            broken_ends,
+            marker_half,
+            marker_other,
             steps,
             common,
         })
@@ -215,34 +321,66 @@ impl Line {
         (dash != Dash::None && width > 0.0).then(|| Stroke {
             color: chart.color(self.color, &self.common),
             width,
-            round: self.round.unwrap_or(dash == Dash::Solid),
+            round: dash == Dash::Solid,
+            ends: if dash == Dash::Solid {
+                self.ends
+            } else {
+                self.broken_ends
+            },
             dash: dash.lengths(width),
         })
+    }
+
+    /// What fills the gaps between its dashes: a whole line under it.
+    fn under(&self, stroke: &Stroke, chart: &Chart) -> Option<Stroke> {
+        let color = self.gap_color.filter(|_| !stroke.dash.is_empty())?;
+        let color = chart.color(Some(color), &self.common);
+        Some(Stroke::solid(color, stroke.width))
+    }
+
+    /// The points that have a marker and can be seen.
+    fn marked<'a>(
+        &'a self,
+        places: &[Option<Point>],
+        chart: &'a Chart,
+    ) -> impl Iterator<Item = usize> + 'a {
+        let diagonal = chart.rect.w.hypot(chart.rect.h);
+        let marked = self.every.among(places.len(), |i| places[i], diagonal);
+        let at = |i: usize| [self.x[i], self.y[i], self.z.as_ref().map_or(0.0, |z| z[i])];
+        marked.into_iter().filter(move |&i| chart.holds(at(i)))
     }
 
     fn marker_look(&self, chart: &Chart, most: f64) -> Option<MarkerLook> {
         let size = self.marker_size_in(chart.style).min(most);
         let color = chart.color(self.color, &self.common);
         let of_look = || chart.look(&self.common).marker;
-        let marker = self
-            .marker
-            .or(chart.style.line_marker)
+        let usual = || chart.style.line_marker.clone();
+        let mut marker = (self.marker.clone())
+            .or_else(usual)
             .or_else(|| chart.style.marked.then(of_look))?;
-        let mut look = chart.marker(marker, size, color);
+        if let Some(half) = self.marker_half {
+            marker = marker.halved(half);
+        }
+        let mut look = chart.marker(&marker, size, color);
+        if let (Some((_, fill)), Some(paint)) = (&mut look.other, self.marker_other) {
+            *fill = Some(chart.color(Some(paint), &self.common)).filter(|c| c.a > 0);
+        }
         let edge = self
             .marker_edge
             .map(|edge| chart.color(Some(edge), &self.common));
         let width = self.marker_edge_width;
         if look.fill.is_none() {
             // Only strokes.
-            look.stroke = Some(Stroke::solid(edge.unwrap_or(color), width.unwrap_or(1.6)));
+            look.stroke = Some(marker.stroke(edge.unwrap_or(color), width.unwrap_or(1.6)));
             return Some(look);
         }
         if let Some(face) = self.marker_face {
             look.fill = Some(chart.color(Some(face), &self.common)).filter(|c| c.a > 0);
         }
-        if edge.is_some() || width.is_some() || look.fill.is_none() {
-            look.stroke = Some(Stroke::solid(edge.unwrap_or(color), width.unwrap_or(1.2)))
+        // An inside of another colour than the line needs an edge in that of the line, or nobody sees whose it is.
+        let other = self.marker_face.is_some() && look.fill != Some(color);
+        if edge.is_some() || width.is_some() || other || look.other.is_some() {
+            look.stroke = Some(marker.stroke(edge.unwrap_or(color), width.unwrap_or(1.2)))
                 .filter(|s| s.color.a > 0);
         }
         Some(look)
@@ -260,6 +398,10 @@ impl Artist for Line {
 
     fn has_own_color(&self) -> bool {
         self.color.is_some()
+    }
+
+    fn corners(&self) -> Option<Vec<[f64; 2]>> {
+        Some(self.x.iter().zip(&self.y).map(|(x, y)| [*x, *y]).collect())
     }
 
     fn extent(&self, axis: usize, scope: Scope, extent: &mut Extent) {
@@ -290,29 +432,43 @@ impl Artist for Line {
                 });
                 let places = corners.as_ref().unwrap_or(&places);
                 let mut path = Path::new();
+                // On a map a line between two places is as bent as the map.
+                let bent = (corners.is_none() && chart.bends_lines())
+                    .then(|| chart.along(&self.x, &self.y));
+                let places = bent.as_ref().unwrap_or(places);
                 for run in places.split(Option::is_none).filter(|run| run.len() > 1) {
                     let points: Vec<Point> = run.iter().flatten().map(|p| p.0).collect();
                     // Half a pixel of a PNG of 200 pixels per inch.
                     path.line_through(&thin(&points, 0.18));
                 }
                 let points = self.x.iter().zip(&self.y).map(|(&x, &y)| [x, y]);
-                marks.push(
-                    self.common.zorder,
-                    Shape {
-                        clip: chart.clip(points),
-                        ..Shape::stroked(path, stroke)
-                    },
-                );
+                let clip = chart.clip(points);
+                if let Some(under) = self.under(&stroke, chart) {
+                    let under = Shape {
+                        clip: clip.clone(),
+                        ..Shape::stroked(path.clone(), under)
+                    };
+                    marks.push(self.common.zorder, under);
+                }
+                let line = Shape {
+                    clip,
+                    ..Shape::stroked(path, stroke)
+                };
+                marks.push(self.common.zorder, line);
             } else {
                 let points: Vec<[f64; 3]> = (0..self.x.len())
                     .map(|i| [self.x[i], self.y[i], z(i)])
                     .collect();
+                if let Some(under) = self.under(&stroke, chart) {
+                    marks.line(chart, &points, &under);
+                }
                 marks.line(chart, &points, &stroke);
             }
         }
         if let Some(look) = self.marker_look(chart, f64::INFINITY) {
-            let shown = (0..self.x.len())
-                .filter(|&i| self.every.holds(i) && chart.holds([self.x[i], self.y[i], z(i)]));
+            let points: Vec<Option<Point>> =
+                places.iter().map(|p| p.as_ref().map(|p| p.0)).collect();
+            let shown = self.marked(&points, chart);
             chart.markers(&look, shown.filter_map(|i| places[i]).collect(), marks);
         }
     }
@@ -320,7 +476,7 @@ impl Artist for Line {
     fn sample(&self, chart: &Chart, area: Rect, out: &mut Vec<Shape>) {
         let y = area.y + area.h / 2.0;
         if let Some(stroke) = self.stroke(chart) {
-            let inset = if stroke.round {
+            let inset = if stroke.cap() != Cap::Butt {
                 stroke.width / 2.0
             } else {
                 0.0
@@ -329,10 +485,13 @@ impl Artist for Line {
                 Point::new(area.x + inset, y),
                 Point::new(area.right() - inset, y),
             );
+            if let Some(under) = self.under(&stroke, chart) {
+                out.push(Shape::stroked(path.clone(), under));
+            }
             out.push(Shape::stroked(path, stroke));
         }
         if let Some(look) = self.marker_look(chart, chart.style.text_size) {
-            out.push(look.at(vec![Point::new(area.x + area.w / 2.0, y)]));
+            out.extend(look.at(vec![Point::new(area.x + area.w / 2.0, y)]));
         }
     }
 
@@ -374,10 +533,10 @@ impl Artist for Line {
             return;
         }
         let at = |i: usize| [self.x[i], self.y[i], self.z.as_ref().map_or(0.0, |z| z[i])];
-        let shown = (0..self.x.len())
-            .filter(|&i| self.every.holds(i) && chart.holds(at(i)))
-            .take(5000);
-        out.extend(shown.filter_map(|i| chart.place(at(i), 0.0)).map(|p| p.0));
+        let places = (0..self.x.len()).map(|i| chart.place(at(i), 0.0).map(|p| p.0));
+        let places: Vec<Option<Point>> = places.collect();
+        let shown = self.marked(&places, chart).take(5000);
+        out.extend(shown.filter_map(|i| places[i]));
     }
 
     fn sample_width(&self, text_size: f64) -> f64 {

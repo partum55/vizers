@@ -321,8 +321,10 @@ impl Chart<'_> {
 
     /// Whether a point is inside the limits: all three in space, `x` and `y` in a flat chart.
     pub fn holds(&self, v: [f64; 3]) -> bool {
-        let axes = if self.space.is_flat() { 2 } else { 3 };
-        (0..axes).all(|i| self.limits.holds(i, v[i]))
+        if self.is_moved() || self.space.is_flat() {
+            return v.iter().all(|v| !v.is_nan()) && self.shown(v[0], v[1]);
+        }
+        (0..3).all(|i| self.limits.holds(i, v[i]))
     }
 
     fn eye(&self, unit: Unit) -> P3 {
@@ -581,11 +583,13 @@ impl Marks {
     pub fn marker(&mut self, place: super::Place, look: &MarkerLook) {
         let (point, depth) = place;
         let size = look.path.bounds().unwrap_or_default();
-        let key = self.bodies.look(look.at(vec![point]));
-        self.bodies.item(
-            Body::Dot(P3::new(point.x, point.y, depth), size.w.max(size.h) / 2.0),
-            key,
-        );
+        for shape in look.at(vec![point]) {
+            let key = self.bodies.look(shape);
+            self.bodies.item(
+                Body::Dot(P3::new(point.x, point.y, depth), size.w.max(size.h) / 2.0),
+                key,
+            );
+        }
     }
 }
 

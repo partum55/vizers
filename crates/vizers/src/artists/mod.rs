@@ -24,13 +24,16 @@ mod heat;
 mod hexes;
 mod histograms;
 mod line;
+mod link;
 mod mesh;
+mod nest;
 mod patch;
 mod patches;
 mod pie;
 mod scale;
 mod scatter;
 mod segments;
+mod shapes;
 mod signals;
 mod stairs;
 mod stems;
@@ -43,6 +46,7 @@ mod violins;
 
 use std::any::Any;
 use std::fmt::Debug;
+use std::sync::Arc;
 
 pub use areas::Area;
 pub use arrows::{ArrowHead, ArrowKey, ArrowUnit, Arrows, KeyGround, KeySide, Length, Pivot};
@@ -64,13 +68,16 @@ pub use heat::Heat;
 pub use hexes::{Hexes, Reduce};
 pub use histograms::{HistKind, HistLook};
 pub use line::{Every, Line};
+pub use link::{Link, LinkWay};
 pub use mesh::Mesh;
-pub use patch::Patch;
-pub use patches::{Patches, Pointer};
+pub use nest::{Along, Item, Nest, Pack, Seat as NestSeat};
+pub use patch::{DartSizes, Patch};
+pub use patches::{ArrowHalf, Patches, Pointer};
 pub use pie::{Pie, PieLabels, Shadow, Wedge, WedgeWords};
 pub use scale::{Shaded, Shades};
 pub use scatter::Scatter;
 pub use segments::Segments;
+pub use shapes::{ShapeUnit, Shapes};
 pub use signals::Reading;
 pub use stairs::Stairs;
 pub use stems::Stems;
@@ -78,18 +85,21 @@ pub use strands::Strands;
 pub use streams::Streams;
 pub use surface::{Sheet, Surface, Wires};
 pub use table::{Table, TableCell, TablePlace};
-pub use text::{Across, Ground, Panel, PanelShape, Spot, Text, Up};
-pub(crate) use text::{Set, on_figure, places};
+pub use text::{Across, Ground, Panel, Spot, Text, Up};
+pub(crate) use text::{Set, find, on_figure, places, set_in, set_on_figure};
 pub use violins::{Side, ViolinPart, Violins};
 
 use crate::axes::Axes;
+use crate::effects::Effect;
 use crate::error::{Error, Result};
-use crate::geom::{Point, Rect};
+use crate::geom::{Path, Point, Rect};
 use crate::hatch::Hatch;
 use crate::layout::{Chart, Extent, Limits, Marks};
 use crate::scale::Scale;
 use crate::scene::Shape;
+use crate::sketch::Sketch;
 use crate::style::{Look, Style};
+use crate::transform::Transform;
 
 /// Something that can be in a chart.
 pub trait Artist: Object + Debug + Send + Sync {
@@ -100,8 +110,29 @@ pub trait Artist: Object + Debug + Send + Sync {
     /// Tells how far the data goes along an axis: 0, 1 or 2. In a flat chart nobody asks for 2.
     fn extent(&self, axis: usize, scope: Scope, extent: &mut Extent);
 
+    /// The points that say how far it goes, for one whose numbers are turned or moved before they are those of the data.
+    /// Without them the corners of its box do.
+    fn corners(&self) -> Option<Vec<[f64; 2]>> {
+        None
+    }
+
+    /// Whether it asks for its transform by itself. For all others [`Chart::place`] does what it says.
+    fn places_itself(&self) -> bool {
+        false
+    }
+
+    /// Whether its numbers can mean something other than the data. Some are about the axes of the chart themselves.
+    fn is_free(&self) -> bool {
+        true
+    }
+
     /// Draws it. [`Chart::place`] says where the data is, in a flat chart and in space.
     fn draw(&self, chart: &Chart, marks: &mut Marks);
+
+    /// What is drawn of one of its shapes besides or in place of it.
+    fn effects_on(&self, _shape: &Shape) -> &[Effect] {
+        &self.common().effects
+    }
 
     /// Draws a sample of it for a legend into `area`, which is as high as a capital letter.
     fn sample(&self, chart: &Chart, area: Rect, out: &mut Vec<Shape>);
@@ -197,6 +228,8 @@ pub struct Scope<'a> {
     pub flat: bool,
     /// The scale of the axis that is asked about.
     pub scale: &'a Scale,
+    /// The number of the chart that the artist is in.
+    pub own: usize,
 }
 
 /// What every type that can be copied gets by itself.
@@ -248,6 +281,40 @@ pub struct Common {
     pub visible: bool,
     /// The place in the style's cycle.
     pub series: usize,
+    /// What its numbers mean: those of the data, unless it says something else.
+    pub transform: Option<Transform>,
+    /// What it is cut off at.
+    pub clipping: Clipping,
+    /// The layers that are drawn of everything in it, in place of it alone.
+    pub effects: Vec<Effect>,
+    /// Whether a box of the chart draws it, or a legend, and the chart itself does not: see [`Nest`].
+    pub hosted: bool,
+    /// An address that it leads to, in an SVG or a PDF.
+    pub link: Option<Arc<str>>,
+    /// Lines as if drawn by hand.
+    pub sketch: Option<Sketch>,
+    /// Its name in an SVG, for a script or a style sheet that looks for it there. Empty for none.
+    pub id: String,
+    /// Numbers of `x` and of `y` that no room is left beyond, if it ends there, as bars stand on the axis.
+    pub sticky: [Vec<f64>; 2],
+}
+
+/// What an artist is cut off at.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Clipping {
+    /// Whether it ends where the chart does. Without an answer words go on, and all else ends.
+    pub on: Option<bool>,
+    /// A box in place of that of the chart.
+    pub within: Option<Region>,
+    /// What it has to be inside of as well.
+    pub inside: Option<Region>,
+}
+
+/// An area by its outline, and what the numbers of that mean.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Region {
+    pub outline: Path,
+    pub through: Transform,
 }
 
 impl Common {
@@ -259,11 +326,32 @@ impl Common {
             zorder,
             visible: true,
             series: 0,
+            transform: None,
+            clipping: Clipping::default(),
+            effects: Vec::new(),
+            hosted: false,
+            link: None,
+            sketch: None,
+            id: String::new(),
+            sticky: [Vec::new(), Vec::new()],
         }
     }
 
+    /// Whether the chart draws it.
+    pub fn is_seen(&self) -> bool {
+        self.visible && !self.hosted
+    }
+
+    /// Takes over all but the place in the order and the series.
+    fn like(&mut self, other: &Self) {
+        *self = Self {
+            zorder: self.zorder,
+            ..other.clone()
+        };
+    }
+
     pub fn is_named(&self) -> bool {
-        self.visible && !self.label.is_empty() && !self.label.starts_with('_')
+        self.is_seen() && !self.label.is_empty() && !self.label.starts_with('_')
     }
 }
 
@@ -279,11 +367,8 @@ impl Axes {
     pub(crate) fn common_of_more(&mut self, zorder: f64) -> Common {
         self.next_series += 1;
         Common {
-            label: String::new(),
-            alpha: 1.0,
-            zorder,
-            visible: true,
             series: self.next_series - 1,
+            ..Common::plain(zorder)
         }
     }
 
@@ -392,6 +477,24 @@ macro_rules! common_setters {
             /// What is greater is drawn later.
             pub fn zorder(&mut self, zorder: f64) -> &mut Self {
                 self.common.zorder = zorder;
+                self
+            }
+
+            /// What its numbers mean, in place of those of the data: `line.transform(Transform::axes())`.
+            pub fn transform(&mut self, transform: $crate::Transform) -> &mut Self {
+                self.common.transform = Some(transform);
+                self
+            }
+
+            /// Its name in an SVG.
+            pub fn id(&mut self, id: impl Into<String>) -> &mut Self {
+                self.common.id = id.into();
+                self
+            }
+
+            /// Whether it ends where the chart does.
+            pub fn clip_on(&mut self, on: bool) -> &mut Self {
+                self.common.clipping.on = Some(on);
                 self
             }
         }

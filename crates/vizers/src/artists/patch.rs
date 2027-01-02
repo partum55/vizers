@@ -26,6 +26,28 @@ pub struct Patch {
 
 common_setters!(Patch);
 
+/// The sizes of [`Patch::dart`].
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DartSizes {
+    /// How wide the shaft is.
+    pub shaft: f64,
+    /// How wide the head is.
+    pub head: f64,
+    /// How long the head is.
+    pub long: f64,
+    /// How far the head is swept back, as a part of its length.
+    pub swept: f64,
+    /// Its left half alone, or its right one.
+    pub half: Option<bool>,
+    /// Whether the head is a part of the length, and does not go on beyond it.
+    pub head_inside: bool,
+    /// Whether the head begins at the end of the length, with half of it beyond.
+    pub head_at_start: bool,
+}
+
+/// Parts of a curve that say how far it goes.
+const FLAT: usize = 16;
+
 impl Patch {
     pub fn new(outline: Path) -> Self {
         Self {
@@ -38,6 +60,18 @@ impl Patch {
             hatch: None,
             common: Common::plain(1.0),
         }
+    }
+
+    /// Takes the look of another shape, its name and what its numbers mean, and keeps its own outline and its place in the
+    /// order.
+    pub fn look_like(&mut self, other: &Self) {
+        let mut common = self.common.clone();
+        common.like(&other.common);
+        *self = Self {
+            outline: std::mem::take(&mut self.outline),
+            common,
+            ..other.clone()
+        };
     }
 
     /// From its left lower corner.
@@ -75,10 +109,39 @@ impl Patch {
         }))
     }
 
-    /// A part of an ellipse between two angles in degrees, against the clock from the right. It has no inside.
+    /// A star with so many points, the first at the top. Between them it goes back to `inner` of its radius.
+    pub fn star(center: [f64; 2], points: usize, radius: f64, inner: f64) -> Self {
+        let turn = std::f64::consts::PI / points.max(1) as f64;
+        Self::polygon((0..2 * points).map(|i| {
+            let (sin, cos) = (i as f64 * turn).sin_cos();
+            let r = radius * if i % 2 == 0 { 1.0 } else { inner };
+            [center[0] - r * sin, center[1] + r * cos]
+        }))
+    }
+
+    /// A part of an ellipse from one angle to another in degrees, against the clock from the right. The angles are those that are
+    /// seen from its middle. It has no inside.
     pub fn arc(center: [f64; 2], width: f64, height: f64, from: f64, to: f64) -> Self {
+        // The angles of the circle that the ellipse is made of.
+        let on_circle = |angle: f64| {
+            if width == height {
+                return angle;
+            }
+            let (sin, cos) = angle.to_radians().sin_cos();
+            (sin / height * width)
+                .atan2(cos)
+                .to_degrees()
+                .rem_euclid(360.0)
+        };
+        let first = on_circle(from);
+        let long = (on_circle(to) - first).rem_euclid(360.0);
+        let long = if from != to && !(1e-9..=360.0 - 1e-9).contains(&long) {
+            360.0
+        } else {
+            long
+        };
         let mut outline = Path::new();
-        bow(&mut outline, 0.5, from, to);
+        bow(&mut outline, 0.5, first, first + long);
         let outline = outline.map(|p| Point::new(p.x * width, p.y * height));
         Self {
             filled: false,
@@ -100,6 +163,60 @@ impl Patch {
         }
         outline.0.push(Step::Close);
         Self::new(outline).moved(center[0], center[1])
+    }
+
+    /// A ring: an ellipse with these radii and a hole, `width` thick.
+    pub fn ring(center: [f64; 2], radii: [f64; 2], width: f64) -> Self {
+        let mut outline = Path::new();
+        for (part, back) in [(0.0, 1.0), (width, -1.0)] {
+            let [a, b] = radii.map(|r| r - part);
+            // The hole goes the other way round.
+            outline.extend(Path::circle(1.0).map(|p| Point::new(p.x * a, back * p.y * b)));
+        }
+        Self::new(outline).moved(center[0], center[1])
+    }
+
+    /// An arrow from a point, so far across and up, with sizes in the numbers of the axes.
+    pub fn dart(from: [f64; 2], by: [f64; 2], sizes: DartSizes) -> Self {
+        let far = by[0].hypot(by[1]);
+        let long = far + if sizes.head_inside { 0.0 } else { sizes.long };
+        let ahead = [(!sizes.head_inside, 1.0), (sizes.head_at_start, 0.5)];
+        let tip: f64 = ahead
+            .iter()
+            .map(|(is, part)| if *is { part * sizes.long } else { 0.0 })
+            .sum();
+        let side = |up: f64| {
+            [
+                [tip - sizes.long, up * sizes.head / 2.0],
+                [
+                    tip - sizes.long * (1.0 - sizes.swept),
+                    up * sizes.shaft / 2.0,
+                ],
+                [tip - long, up * sizes.shaft / 2.0],
+            ]
+        };
+        let mut points = vec![[tip, 0.0]];
+        match sizes.half {
+            Some(left) => {
+                points.extend(side(if left { -1.0 } else { 1.0 }));
+                points.push([tip - long, 0.0]);
+            }
+            None => {
+                points.extend(side(-1.0));
+                points.extend(side(1.0).into_iter().rev());
+            }
+        }
+        let (cos, sin) = if far > 0.0 {
+            (by[0] / far, by[1] / far)
+        } else {
+            (0.0, 1.0)
+        };
+        let end = [from[0] + by[0], from[1] + by[1]];
+        Self::polygon(
+            points
+                .into_iter()
+                .map(|[x, y]| [end[0] + x * cos - y * sin, end[1] + x * sin + y * cos]),
+        )
     }
 
     fn moved(mut self, x: f64, y: f64) -> Self {
@@ -148,12 +265,16 @@ impl Patch {
     /// The colour of its inside, and the line around it.
     fn colors(&self, chart: &Chart) -> (Color, Option<Stroke>) {
         // Without an inside there is always a line, or nothing would be seen.
-        let lined = self.edge.is_some() || self.edge_width.is_some() || !self.filled;
-        let edge = self.edge.or(self.color);
+        let clear = matches!(self.color, Some(Paint::Fixed(c)) if c.a == 0);
+        let lined = self.edge.is_some() || self.edge_width.is_some() || !self.filled || clear;
         let width = self.edge_width.unwrap_or(1.0);
+        let color = match self.edge.or(self.color.filter(|_| !clear)) {
+            None if !self.filled || clear => chart.style.ink.fade(self.common.alpha),
+            edge => chart.color(edge, &self.common),
+        };
         let stroke = Stroke {
             dash: self.dash.lengths(width),
-            ..Stroke::solid(chart.color(edge, &self.common), width)
+            ..Stroke::solid(color, width)
         };
         let drawn = lined && width > 0.0 && stroke.color.a > 0 && self.dash != Dash::None;
         let fill = chart.area_color(self.color, &self.common);
@@ -204,8 +325,12 @@ impl Artist for Patch {
         &mut self.common
     }
 
+    fn corners(&self) -> Option<Vec<[f64; 2]>> {
+        Some(self.outline.flat(FLAT).points())
+    }
+
     fn extent(&self, axis: usize, _: Scope, extent: &mut Extent) {
-        let ends = match self.outline.bounds() {
+        let ends = match self.outline.flat(FLAT).bounds() {
             Some(b) if axis == 0 => [b.x, b.right()],
             Some(b) if axis == 1 => [b.y, b.bottom()],
             Some(_) => [0.0; 2],
@@ -226,10 +351,14 @@ impl Artist for Patch {
         if !whole {
             return;
         }
-        let corners = self
-            .outline
-            .bounds()
-            .map(|b| [[b.x, b.y], [b.right(), b.bottom()]]);
+        let corners = self.outline.bounds().map(|b| {
+            [
+                [b.x, b.y],
+                [b.right(), b.y],
+                [b.right(), b.bottom()],
+                [b.x, b.bottom()],
+            ]
+        });
         let (fill, edge) = self.colors(chart);
         let clip = chart.clip(corners.into_iter().flatten());
         marks.area(key, &path, fill, edge, self.hatch.as_ref(), clip, chart);

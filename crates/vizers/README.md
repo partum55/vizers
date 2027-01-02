@@ -27,5 +27,6 @@ feature `window`, `figure.show()?` opens one to zoom in, and to turn charts in s
 reads styles from files. The
 [repository](https://github.com/partum55/vizers) has the Python package, the styles and what works so far.
 
-The built-in font is [Inter](https://github.com/rsms/inter), under the
+The built-in fonts are [Inter](https://github.com/rsms/inter), [STIX Two](https://github.com/stipub/stixfonts) and
+[JetBrains Mono](https://github.com/JetBrains/JetBrainsMono), under the
 [SIL Open Font License](https://github.com/partum55/vizers/blob/main/crates/vizers/fonts/OFL.txt).

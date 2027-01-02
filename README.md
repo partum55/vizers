@@ -93,6 +93,11 @@ other are one, and the months can be Ukrainian: `vizers.dates.set_language("uk")
 
 ![Logarithmic axes, dates, two axes in one chart and polar charts](docs/assets/axes-simple.png)
 
+Maps of the earth and projections of your own, a third axis, axes through zero, a part of a polar grid, and charts beside charts, by
+the names of `axes_grid1`, `axisartist` and `projections`:
+
+![A map, three axes, a sector, axes through zero, histograms beside points, and the earth from above Lviv](docs/assets/toolkits-simple.png)
+
 ## In space
 
 `add_subplot(projection="3d")`. What is in front hides what is behind, also where surfaces cross, in PNG and in SVG:
@@ -202,5 +207,5 @@ install, and the axes stand still while the data moves. [More](docs/animations.p
 
 ## License
 
-[MIT](LICENSE). The built-in fonts are under the [SIL Open Font License](crates/vizers/fonts/OFL.txt), and some colour maps are
+[MIT](LICENSE). The built-in fonts, Inter, STIX Two and JetBrains Mono, are under the [SIL Open Font License](crates/vizers/fonts/OFL.txt), and some colour maps are
 by [others](crates/vizers/THIRD_PARTY.md).

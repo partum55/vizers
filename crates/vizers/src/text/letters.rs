@@ -2,10 +2,10 @@
 
 use std::ops::Range;
 
-use super::Cut;
+use super::Face;
 use crate::geom::{Path, Point};
 
-/// A letter of the built-in font, or several that are drawn as one.
+/// A letter of a font, or several that are drawn as one.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Glyph {
     /// Its number in the font.
@@ -20,7 +20,7 @@ pub struct Glyph {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Letters {
     pub words: String,
-    pub cut: Cut,
+    pub face: &'static Face,
     pub size: f64,
     /// Where the line starts on the page, on its baseline.
     pub at: Point,

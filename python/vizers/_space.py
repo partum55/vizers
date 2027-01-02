@@ -1,5 +1,6 @@
 """Charts in space: what `projection="3d"` gives."""
 
+import functools
 import math
 
 import numers as nm
@@ -26,6 +27,18 @@ from ._stats import StemContainer, error_rows, every_of, stem_look
 from .tri import triangulation
 
 
+def _ends_at_limits(draw):
+    """Takes `axlim_clip`, which says what is always so here: nothing in space goes on beyond the limits."""
+
+    @functools.wraps(draw)
+    def method(self, *args, axlim_clip=True, **given):
+        if not axlim_clip:
+            raise NotImplementedError("what is in space always ends at the limits: leave axlim_clip out, or widen them")
+        return draw(self, *args, **given)
+
+    return method
+
+
 @_table.takes_data_in_space
 class Axes3D:
     """A chart in space.
@@ -34,8 +47,8 @@ class Axes3D:
     decides between things at one place.
     """
 
-    def __init__(self, figure, index):
-        super().__init__(figure, index)
+    def _begin(self):
+        super()._begin()
         self.zaxis = Axis(self, 2)
         self.view_init()
 
@@ -90,15 +103,20 @@ class Axes3D:
         self.figure._core.box_sides(self._index, None if aspect is None else [float(v) for v in aspect])
 
     def set_aspect(self, aspect):
-        """`"equal"` gives a unit the same length along all three axes as they are now; `"auto"` is the box of before."""
-        if aspect not in ("equal", "auto"):
+        """`"equal"` gives a unit the same length along all three axes as they are now, `"equalxy"`, `"equalxz"` and `"equalyz"`
+        along two of them; `"auto"` is the box of before."""
+        if aspect not in ("equal", "equalxy", "equalxz", "equalyz", "auto"):
             raise NotImplementedError(
-                "in space the aspect is 'equal' or 'auto': for a box of your own take set_box_aspect"
+                "in space the aspect is 'equal', 'equalxy', 'equalxz', 'equalyz' or 'auto': for a box of your own take set_box_aspect"
             )
-        self.figure._core.equal_box(self._index) if aspect == "equal" else self.set_box_aspect(None)
+        if aspect == "auto":
+            self.set_box_aspect(None)
+        else:
+            self.figure._core.equal_box(self._index, [k in (aspect[5:] or "xyz") for k in "xyz"])
 
     # ----------------------------------------------------------------------------------------------------- charts
 
+    @_ends_at_limits
     def plot(self, xs, ys, *args, zdir="z", **given):
         """A line through points: `plot(x, y, z)`, `plot(x, y, z, "r--o")`. One number for `z` is a line at that height. With
         `zdir` the line stands across another axis, and `z` goes along that one."""
@@ -111,6 +129,7 @@ class Axes3D:
         x, y, z = juggled(flat(xs), flat(ys), flat(zs), zdir)
         return [self._add(Line3D, self.figure._core.line3(self._index, x, y, z), look)]
 
+    @_ends_at_limits
     def scatter(self, xs, ys, zs=0, zdir="z", s=None, c=None, depthshade=False, marker=None, **given):
         """Points. `c` is a colour, one for each point, or numbers that `cmap` turns into colours. With `depthshade` those that
         are far are paler."""
@@ -118,6 +137,7 @@ class Axes3D:
         look = scatter_look(max(map(len, (x, y, z))), s, c, marker, given) | {"fading": bool(depthshade)}
         return self._add(Path3DCollection, self.figure._core.scatter3(self._index, x, y, z), look)
 
+    @_ends_at_limits
     def plot_surface(
         self, X, Y, Z, *, cmap=None, norm=None, vmin=None, vmax=None, antialiased=None, facecolors=None, **given
     ):
@@ -144,6 +164,7 @@ class Axes3D:
         artist._mapped = "color" not in look and facecolors is None
         return artist
 
+    @_ends_at_limits
     def plot_wireframe(self, X, Y, Z, **given):
         """The same as a net of lines: at most 30 each way unless `rcount`, `ccount`, `rstride` or `cstride` say more."""
         steps, given = _steps("plot_wireframe", given)
@@ -160,6 +181,7 @@ class Axes3D:
         )
         return self._add(kind, index, look)
 
+    @_ends_at_limits
     def plot_trisurf(self, *args, Z=None, color=None, norm=None, vmin=None, vmax=None, antialiased=None, **given):
         """A surface over points that are not on a grid: `plot_trisurf(x, y, z)`, `plot_trisurf(x, y, triangles, Z=z)`, or a
         `Triangulation` and `z`. Its colours are those of `plot_surface`, by the mean height of each triangle."""
@@ -175,6 +197,7 @@ class Axes3D:
         artist._mapped = "color" not in look
         return artist
 
+    @_ends_at_limits
     def voxels(self, *args, facecolors=None, edgecolors=None, shade=True, lightsource=None, **given):
         """Cubes where `filled` is true: `voxels(filled)`, or `voxels(x, y, z, filled)` with the corners of the grid, which has
         one more each way. Colours are one for all, or one for each place.
@@ -202,6 +225,7 @@ class Axes3D:
         place = lambda i: (i // (shape[1] * shape[2]), i // shape[2] % shape[1], i % shape[2])
         return {place(i): Voxel(cubes, i) for i, there in enumerate(shown) if there}
 
+    @_ends_at_limits
     def bar(self, left, height, zs=0, zdir="z", width=0.8, bottom=0, *, align="center", **given):
         """Flat bars that stand in a plane across `zdir`, at `zs` along it, which is one for all or one for each."""
         if align not in ("center", "edge"):
@@ -215,6 +239,7 @@ class Axes3D:
         )
         return self._add(Poly3DCollection, index, look)
 
+    @_ends_at_limits
     def fill_between(self, x1, y1, z1, x2, y2, z2, *, where=None, mode="auto", facecolors=None, shade=None, **given):
         """What is between two lines in space. `mode` is "polygon" for one flat face, "quad" for one from each point to the next,
         and "auto" finds out which it can be."""
@@ -228,6 +253,7 @@ class Axes3D:
         index = self.figure._core.between3(self._index, rows[:3], rows[3:], where, mode)
         return self._add(Poly3DCollection, index, look)
 
+    @_ends_at_limits
     def quiver(
         self, X, Y, Z, U, V, W, *, length=1, arrow_length_ratio=0.3, pivot="tail", normalize=False, **given
     ):  # fmt: skip
@@ -240,20 +266,24 @@ class Axes3D:
         index = self.figure._core.arrows3(self._index, places, ways, float(length), pivot, bool(normalize))
         return self._add(Line3DCollection, index, look)
 
+    @_ends_at_limits
     def stem(self, x, y, z, *, linefmt=None, markerfmt=None, basefmt=None, bottom=0, label=None, orientation="z"):
         """Points on lines from `bottom` along `orientation`."""
         look = stem_look(linefmt, markerfmt, basefmt, bottom, label)
         index = self.figure._core.stems3(self._index, flat(x), flat(y), flat(z), axis_of(orientation, "orientation"))
         return self._add(StemContainer, index, look)
 
+    @_ends_at_limits
     def errorbar(
         self, x, y, z, zerr=None, yerr=None, xerr=None, fmt="", barsabove=False, errorevery=1, ecolor=None,
-        elinewidth=None, capsize=None, capthick=None, **given,
+        elinewidth=None, capsize=None, capthick=None, xlolims=False, xuplims=False, ylolims=False, yuplims=False,
+        zlolims=False, zuplims=False, **given,
     ):  # fmt: skip
         """A line, or points with `fmt="o"`, with the errors along each axis. `fmt="none"` is only the errors.
 
         Gives the lines of the errors, which have their caps with them, and two empty lists in place of matplotlib's caps and
-        limits. `barsabove` changes nothing: in space what is nearer is above.
+        limits. `barsabove` changes nothing: in space what is nearer is above. Where a limit such as `zlolims` is true the value is
+        at least that much, and with `zuplims` at most: then the error goes one way only, and ends in an arrow.
         """
         core, data = self.figure._core, [flat(v) for v in (x, y, z)]
         n, label = len(data[0]), given.pop("label", None)
@@ -269,15 +299,21 @@ class Axes3D:
         shown = every_of(errorevery, n)
         flat_points = numbers([float(row[i]) for i in shown for row in points])
         made = []
-        for axis, errors in enumerate((xerr, yerr, zerr)):
+        limits = ((xlolims, xuplims), (ylolims, yuplims), (zlolims, zuplims))
+        for axis, (errors, of_axis) in enumerate(zip((xerr, yerr, zerr), limits)):
             if errors is None:
                 continue
             down, up = (nm.broadcast_to(numbers(row), (n,)).tolist() for row in error_rows(errors))
+            lower, upper = ([bool(v) for v in nm.broadcast_to(numbers(row), (n,)).tolist()] for row in of_axis)
+            down = [0.0 if low and not high else v for v, low, high in zip(down, lower, upper)]
+            up = [0.0 if high and not low else v for v, low, high in zip(up, lower, upper)]
             index = core.errors3(
                 self._index, flat_points, axis, numbers([down[i] for i in shown]), numbers([up[i] for i in shown])
             )
             look = {"width": elinewidth, "cap": None if capsize is None else 2.0 * capsize, "cap_width": capthick}
             look |= {"color": ecolor if ecolor is not None else color, "alpha": alpha}
+            if any(lower) or any(upper):
+                look["tips"] = [(upper[i], lower[i]) for i in shown]
             if line is None and not made:
                 look["label"] = label
             else:
@@ -288,11 +324,13 @@ class Axes3D:
 
     # -------------------------------------------------------------------------------------------------- contours
 
+    @_ends_at_limits
     def contour(self, X, Y, Z, *args, extend3d=False, stride=None, zdir="z", offset=None, **given):
         """Lines where `Z` has the same value, each at its height, or all of them at `offset` like a shadow. `zdir` asks for those
         of `X` or `Y`. With `extend3d` they are ribbons. `stride` changes nothing."""
         return self._contours3("contour", X, Y, Z, args, zdir, offset, extend3d, given)
 
+    @_ends_at_limits
     def contourf(self, X, Y, Z, *args, zdir="z", offset=None, **given):
         """The bands between the lines of `contour`, each in the middle of its heights."""
         return self._contours3("contourf", X, Y, Z, args, zdir, offset, False, given)
@@ -314,10 +352,12 @@ class Axes3D:
 
         return self._contour_set(name, make, filled, given)
 
+    @_ends_at_limits
     def tricontour(self, *args, extend3d=False, stride=None, zdir="z", offset=None, **given):
         """Contour lines of heights at points that are not on a grid, in space as those of `contour`."""
         return self._tricontours3("tricontour", args, zdir, offset, extend3d, given)
 
+    @_ends_at_limits
     def tricontourf(self, *args, zdir="z", offset=None, **given):
         """The bands between the lines of `tricontour`."""
         return self._tricontours3("tricontourf", args, zdir, offset, False, given)
@@ -339,19 +379,24 @@ class Axes3D:
 
     # ------------------------------------------------------------------------------------------------------- your own
 
+    @_ends_at_limits
     def add_collection3d(self, col, zs=0, zdir="z", autolim=True):
         """Puts a `Poly3DCollection` or a `Line3DCollection` of your own into the chart, or a flat `PolyCollection` or
         `LineCollection` across `zdir`, at `zs` along it, which is one for all or one for each."""
         if not autolim:
             raise NotImplementedError("vizers always shows all of a collection: set the limits yourself")
-        if getattr(col, "_width", 3) == 2 and col.axes is None:
+        if getattr(col, "_width", 3) == 2 and col._index is None:
             stood(col, zs, zdir)
         return super().add_collection(col)
 
     add_collection = add_collection3d
 
-    def bar3d(self, x, y, z, dx, dy, dz, color=None, *, shade=True, lightsource=None, **given):
-        """Boxes with a corner at `x`, `y`, `z` and the sizes `dx`, `dy`, `dz`. `x` and `y` may be names."""
+    @_ends_at_limits
+    def bar3d(self, x, y, z, dx, dy, dz, color=None, *, zsort="average", shade=True, lightsource=None, **given):
+        """Boxes with a corner at `x`, `y`, `z` and the sizes `dx`, `dy`, `dz`. `x` and `y` may be names. `zsort` changes
+        nothing: what is in front is found for each piece of a face, and not for the whole of it."""
+        if zsort not in ("average", "min", "max"):
+            raise ValueError("zsort is 'average', 'min' or 'max'")
         light = light_of(shade, lightsource)
         look = take("bar3d", {"color": color, "light": light} | given, Poly3DCollection._keys)
         corner, sizes = tuple(flat(v) for v in (x, y, z)), [numbers(v) for v in (dx, dy, dz)]
@@ -362,11 +407,15 @@ class Axes3D:
 
     # ------------------------------------------------------------------------------------------------------- axes
 
+    @_ends_at_limits
     def text(self, x, y, z, s, zdir=None, **given):
-        """Words at a point in space. They always face the reader."""
+        """Words at a point in space. They face the reader, and with `zdir` they go along an axis, `"x"`, `"y"` or `"z"`, or along
+        a way such as `(1, 1, 0)`, as it is on the page."""
+        words = self._text_at((x, y, float(z), "data", "data"), s, given)
         if zdir is not None:
-            raise NotImplementedError("words in space face the reader: vizers has no zdir of text")
-        return self._text_at((x, y, float(z), "data", "data"), s, given)
+            way = [float(i == axis_of(zdir)) for i in range(3)] if isinstance(zdir, str) else [float(v) for v in zdir]
+            words._put("along", way)
+        return words
 
     text3D = text
 
@@ -464,7 +513,7 @@ class Axes3D:
 
     def sharez(self, other):
         """Gives this chart the limits of `z` of another one."""
-        self.figure._core.share(self._index, other._index, 2)
+        self.figure._core.share_axis(self._index, other._index, 2)
 
     def shareview(self, other):
         """Puts the camera where that of another chart is now."""

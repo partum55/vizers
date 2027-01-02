@@ -3,11 +3,13 @@
 import os
 import pathlib
 
-from . import _charts, _layout, _table, _vizers
-from ._artist import BarContainer, Line2D, PathCollection, only, scatter_look, take
+from . import _charts, _layout, _table, _vizers, layout_engine
+from ._artist import Artist, BarContainer, Line2D, PathCollection, ScalarMappable, only, scatter_look, take
 from ._axis import Spines
-from ._data import flat, numbers, parse_format, values
+from ._data import flat, number, numbers, parse_format, values
+from ._events import Events
 from ._settings import rcParams
+from ._state import _DRAWN, findobj
 from ._stats import _bar_errors
 
 
@@ -20,9 +22,15 @@ class Axes(*_charts.MIXINS):
 
     def __init__(self, figure, index):
         self.figure, self._index = figure, index
-        self.spines = Spines(self)
+        self._begin()
+
+    def _begin(self):
+        """What a chart has before anything is in it."""
         self._artists, self._legend = [], None
+        self._set_lim_and_transforms()
+        self.spines = Spines(self, tuple(self._gen_axes_spines()))
         self._start_axes()
+        self._take_projection()
 
     def _set(self, key, value):
         self.figure._core.set_axes(self._index, key, value)
@@ -39,7 +47,7 @@ class Axes(*_charts.MIXINS):
     def _add_one(self, kind, index, given):
         """The same for one of several that one call makes. After the last, `settle` says that the call is over."""
         label = given.get("label")
-        artist = kind.__new__(kind)
+        artist = kind.__new__(kind) if isinstance(kind, type) else kind
         artist.axes, artist.figure, artist._index = self, self.figure, index
         artist._label = "" if label is None else str(label)
         return self._dress(artist, given)
@@ -49,6 +57,11 @@ class Axes(*_charts.MIXINS):
         try:
             if given.get("label") is not None:
                 given["label"] = str(given["label"])
+            if isinstance(artist, ScalarMappable) and (artist._mapped or "numbers" in given):
+                # What was set after the figure was made is for new charts, as in matplotlib.
+                cmap = rcParams["image.cmap"]
+                if not given.keys() & {"map", "colorizer"} and cmap != self.figure._root._made.get("image.cmap"):
+                    given["map"] = cmap
             artist._put_all(given)
         except BaseException:
             artist.remove()  # half an artist is worse than none
@@ -121,20 +134,44 @@ class Axes(*_charts.MIXINS):
         return getattr(self, "_box", None)
 
     def set_adjustable(self, adjustable, share=False):
-        """What gives way to an aspect: always the box of the chart, and never its limits."""
-        if adjustable != "box":
-            raise NotImplementedError("vizers keeps the limits of a chart with an aspect: adjustable is 'box'")
+        """What gives way to an aspect: the `"box"` of the chart, or its limits with `"datalim"`, and then it keeps its size."""
+        if adjustable not in ("box", "datalim"):
+            raise ValueError("adjustable is 'box' or 'datalim'")
+        self._loose = adjustable == "datalim"
+        self._set("loose", self._loose)
+
+    _loose = False
 
     def get_adjustable(self):
-        return "box"
+        return "datalim" if self._loose else "box"
 
     def set_aspect(self, aspect, adjustable=None, anchor=None, share=False):
         """`"equal"` makes circles round; a number is how long a unit of `y` is, in units of `x`."""
         if adjustable is not None:
             self.set_adjustable(adjustable)
-        if anchor not in (None, "W"):
-            raise NotImplementedError("vizers puts a chart with an aspect at the left of its room, under its title")
+        if anchor is not None:
+            self.set_anchor(anchor)
         self._set("aspect", {"equal": 1.0, "auto": None}.get(aspect, aspect))
+
+    def set_anchor(self, anchor, share=False):
+        """Where a chart with an aspect is in its room: `"C"`, `"N"`, `"NE"` and the like, or parts of it from the left and from
+        below. By itself it is at the left, under its title."""
+        if isinstance(anchor, str) and anchor not in _ANCHORS:
+            raise ValueError(f"an anchor is one of {', '.join(map(repr, _ANCHORS))}, or two numbers")
+        at = _ANCHORS[anchor] if isinstance(anchor, str) else tuple(anchor)
+        self._anchor = anchor
+        self._set("anchor", (float(at[0]), 1.0 - float(at[1])))
+
+    def get_anchor(self):
+        return getattr(self, "_anchor", "W")
+
+    def set_visible(self, b):
+        """An axes that is not visible takes up its place, and shows nothing."""
+        self._visible = bool(b)
+        self._set("hidden", not b)
+
+    def get_visible(self):
+        return getattr(self, "_visible", True)
 
     def set_facecolor(self, color):
         """What is behind the data; `None` is as the style has it, and `"none"` is nothing."""
@@ -177,12 +214,34 @@ class Axes(*_charts.MIXINS):
 
     def clear(self):
         self.figure._core.clear_axes(self._index)
-        self.__init__(self.figure, self._index)
+        for name in ("_shown", "_named"):
+            self.__dict__.pop(name, None)
+        self._begin()
 
     cla = clear
 
 
+class Page:
+    """What is on a figure and in none of its charts. Its numbers are parts of the figure."""
+
+    _index = _vizers.PAGE
+    _dress, _adopt = Axes._dress, Axes._adopt
+    add_line, add_patch, add_artist = Axes.add_line, Axes.add_patch, Axes.add_artist
+
+    def __init__(self, figure):
+        self.figure, self._artists = figure, []
+
+    transData = property(lambda self: self.figure.transSubfigure)
+
+    @staticmethod
+    def _point(*place):
+        return tuple(number(v) for v in place)
+
+
 # Axes by the name of their projection.
+# Parts of the room from the left and from below.
+_ANCHORS = {"C": (0.5, 0.5), "N": (0.5, 1), "S": (0.5, 0), "W": (0, 0.5), "E": (1, 0.5)}
+_ANCHORS |= {"NW": (0, 1), "NE": (1, 1), "SW": (0, 0), "SE": (1, 0)}
 _KINDS = {None: Axes, "rectilinear": Axes} | {
     name: type(cls.__name__, (cls, Axes), {"__doc__": cls.__doc__}) for name, cls in _charts.PROJECTIONS.items()
 }
@@ -215,6 +274,27 @@ def _info(metadata):
     return [(str(key), str(words)) for key, words in (metadata or {}).items() if words is not None]
 
 
+class _Pen:
+    """What the `draw` of an artist of your own is given. What it asks to be drawn, the core draws."""
+
+    def __init__(self, figure):
+        self.figure, self.dpi = figure, figure.dpi
+
+    def points_to_pixels(self, points):
+        return points * self.dpi / 72
+
+    def get_canvas_width_height(self):
+        return tuple(v * self.dpi for v in self.figure.get_size_inches())
+
+    def flipy(self):
+        return False
+
+    def __getattr__(self, name):
+        if name.startswith("_"):
+            raise AttributeError(name)
+        raise NotImplementedError(f"vizers draws in Rust: a draw of your own has other artists drawn, and no {name}")
+
+
 class _Canvas:
     """The little of matplotlib's canvas that programs call by themselves."""
 
@@ -223,9 +303,21 @@ class _Canvas:
         self.figure, self.manager = figure, self
 
     def draw(self):
-        """Does nothing: a figure is drawn when it is shown or written."""
+        """Lets everybody have a say who waits for a figure to be drawn. Its picture is made when it is shown or written."""
+        self.figure._ready()
 
     draw_idle = draw
+
+    def get_renderer(self):
+        return _Pen(self.figure)
+
+    def mpl_connect(self, s, func):
+        """Calls `func` with an event when something happens: `"draw_event"`, `"close_event"`, and in a window the buttons, the
+        wheel and the moves of the mouse and the keys. What a function changes is shown when it is done."""
+        return self.figure._events.connect(s, func)
+
+    def mpl_disconnect(self, cid):
+        self.figure._events.disconnect(cid)
 
     def flush_events(self):
         from .pyplot import pause
@@ -244,7 +336,7 @@ class _Canvas:
     def buffer_rgba(self):
         """The pixels of the figure: rows, columns, and red, green, blue and alpha, as bytes."""
         w, h = self.get_width_height()
-        return memoryview(self.figure._core.file("raw")).cast("B", (h, w, 4))
+        return memoryview(self.figure._ready().file("raw")).cast("B", (h, w, 4))
 
     tostring_rgba = buffer_rgba
 
@@ -254,17 +346,19 @@ class _Canvas:
     def __getattr__(self, name):
         if name.startswith("_"):
             raise AttributeError(name)
-        raise NotImplementedError(f"vizers has no canvas.{name}: its window keeps its keys and clicks to itself")
+        raise NotImplementedError(f"vizers has no canvas.{name}: it is no widget of another toolkit")
 
 
 class Figure(*_charts.FIGURE_MIXINS):
     """A page with one or more charts."""
 
     def __init__(self, figsize=None, dpi=None, style=None, facecolor=None, frameon=True, **rest):
-        only("figure", [k for k in rest if k not in _layout._AUTOMATIC])
+        layouts = _layout.asked(rest)
+        only("figure", rest)
         self._made = rcParams._core.copy()
         self._core, self._root = _vizers.Figure(self._made, style), self
-        self._charts, self._parts = [], []
+        self._charts, self._parts, self._page = [], [], Page(self)
+        self._events = Events(self)
         self._animation = None  # the last one that was made of it, which its window plays
         if figsize is not None:
             self._core.set("size", tuple(float(v) for v in figsize))
@@ -274,8 +368,15 @@ class Figure(*_charts.FIGURE_MIXINS):
             self.set_facecolor(facecolor)
         if not frameon:
             self.set_frameon(False)
+        if layouts is not None:
+            self.set_layout_engine(layouts)
 
     number = None  # which `pyplot` gives it
+    _getting_ready = False
+
+    def add_artist(self, artist, clip=False):
+        """Puts a line or a shape of your own on the figure. Its numbers are parts of that, unless it has a transform."""
+        return self._page.add_artist(artist)
 
     @staticmethod
     def _kind(projection):
@@ -285,14 +386,31 @@ class Figure(*_charts.FIGURE_MIXINS):
 
     def clear(self, keep_observers=False):
         self._core.clear()
-        self._charts, self._parts = [], []
+        self._charts, self._parts, self._page = [], [], Page(self)
         for name in ("_said", "_adjusted", "_current"):
             self.__dict__.pop(name, None)
 
     clf = clear
 
-    def tight_layout(self, **_):
-        """Does nothing: charts always make room for what is written."""
+    _engine = None
+
+    def get_layout_engine(self):
+        """What says how far apart the charts are, if something does."""
+        return self._engine
+
+    def set_layout_engine(self, layout=None, **given):
+        """`"constrained"`, `"compressed"`, `"tight"`, `"none"`, or an engine of `vizers.layout_engine`. Charts always make room for
+        what is written, so these are only distances: `fig.set_layout_engine("constrained", w_pad=.1)`."""
+        self._engine = layout_engine.engine(layout, given)
+        for key, usual in (("edge", None), ("apart", [None] * 2), ("spread", [None] * 2), ("outside", [0.0] * 4)):
+            self._core.set_panel(None, key, usual)
+        if self._engine is not None:
+            self._engine._join(self)
+
+    def tight_layout(self, *, pad=None, h_pad=None, w_pad=None, rect=None):
+        """Other distances: charts always make room for what is written. `pad` at the edges and the others between charts are in
+        sizes of the font, and `rect` is `(left, bottom, right, top)`, the part of the figure for the charts."""
+        layout_engine.TightLayoutEngine(pad=pad, h_pad=h_pad, w_pad=w_pad, rect=rect).execute(self)
 
     # -------------------------------------------------------------------------------------------------------- look
 
@@ -368,7 +486,9 @@ class Figure(*_charts.FIGURE_MIXINS):
 
     @property
     def canvas(self):
-        return _Canvas(self)
+        if "_canvas" not in self.__dict__:
+            self._canvas = _Canvas(self)
+        return self._canvas
 
     def set_dpi(self, dpi):
         self._core.set("dpi", float(dpi))
@@ -400,7 +520,7 @@ class Figure(*_charts.FIGURE_MIXINS):
         suffix = pathlib.PurePath(fname).suffix if named else ""
         kind = (format or suffix.lstrip(".") or rcParams["savefig.format"]).lower()
         dpi = rcParams["savefig.dpi"] if dpi is None else dpi
-        data = self._core.file(
+        data = self._ready().file(
             kind,
             None if dpi == "figure" else float(dpi),
             style,
@@ -416,7 +536,44 @@ class Figure(*_charts.FIGURE_MIXINS):
 
     def _repr_png_(self):
         # Notebooks are light or dark, so the figure brings its own slide.
-        return self._core.file("png", background="paper")
+        return self._ready().file("png", background="paper")
+
+    def findobj(self, match=None, include_self=True):
+        """What is in it: all, those of a class, or those that a function says yes to."""
+        return findobj(self, match, include_self)
+
+    def _ready(self):
+        """Has artists with a `draw` of their own say what they draw. Gives the core, which draws the rest."""
+        root = self._root
+        if root._getting_ready:
+            return root._core
+        root._getting_ready = True
+        try:
+            root._draw_own()
+            root._events.drawn()
+        finally:
+            root._getting_ready = False
+        return root._core
+
+    def _draw_own(self):
+        """Calls the `draw` of artists of classes that vizers does not have."""
+        root = self
+        for place in (*root._charts, root._page):
+            for artist in [a for a in place._artists if isinstance(a, Artist)]:
+                if type(artist).draw is Artist.draw or type(artist).__module__.startswith("vizers"):
+                    continue
+                drawn = []
+                before = _DRAWN.set(drawn)
+                try:
+                    artist.draw(_Pen(root))
+                finally:
+                    _DRAWN.reset(before)
+                for one in drawn:
+                    if one is not artist and one._index is None:
+                        home = one.axes or place
+                        home._adopt(one, hosted=True)
+                        root._core.host(home._index, [one._index], False)
+                root._core.host(place._index, [artist._index], artist not in drawn)
 
     def show(self, warn=True):
         """Shows the figure in a notebook or in a window, and waits until that is closed.

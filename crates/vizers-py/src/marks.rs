@@ -4,8 +4,8 @@ use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use vizers::{
-    Area, Arrows, Artist, BarLabels, Bars, Boxes, Color, Contours, Endless, ErrorBars, Guide,
-    Hatch, KeyGround, KeySide, Line, MarkerStyle, Paint, Patch, Patches, PieLabels, Pointer,
+    Area, ArrowHalf, Arrows, Artist, BarLabels, Bars, Boxes, Color, Contours, Endless, ErrorBars,
+    Guide, Hatch, KeyGround, KeySide, Line, MarkerStyle, Paint, Patch, Patches, PieLabels, Pointer,
     Scatter, Segments, Stairs, Stems, Table, TableCell, TablePlace, Toward, Violins, Wedge,
     Written,
 };
@@ -68,37 +68,106 @@ pub fn set_markers(look: &mut MarkerStyle, key: &str, value: &Bound<'_, PyAny>) 
     Ok(true)
 }
 
-/// Patterns, for all that can have one.
+/// Where an artist keeps its patterns: several that are taken in turn, or one.
+enum Patterns<'a> {
+    Each(&'a mut Vec<Option<Hatch>>),
+    One(&'a mut Option<Hatch>),
+}
+
+macro_rules! with_patterns {
+    ($find:ident) => {
+        $find!(
+            Bars: hatches Each, Boxes: hatches Each, Violins: hatches Each, Contours: hatches Each,
+            Scatter: hatches Each, Area: hatch One, Wedge: hatch One, Guide: hatch One, Patches: hatch One,
+            Patch: hatch One, Stairs: hatch One
+        );
+    };
+}
+
+fn patterns_of<'a>(artist: &'a mut (dyn Artist + 'static)) -> Option<Patterns<'a>> {
+    macro_rules! find {
+        ($($kind:ty: $field:ident $how:ident),*) => {
+            $(if artist.get::<$kind>().is_some() {
+                return artist.get_mut::<$kind>().map(|a| Patterns::$how(&mut a.$field));
+            })*
+        };
+    }
+    with_patterns!(find);
+    None
+}
+
+/// The patterns that an artist has.
+pub fn hatches_of(artist: &(dyn Artist + 'static)) -> Vec<Option<Hatch>> {
+    macro_rules! read {
+        ($($kind:ty: $field:ident $how:ident),*) => {
+            $(if let Some(a) = artist.get::<$kind>() {
+                return read!(@$how a.$field);
+            })*
+        };
+        (@Each $all:expr) => { $all.clone() };
+        (@One $one:expr) => { vec![$one.clone()] };
+    }
+    with_patterns!(read);
+    Vec::new()
+}
+
+/// Patterns and their colours, for all that can have one. Either may come first.
 pub fn patterns(
     artist: &mut (dyn Artist + 'static),
     key: &str,
     value: &Bound<'_, PyAny>,
 ) -> PyResult<bool> {
-    if key != "hatch" {
+    if !matches!(key, "hatch" | "hatch_color") {
         return Ok(false);
     }
-    if let Some(a) = artist.get_mut::<Bars>() {
-        a.hatches(hatches(value)?).map_err(wrong)?;
-    } else if let Some(a) = artist.get_mut::<Boxes>() {
-        a.hatches = hatches(value)?;
-    } else if let Some(a) = artist.get_mut::<Violins>() {
-        a.hatches = hatches(value)?;
-    } else if let Some(a) = artist.get_mut::<Contours>() {
-        a.hatches = hatches(value)?;
-    } else if let Some(a) = artist.get_mut::<Area>() {
-        a.hatch = hatch(value)?;
-    } else if let Some(a) = artist.get_mut::<Wedge>() {
-        a.hatch = hatch(value)?;
-    } else if let Some(a) = artist.get_mut::<Guide>() {
-        a.hatch = hatch(value)?;
-    } else if let Some(a) = artist.get_mut::<Patches>() {
-        a.hatch = hatch(value)?;
-    } else if let Some(a) = artist.get_mut::<Patch>() {
-        a.hatch = hatch(value)?;
-    } else if let Some(a) = artist.get_mut::<Stairs>() {
-        a.hatch = hatch(value)?;
-    } else {
+    let count = artist.get::<Bars>().map(|bars| bars.x.len());
+    let Some(place) = patterns_of(artist) else {
         return Ok(false);
+    };
+    let old: Vec<Option<Hatch>> = match &place {
+        Patterns::Each(all) => all.to_vec(),
+        Patterns::One(one) => vec![(*one).clone()],
+    };
+    let turn = |i: usize| old.get(i % old.len().max(1)).cloned().flatten();
+    let new: Vec<Option<Hatch>> = if key == "hatch" {
+        let given = hatches(value)?;
+        let n = given.len().max(old.len());
+        (0..n)
+            .map(|i| {
+                let signs = given[i % given.len()].clone()?;
+                Some(match turn(i).and_then(|h| h.color) {
+                    Some(color) => signs.colored(color),
+                    None => signs,
+                })
+            })
+            .collect()
+    } else {
+        let colors: Vec<vizers::Color> = match value.extract::<Painted>() {
+            _ if value.is_none() => Vec::new(),
+            Ok(_) => vec![fixed(value)?],
+            Err(_) => {
+                let all = value.try_iter()?;
+                all.map(|c| fixed(&c?)).collect::<PyResult<_>>()?
+            }
+        };
+        let none = Hatch::parse("").map_err(wrong)?;
+        (0..colors.len().max(old.len()))
+            .map(|i| {
+                let mut hatch = turn(i).unwrap_or(none.clone());
+                hatch.color = colors.get(i % colors.len().max(1)).copied();
+                Some(hatch)
+            })
+            .collect()
+    };
+    if let Some(n) = count.filter(|n| new.len() > 1 && new.len() != *n) {
+        return Err(PyValueError::new_err(format!(
+            "{} hatches for {n} bars: give one for all or one for each",
+            new.len()
+        )));
+    }
+    match place {
+        Patterns::Each(all) => *all = new,
+        Patterns::One(one) => *one = new.into_iter().next().flatten(),
     }
     Ok(true)
 }
@@ -204,6 +273,18 @@ pub fn pointer(
         "width" => a.arrow.width = Some(size(value)?),
         "dash" => a.arrow.dash = dash(value)?,
         "sizes" => a.sizes = value.extract()?,
+        "half" => {
+            a.half = match value.extract::<String>()?.as_str() {
+                "full" => None,
+                "left" => Some(ArrowHalf::Left),
+                "right" => Some(ArrowHalf::Right),
+                _ => {
+                    return Err(PyValueError::new_err(
+                        "the shape of an arrow is 'full', 'left' or 'right'",
+                    ));
+                }
+            }
+        }
         "head_inside" => a.head_inside = value.extract()?,
         "place" => {
             let [x, y, dx, dy]: [f64; 4] = value.extract()?;

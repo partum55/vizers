@@ -4,6 +4,7 @@ import numers as nm
 
 from ._artist import Line2D, PathCollection, ScalarMappable, take
 from ._data import colors, many, numbers, values
+from ._settings import rcParams
 from ._state import CollectionState
 
 AXES = {"x": 0, "y": 1, "z": 2}
@@ -57,6 +58,16 @@ class Body(CollectionState, ScalarMappable):
     _width = 2  # how many numbers a point has
     _many = {"edge": "edges"}
 
+    _closed = False
+
+    def _enter(self, chart):
+        core = chart.figure._core
+        if self._width == 2:
+            return core.flat_rows(chart._index, *with_zeros(self._made), self._closed)
+        if not hasattr(chart, "get_zlim"):
+            raise ValueError("this is in space: the chart needs projection='3d'")
+        return (core.faces3 if self._closed else core.lines3)(chart._index, *self._made)
+
     def _begin(self, name, rows, array, given):
         if array is not None:
             given = given | {"numbers": numbers(array)}
@@ -76,13 +87,13 @@ class Body(CollectionState, ScalarMappable):
 
     def _replace(self, rows):
         points = points_of(rows, self._width)
-        if self.axes is None:
+        if self._index is None:
             self._made = points
         else:
             self._put("points", points if self._width == 3 else with_zeros(points))
 
     def _points(self):
-        if self.axes is None:
+        if self._index is None:
             flat, sizes, width = *self._made, self._width
         else:
             (flat, sizes), width = self.figure._core.points3(self.axes._index, self._index), 3
@@ -91,6 +102,12 @@ class Body(CollectionState, ScalarMappable):
             rows.append(flat[at : at + n, : self._width])
             at += n
         return rows
+
+
+def placed(collection, rows, given):
+    from ._shapes import placed  # which are made of the classes here
+
+    placed(collection, rows, given)
 
 
 def with_zeros(points):
@@ -103,6 +120,7 @@ def with_zeros(points):
 class PolyCollection(Body):
     """Polygons by their corners: `ax.add_collection(PolyCollection([[(0, 0), (1, 0), (1, 1)], ...]))`."""
 
+    _closed = True
     _keys = ScalarMappable._keys | {
         "color": "color",
         "facecolor": "color",
@@ -113,11 +131,22 @@ class PolyCollection(Body):
     }
 
     def __init__(self, verts, *, array=None, **given):
-        self._begin("PolyCollection", verts, array, given)
+        if given.get("offsets") is not None:
+            placed(self, verts, given | {"array": array})
+        else:
+            self._begin("PolyCollection", verts, array, given)
 
     def set_verts(self, verts, closed=True):
         """Other polygons. Colours that were given for each have to be as many."""
         self._replace(verts)
+
+
+def _dashes(style):
+    if isinstance(style, tuple):
+        return style
+    style = {"solid": "-", "dashed": "--", "dashdot": "-.", "dotted": ":"}.get(style, style)
+    name = {"--": "dashed", "-.": "dashdot", ":": "dotted"}.get(style)
+    return 0, None if name is None else [float(v) for v in rcParams[f"lines.{name}_pattern"]]
 
 
 class LineCollection(Body):
@@ -137,7 +166,10 @@ class LineCollection(Body):
     def __init__(self, segments, *, array=None, **given):
         if "colors" in given:
             given["color"] = given.pop("colors")
-        self._begin("LineCollection", segments, array, given)
+        if given.get("offsets") is not None:
+            placed(self, segments, given | {"array": array})
+        else:
+            self._begin("LineCollection", segments, array, given)
 
     def set_segments(self, segments):
         """Other lines. Colours that were given for each have to be as many."""
@@ -153,6 +185,13 @@ class LineCollection(Body):
         return self.get_edgecolor()
 
     get_colors = get_color
+
+    def get_linestyle(self):
+        """Where the dashes of each line begin, and how long they and their gaps are: None for a whole line."""
+        found = self._waiting.get("dash", "-") if self._index is None else self._get("dash")
+        return [_dashes(one) for one in (found if isinstance(found, list) else [found])]
+
+    get_linestyles = get_ls = get_dashes = get_linestyle
 
 
 class Line3D(Line2D):
@@ -213,22 +252,10 @@ class Collections:
     """The methods of `Axes` for collections of your own."""
 
     def add_collection(self, collection, autolim=True):
-        """Puts a `LineCollection` or a `PolyCollection` of `vizers.collections` into the chart."""
+        """Puts one of `vizers.collections` into the chart."""
         if not autolim:
             raise NotImplementedError("vizers always shows all of a collection: set the limits yourself")
-        if not isinstance(collection, (PolyCollection, LineCollection)):
-            raise TypeError(
-                "vizers adds a LineCollection or a PolyCollection: its functions, such as scatter, add the rest"
-            )
-        core, closed, spatial = self.figure._core, isinstance(collection, PolyCollection), collection._width == 3
-        if spatial:
-            if not hasattr(self, "get_zlim"):
-                raise ValueError("this is in space: the chart needs projection='3d'")
-            add = core.faces3 if closed else core.lines3
-            make = lambda: add(self._index, *collection._made)
-        else:
-            make = lambda: core.flat_rows(self._index, *with_zeros(collection._made), closed)
-        return self._adopt(collection, make)
+        return self._adopt(collection)
 
 
 MIXINS = [Collections]

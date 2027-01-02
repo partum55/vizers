@@ -198,7 +198,7 @@ impl Artist for Stairs {
         let key = self.common.zorder;
         let page = |line: &[[f64; 2]]| -> Vec<Point> {
             let mut line: Vec<[f64; 2]> = line.iter().map(|p| self.turn(*p)).collect();
-            if chart.space.is_round() {
+            if chart.is_bent() {
                 line = bent(&line, false);
             }
             let place = |p: &[f64; 2]| chart.place([p[0], p[1], 0.0], key).map(|p| p.0);
@@ -212,7 +212,7 @@ impl Artist for Stairs {
             let (top, mut back) = (page(top), page(base));
             back.reverse();
             let around: Vec<Point> = top.iter().chain(&back).copied().collect();
-            if self.filled {
+            if self.filled || self.hatch.is_some() {
                 area.extend(Path::polygon(&around));
             }
             if self.base.is_empty() {
@@ -226,10 +226,14 @@ impl Artist for Stairs {
                 line.line_through(&open);
             }
         }
+        let hatch = self.hatch.as_ref();
         if self.filled {
             let color = chart.area_color(self.color, &self.common);
-            let hatch = self.hatch.as_ref();
             marks.area(key, &area, color, None, hatch, clip.clone(), chart);
+        } else if let (Some(hatch), Some(stroke)) = (hatch, self.stroke(chart)) {
+            for shape in hatch.shapes(&area, stroke.color, clip.clone()) {
+                marks.push(key, shape);
+            }
         }
         if let Some(stroke) = self.stroke(chart) {
             marks.push(

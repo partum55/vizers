@@ -6,9 +6,11 @@
 use std::f64::consts::PI;
 
 use vizers::{
-    Animation, Axes, Baseline, Bins, Camera, Color, Colormap, Dash, Date, Easing, Every, Figure,
-    Levels, LineLabels, Marker, Matrix, Norm, Output, Paint, Patch, Pie, Result, Rhythm, Scale,
-    Shaded, Share, Side, Steps, Style, Ticks, Transition, Unit, Warp, Words, Writing,
+    Affine, Align, Anchored, Animation, Arrow, Axes, Baseline, Bins, Camera, Color, Colormap,
+    Course, Curves, DartSizes, Dash, Date, Easing, Edge, Every, Extremes, Figure, Globe, Lead,
+    Levels, LineLabels, Link, Marker, Marking, Matrix, Norm, Output, Paint, Patch, Pie, Rail,
+    Reach, Rect, Result, Rhythm, Scale, Shaded, ShapeUnit, Shapes, Share, Side, Steps, Style,
+    Surround, Ticks, Track, Transform, Transition, Unit, Warp, Words, Writing,
 };
 
 type Chart = fn() -> Result<Figure>;
@@ -158,6 +160,50 @@ const CHARTS: &[(&str, Chart)] = &[
             ax.legend();
             Ok(())
         })
+    }),
+    ("outlines", || {
+        let mut figure = Figure::subplots(1, 2);
+        let ax = figure.ax(0);
+        let (red, gold) = (Color::parse("crimson")?, Color::parse("gold")?);
+        ax.set_xlim(0.0, 1.0);
+        ax.set_ylim(0.0, 1.0);
+        ax.add_patch(Patch::ring([0.25, 0.75], [0.2, 0.1], 0.05).turned(30.0, [0.25, 0.75]));
+        let sizes = DartSizes {
+            shaft: 0.05,
+            head: 0.15,
+            long: 0.1,
+            head_inside: true,
+            ..DartSizes::default()
+        };
+        ax.add_patch(Patch::dart([0.1, 0.2], [0.5, 0.2], sizes))
+            .color(gold);
+        let bow = Arrow {
+            gaps: [0.0; 2],
+            color: Some(red.into()),
+            ..Arrow::parse("-|>", "arc3,rad=0.3", 20.0)?
+        };
+        ax.add_link(Link::between([0.1, 0.9], [0.9, 0.5]))
+            .arrow(bow);
+        let around = Surround::parse("round4,pad=0.1")?;
+        let outline = around.outline(Rect::new(0.6, 0.7, 0.2, 0.1), 1.0, false);
+        ax.add_patch(Patch::new(outline)).color(red).id("box");
+        let ax = figure.ax(1);
+        ax.see_through = true;
+        let triangle = Patch::regular([0.0; 2], 3, 1.0).outline;
+        let shapes = ax.add_shapes(Shapes::new(vec![triangle]));
+        let size = |area: f64| {
+            let r = (area / PI).sqrt();
+            Affine([r, 0.0, 0.0, r, 0.0, 0.0])
+        };
+        shapes.turns = vec![size(400.0), size(900.0)];
+        shapes.unit = Some(ShapeUnit::Points);
+        shapes
+            .places(vec![[1.0, 1.0], [2.0, 3.0], [3.0, 2.0]])
+            .color(red)
+            .edge(Color::hex(0), 1.0);
+        ax.set_xlim(0.0, 4.0);
+        ax.set_ylim(0.0, 4.0);
+        Ok(figure)
     }),
     ("markers", || {
         one(|ax| {
@@ -341,6 +387,49 @@ const CHARTS: &[(&str, Chart)] = &[
         let ax = figure.add_subplot(1, 2, 2)?;
         ax.plot_wireframe(&at, &at, &z, 21)?.at_most(10, 5);
         figure.set_equal_box(1)?;
+        Ok(figure)
+    }),
+    ("maps and curves", || {
+        let mut figure = Figure::subplots(1, 2);
+        let ax = figure.ax(0);
+        ax.globe(Globe::Mollweide);
+        ax.plot(range(-2.0, 2.0, 5), [0.2, 0.9, 0.0, -0.9, 0.4])?
+            .label("шлях");
+        let degrees = Transform::from(Affine::SAME.scale(PI / 180.0, 1.0));
+        let mut curves = Curves::new(degrees.then(Transform::polar()));
+        curves.extremes = Extremes::Seen {
+            places: [20, 20],
+            cycles: [Some(360.0), None],
+            bounds: [(f64::NEG_INFINITY, f64::INFINITY), (0.0, f64::INFINITY)],
+        };
+        curves.steps = [Marking::degrees(12), Marking::round(5)];
+        let ax = figure.ax(1);
+        ax.set_curves(curves);
+        ax.aspect = Some(1.0);
+        ax.x.limits = (Some(-5.0), Some(12.0));
+        ax.y.limits = (Some(-5.0), Some(10.0));
+        let around = Course::Curve {
+            fixed: 1,
+            value: 6.0,
+            ends: (f64::NEG_INFINITY, f64::INFINITY),
+        };
+        let mut rail = Rail::new(around, Lead::Below);
+        rail.label = Some("r = 6".into());
+        ax.rails.get_or_insert_default().push(rail);
+        Ok(figure)
+    }),
+    ("charts beside charts", || {
+        let mut figure = Figure::subplots(1, 1);
+        let ax = figure.ax(0);
+        let (x, y) = (chance(30, 1.0), chance(30, 2.0));
+        ax.scatter(&x, &y)?;
+        ax.aspect = Some(1.0);
+        let above = figure.beside(0, Edge::Above, Track::Inches(0.6), Some(Track::Inches(0.1)))?;
+        above.hist(&x, Bins::Count(10))?;
+        let right = figure.beside(0, Edge::Right, Track::Inches(0.6), Some(Track::Inches(0.1)))?;
+        right.plot(&y, &x)?;
+        let size = [Reach::Part(0.3), Reach::Inches(0.5)];
+        figure.anchored(Anchored::new(0, size, (Align::Right, Align::Left)))?;
         Ok(figure)
     }),
 ];

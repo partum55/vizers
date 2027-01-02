@@ -4,10 +4,16 @@ import math
 
 import numers as nm
 
-from . import _moments, ticker
-from ._artist import only
+from . import _moments, _vizers, ticker
+from ._artist import only, take
 from ._data import many, number, numbers, values
+from ._state import Moved
+from ._text import Words
+from .cbook import CallbackRegistry
+from .transforms import Transform
 
+# What can be asked of the lines behind a chart.
+_LINES = {"color": "color", "alpha": "alpha", "linewidth": "width", "linestyle": "dash", "path_effects": "effects"}
 _SIDES = ("left", "right", "bottom", "top")
 _NEAR, _FAR, _BOTH = (True, False), (False, True), (True, True)
 
@@ -25,6 +31,34 @@ def _function(f):
         return float(found if not getattr(found, "shape", ()) else found.reshape(-1)[0])
 
     return call
+
+
+# Turned numbers always end at their mark, which is what the last three ask for.
+_TURNS = ("default", "anchor", "xtick", "ytick")
+
+
+class ScaleTransform(Transform):
+    """Numbers to their places on a scale: `transform(values)`, and back with `inverted()`."""
+
+    input_dims = output_dims = 1
+    is_separable = has_inverse = True
+    _NAMES = {"log": ("base",), "symlog": ("base", "linthresh", "linscale"), "asinh": ("linear_width",)}
+
+    def __init__(self, scale, back=False):
+        super().__init__()
+        self._scale, self._back = scale, back
+        for name, value in zip(self._NAMES.get(scale[0], ()), scale[1:]):
+            setattr(self, name, value)
+
+    def transform_non_affine(self, values):
+        row = numbers(values)
+        found = numbers(_vizers.scaled(self._scale, row.reshape(-1), self._back))
+        return found.reshape(getattr(values, "shape", row.shape))
+
+    transform = transform_non_affine
+
+    def inverted(self):
+        return ScaleTransform(self._scale, not self._back)
 
 
 def _scale(value, given):
@@ -48,7 +82,12 @@ def _scale(value, given):
         raise ValueError(f"no scale {value!r}: there are {', '.join(map(repr, known))}")
     only(f"the scale {value!r}", [k for k in given if k not in known[value]])
     subs = given.get("subs")
-    minor = None if subs is None else ("powers", float(take("base", 10)), numbers(list(subs)), 1000)
+    minor = None
+    if subs is not None and value == "log":
+        minor = ticker.LogLocator(take("base", 10), list(subs), numticks=1000)
+    elif subs is not None:
+        near = take("linthresh", 2) if value == "symlog" else take("linear_width", 1)
+        minor = ticker.SymmetricalLogLocator(None, list(subs), near, take("base", 10))
     if value == "log":
         return ("log", float(take("base", 10)), take("nonpositive", "clip")), minor
     if value == "symlog":
@@ -81,6 +120,13 @@ class _Label:
 
     def get_position(self):
         return (self._at, 0) if self._axis._i == 0 else (0, self._at)
+
+    def get_window_extent(self, renderer=None):
+        """The box around it, in pixels from the left lower corner of the page."""
+        axes = self._axis.axes
+        return Moved._box(axes.figure._core.box_of_number(axes._index, self._axis._i, float(self._at)))
+
+    get_tightbbox = get_window_extent
 
     def set_rotation(self, rotation):
         self._axis.axes._rotate(self._axis._i, rotation)
@@ -117,6 +163,7 @@ class Axis:
     def __init__(self, axes, i):
         self.axes, self._i = axes, i
         self._locators = [ticker.AutoLocator(), ticker.NullLocator()]
+        self._tell(self._locators[0])
         self._formatters = [ticker.ScalarFormatter(), ticker.NullFormatter()]
 
     axis_name = property(lambda self: "xyz"[self._i])
@@ -278,6 +325,20 @@ class Axis:
         self._put("marks.side", _NEAR if visible else (False, False))
         self._put("label_side", _NEAR if visible else (False, False))
 
+    @property
+    def label(self):
+        """The name of the axis, with the methods of a text."""
+        return Words(self.axes.figure, f"{self.axis_name}label", self.axes._index)
+
+    def set_label_coords(self, x, y, transform=None):
+        """Where the name stands, in parts of the chart: its middle along the axis, and its side that is nearer to the chart."""
+        if transform not in (None, ("axes fraction", "axes fraction")):
+            raise NotImplementedError("the place of the name of an axis is in parts of the chart")
+        self.label._put("at", (float(x), float(y)))
+
+    def get_label(self):
+        return self.label
+
     def set_label_text(self, label, **rest):
         getattr(self.axes, f"set_{self.axis_name}label")(label, **rest)
 
@@ -285,6 +346,12 @@ class Axis:
 
     def get_scale(self):
         return self.axes._kind_of(self._i)[0]
+
+    _scale = ("linear",)
+
+    def get_transform(self):
+        """What its scale does to numbers, with what the scale was given: `base`, `linthresh`, `linscale`, `linear_width`."""
+        return ScaleTransform(self._scale)
 
     def set_inverted(self, inverted):
         self.axes.figure._core.set_inverted(self.axes._index, self._i, bool(inverted))
@@ -352,6 +419,41 @@ class Spine:
         self._put("at", (kind, number(at)))
         self._put("shown", True)
 
+    @classmethod
+    def linear_spine(cls, axes, spine_type, **_):
+        """The straight one at a side of a chart."""
+        if spine_type not in _SIDES:
+            raise ValueError(f"a side is one of {', '.join(map(repr, _SIDES))}, and not {spine_type!r}")
+        return cls(axes, [spine_type])
+
+    @classmethod
+    def circular_spine(cls, axes, center, radius, **_):
+        """The one around a round chart. It follows the edge of the chart, which `_gen_axes_patch` says."""
+        return cls(axes, ["polar"])
+
+    def register_axis(self, axis):
+        """Says which axis this line belongs to, which vizers knows by its side."""
+
+    def set_bounds(self, low=None, high=None):
+        """Where the line begins and ends, as values of its axis. Without a number an end is where the axis ends."""
+        if high is None and low is not None and many(low):
+            low, high = low
+        for name in self._names:
+            axis = 1 if name in ("left", "right") else 0
+            if name not in _SIDES:
+                raise NotImplementedError("the line around a polar chart has no ends")
+            ends = self._axes.get_ylim() if axis else self._axes.get_xlim()
+            (low_, high_), one = ends, Spine(self._axes, [name])
+            one._put(
+                "bounds", (float(low_ if low is None else number(low)), float(high_ if high is None else number(high)))
+            )
+            one._put("shown", True)
+            self._axes.__dict__.setdefault("_bounds", {})[name] = (low, high)
+
+    def get_bounds(self):
+        """The ends that were asked for, or `None`."""
+        return self._axes.__dict__.get("_bounds", {}).get(self._names[0])
+
     def set(self, **given):
         for key, value in given.items():
             setter = getattr(self, f"set_{key}", None)
@@ -359,7 +461,7 @@ class Spine:
             setter(value)
 
 
-_POLAR_SPINES = {"polar": 3}
+_POLAR_SPINES = {"polar": 3, "geo": 3}
 
 
 class Spines:
@@ -404,6 +506,9 @@ class Scaled:
     """The methods of `Axes` for its axes."""
 
     def _start_axes(self):
+        self._init_axis()
+
+    def _init_axis(self):
         self.xaxis, self.yaxis = XAxis(self), YAxis(self)
 
     def _kind_of(self, i):
@@ -436,11 +541,19 @@ class Scaled:
         scale, minor = _scale(value, given)
         self.figure._core.set_scale(self._index, i, scale)
         axis = self._of(i)
+        axis._scale = scale
         axis._locators[0] = {"log": ticker.LogLocator, "symlog": ticker.SymmetricalLogLocator}.get(
             scale[0], ticker.AutoLocator
         )()
+        axis._tell(axis._locators[0])
         axis._put("find", ("auto",))
-        axis._put("find_minor", minor or ("auto",))
+        if minor is None and scale[0] == "symlog":
+            minor = ticker.SymmetricalLogLocator(None, None, scale[2], scale[1])
+        if minor is None:
+            axis._put("find_minor", ("auto",))
+            axis._locators[1] = ticker.NullLocator()
+        else:
+            axis._find(1, minor)
 
     def set_xscale(self, value, **given):
         """`"linear"`, `"log"`, `"symlog"`, `"logit"`, `"asinh"`, or `"function"` with `functions=(there, back)`."""
@@ -489,6 +602,7 @@ class Scaled:
         for v in (low, high):
             self._dated(axis, v)
         self._axis(axis, "limits", tuple(None if v is None else number(v) for v in (low, high)))
+        self._tell_limits()
         return self.figure._core.limits(self._index, axis)
 
     def set_xlim(self, left=None, right=None, *, xmin=None, xmax=None, auto=False, emit=True):
@@ -502,6 +616,24 @@ class Scaled:
 
     def get_ylim(self):
         return self.figure._core.limits(self._index, 1)
+
+    @property
+    def callbacks(self):
+        """Functions for `"xlim_changed"` and `"ylim_changed"`: `ax.callbacks.connect("ylim_changed", f)`. Limits that follow the
+        data are looked at when the figure is drawn."""
+        if not hasattr(self, "_callbacks"):
+            self._callbacks = CallbackRegistry([f"{name}lim_changed" for name in "xyz"] + ["units"])
+            self._ends = [self.get_xlim(), self.get_ylim()]
+        return self._callbacks
+
+    def _tell_limits(self):
+        """Calls those that want to know of other limits."""
+        if not hasattr(self, "_callbacks"):
+            return
+        for i, now in enumerate((self.get_xlim(), self.get_ylim())):
+            if now != self._ends[i]:
+                self._ends[i] = now
+                self._callbacks.process(f"{'xy'[i]}lim_changed", self)
 
     def _bound(self, i, lower, upper):
         if upper is None and lower is not None and many(lower):
@@ -669,6 +801,8 @@ class Scaled:
     # ------------------------------------------------------------------------------------------------------- marks
 
     def _set_ticks(self, axis, ticks, labels, rotation=None, minor=False, color=None, fontsize=None, size=None, **rest):
+        if rest.pop("rotation_mode", "xtick") not in _TURNS:
+            raise ValueError(f"rotation_mode is one of {', '.join(map(repr, _TURNS))}")
         only("set_ticks", [k for k in rest if k not in ("ha", "va", "horizontalalignment", "verticalalignment")])
         self._dated(axis, ticks)
         if minor:
@@ -754,12 +888,7 @@ class Scaled:
     def locator_params(self, axis="both", tight=None, **given):
         """How many round numbers there are: `locator_params(nbins=4)`, and what else `MaxNLocator` takes."""
         for i in self._which(axis):
-            own = self._of(i)
-            locator = own.get_major_locator()
-            if type(locator) is ticker.AutoLocator:
-                locator = ticker.MaxNLocator("auto", steps=[1, 2, 2.5, 5, 10])
-                own.set_major_locator(locator)
-            locator.set_params(**given)
+            self._of(i).get_major_locator().set_params(**given)
 
     def ticklabel_format(
         self, *, axis="both", style=None, scilimits=None, useOffset=None, useLocale=None, useMathText=None
@@ -790,11 +919,21 @@ class Scaled:
         if "colors" in given:
             given["color"] = given["labelcolor"] = given.pop("colors")
         turn = given.pop("labelrotation", given.pop("rotation", None))
-        marks = {"length": "length", "width": "width", "color": "color", "direction": "way"}
+        marks = {"length": "length", "size": "length", "width": "width", "color": "color", "direction": "way"}
         words = {"labelsize": "numbers.size", "labelcolor": "numbers.color", "pad": "gap"}
         places = [name for side in _SIDES for name in (side, f"label{side}")]
-        idle = ("zorder", "labelfontfamily", "grid_color", "grid_alpha", "grid_linewidth", "grid_linestyle")
-        only("tick_params", [k for k in given if k not in (*marks, *words, *places) or k in idle])
+        if given.pop("rotation_mode", "xtick") not in _TURNS:
+            raise ValueError(f"rotation_mode is one of {', '.join(map(repr, _TURNS))}")
+        lines = {k: given.pop(k) for k in [k for k in given if k.startswith("grid_")]}
+        if lines:
+            self._grid_look(axis, which, {k.removeprefix("grid_"): v for k, v in lines.items()})
+        for old, far in (("1On", False), ("2On", True)):  # as matplotlib's Tick has them
+            for kind, prefix in (("tick", ""), ("label", "label")):
+                if f"{kind}{old}" in given:
+                    shown = given.pop(f"{kind}{old}")
+                    for i in self._which(axis):
+                        given[f"{prefix}{_SIDES[2 - 2 * i :][:2][far]}"] = shown
+        only("tick_params", [k for k in given if k not in (*marks, *words, *places)])
         for i in self._which(axis):
             rows = [f"{row}marks" for row, name in (("", "major"), ("minor_", "minor")) if which in (name, "both")]
             for key, value in given.items():
@@ -824,17 +963,27 @@ class Scaled:
                 self._axis(i, "side", tuple(known[2:]))
 
     def grid(self, visible=None, which="major", axis="both", **rest):
-        """Draws or hides the lines behind the marks, for small marks too with `which="both"`. Their look is the style's."""
-        only(
-            "grid",
-            [k for k in rest if k not in ("color", "linestyle", "linewidth", "ls", "lw", "c", "alpha", "zorder")],
-        )
+        """Draws or hides the lines behind the marks, for small marks too with `which="both"`. What is not said of their look,
+        the style says."""
+        rest.pop("zorder", None)  # they are behind everything, or over it with `set_axisbelow(False)`
+        rest = {name: value for name, value in rest.items() if value is not None}
+        self._grid_look(axis, which, rest)
+        if rest and visible is None:
+            visible = True
         for i in self._which(axis):
             shown = visible is None or bool(visible)
             if which in ("major", "both"):
                 self._axis(i, "grid", shown)
             if which in ("minor", "both"):
                 self._axis(i, "minor_grid", shown)
+
+    def _grid_look(self, axis, which, given):
+        look = take("grid", given, _LINES)
+        rows = [row for row, name in (("grid_look", "major"), ("minor_grid_look", "minor")) if which in (name, "both")]
+        for i in self._which(axis):
+            for row in rows:
+                for key, value in look.items():
+                    self._axis(i, f"{row}.{key}", value)
 
     # ------------------------------------------------------------------------------------------------------- second axes
 
@@ -845,30 +994,42 @@ class Scaled:
     def get_zorder(self):
         return self.figure._core.get_axes(self._index, "zorder")
 
+    def set_rasterization_zorder(self, z):
+        """Changes nothing that is seen: in files of lines a matrix is one picture already, and all else stays sharp."""
+
     def get_xaxis(self):
         return self.xaxis
 
     def get_yaxis(self):
         return self.yaxis
 
-    def _twin(self, own):
+    def _twin(self, own, delta_zorder=None):
         twin = self.figure._new_axes(self.figure._core.twin(self._index, own), None, None, None, None, {})
         twin._of_chart = self
+        if delta_zorder is not None:
+            twin.set_zorder(self.get_zorder() + delta_zorder)
         return twin
 
-    def twinx(self, axes_class=None, **given):
-        """Another chart over this one with the same `x`, and a `y` of its own at the right."""
-        twin = self._twin(1)
+    def twinx(self, axes_class=None, *, delta_zorder=None, **given):
+        """Another chart over this one with the same `x`, and a `y` of its own at the right. With `delta_zorder` below zero it
+        is drawn under this one."""
+        twin = self._twin(1, delta_zorder)
         twin.set(**given)
         return twin
 
-    def twiny(self, axes_class=None, **given):
+    def twiny(self, axes_class=None, *, delta_zorder=None, **given):
         """Another chart over this one with the same `y`, and an `x` of its own above."""
-        twin = self._twin(0)
+        twin = self._twin(0, delta_zorder)
         twin.set(**given)
         return twin
 
-    def _second(self, i, location, functions, given):
+    def _second(self, i, location, functions, transform, given):
+        if transform is not None and (
+            not isinstance(location, (int, float)) or transform not in (self.transAxes, self.transData)
+        ):
+            raise NotImplementedError(
+                "the transform of a second axis says what a number for its place means: transData or transAxes"
+            )
         near, far = ("bottom", "top") if i == 0 else ("left", "right")
         there, back = (float, float) if functions is None else functions
         index = self.figure._core.second(self._index, i, (_function(there), _function(back)))
@@ -879,7 +1040,9 @@ class Scaled:
             second._axis(i, "side", _NEAR)
         elif isinstance(location, (int, float)):
             second._axis(i, "side", _NEAR)
-            self.figure._core.set_edge(index, side, "at", ("axes", float(location)))
+            self.figure._core.set_edge(
+                index, side, "at", ("data" if transform == self.transData else "axes", float(location))
+            )
             self.figure._core.set_edge(index, side, "shown", True)
         elif location != far:
             raise ValueError(f"a place is {near!r}, {far!r} or a number")
@@ -887,14 +1050,14 @@ class Scaled:
         return second
 
     def secondary_xaxis(self, location, functions=None, *, transform=None, **given):
-        """The same `x` in other units, above or at `location`: `functions` are there and back."""
-        only("secondary_xaxis", ["transform"] * (transform is not None))
-        return self._second(0, location, functions, given)
+        """The same `x` in other units, above or at `location`: `functions` are there and back. A number is a part of the chart,
+        or a value of `y` with `transform=ax.transData`."""
+        return self._second(0, location, functions, transform, given)
 
     def secondary_yaxis(self, location, functions=None, *, transform=None, **given):
-        """The same `y` in other units, at the right or at `location`: `functions` are there and back."""
-        only("secondary_yaxis", ["transform"] * (transform is not None))
-        return self._second(1, location, functions, given)
+        """The same `y` in other units, at the right or at `location`: `functions` are there and back. A number is a part of the
+        chart, or a value of `x` with `transform=ax.transData`."""
+        return self._second(1, location, functions, transform, given)
 
 
 def _secondary():
@@ -950,9 +1113,9 @@ class PolarAxes:
 
     name = "polar"
 
-    def __init__(self, figure, index):
-        figure._core.polar(index)
-        super().__init__(figure, index)
+    def _begin(self):
+        self.figure._core.polar(self._index)
+        super()._begin()
         self.spines = Spines(self, ("polar", "start", "end", "inner"))
 
     def _polar(self, key, value):

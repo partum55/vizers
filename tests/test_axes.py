@@ -518,3 +518,11 @@ def test_guides_go_around_a_circle():
     ax.figure.savefig(out, format="svg")
     shapes = [p for p in out.getvalue().decode().split("<") if "#123456" in p or "#654321" in p]
     assert len(shapes) == 2 and all(" C" in s or "C" in s.split('d="')[1] for s in shapes)
+
+
+def test_charts_with_one_axis_have_its_ends_together():
+    _fig, (a, b, c) = plt.subplots(1, 3, sharex=True)
+    for ax in (a, b, c):
+        ax.imshow([[1, 2, 3]])
+    b.set_xlim(2, 0)
+    assert [ax.get_xlim() for ax in (a, b, c)] == [(2, 0)] * 3

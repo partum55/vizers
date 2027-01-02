@@ -342,7 +342,7 @@ def test_polygons_of_one_collection():
     assert made.get_edgecolor().tolist() == [[0, 0, 0, 1]]
     ax.legend()
     assert drawn(ax)
-    with pytest.raises(TypeError, match="LineCollection or a PolyCollection"):
+    with pytest.raises(TypeError, match="vizers.collections"):
         ax.add_collection(object())
     with pytest.raises(ValueError, match="in space"):
         ax.add_collection(Poly3DCollection([[(0, 0, 0), (1, 0, 0), (0, 1, 1)]]))
@@ -374,7 +374,8 @@ def test_what_is_not_there_says_so(ax):
         lambda: ax.fill_between(at, at, at, at, at, at, mode="round"),
         lambda: ax.voxels(at, at),
         lambda: ax.errorbar(at, at, at, -1),
-        lambda: ax.errorbar(at, at, at, 1, zlolims=True),
+        lambda: ax.plot(at, at, at, axlim_clip=False),
+        lambda: ax.bar3d(1, 1, 1, 1, 1, 1, zsort="first"),
         lambda: ax.hist(at),
         lambda: ax.plot_trisurf(at, [0, 1, 0]),
     ):

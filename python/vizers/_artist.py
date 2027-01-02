@@ -1,8 +1,12 @@
 """What all kinds of artists share."""
 
+import copy
+from types import SimpleNamespace
+
 from . import _vizers
 from ._data import are_numbers, colors, many, numbers, values
-from ._state import ArtistState, CollectionState, LineState, PointsState
+from ._state import PLACING, ArtistState, CollectionState, LineState, PointsState
+from .cm import ScalarMappable as Free
 from .colors import Normalize, colormap_parts, named_norm, norm_parts
 
 
@@ -28,6 +32,7 @@ _ALIASES = {
     "mec": "markeredgecolor",
     "mew": "markeredgewidth",
     "aa": "antialiased",
+    "hatchcolors": "hatchcolor",
 }
 
 
@@ -51,7 +56,19 @@ def _setter(name):
 class Artist(ArtistState):
     """Something in a chart. Its setters change it where it is. One that is made by itself waits to be added to a chart."""
 
-    _keys = {"label": "label", "alpha": "alpha", "zorder": "zorder", "visible": "visible"}
+    _keys = {
+        "label": "label",
+        "alpha": "alpha",
+        "zorder": "zorder",
+        "path_effects": "effects",
+        "visible": "visible",
+        "transform": "transform",
+        "clip_on": "clip_on",
+        "clip_box": "clip_box",
+        "clip_path": "clip_path",
+        "url": "link",
+        "gid": "id",
+    }
 
     def __init_subclass__(cls):
         """A setter for everything that can be given when it is made, by its short name too: `set_linewidth`, `set_lw`."""
@@ -60,22 +77,59 @@ class Artist(ArtistState):
             if name != "antialiased" and _ALIASES.get(name) != "antialiased" and not hasattr(cls, f"set_{name}"):
                 setattr(cls, f"set_{name}", _setter(name))
 
-    def __init__(self, axes, index, label):
-        self.axes, self.figure, self._index, self._label = axes, axes.figure, index, label
+    _axes = figure = _index = None
+
+    @property
+    def axes(self):
+        """The chart that it is in."""
+        return self._axes
+
+    @axes.setter
+    def axes(self, axes):
+        self._axes = axes
 
     def _wait(self, made, given):
         """Keeps what it was made of, and its look, until it is in a chart."""
-        self.axes = self.figure = self._index = None
         self._label = str(given.get("label", ""))
         self._made, self._waiting = made, given
 
     def _put(self, key, value):
-        if self.axes is None:
+        if key == "effects":
+            value = self._effects = list(value or ())
+        if self._index is None:
             if getattr(self, "_made", None) is None:
                 raise ValueError("this was taken out of its chart")
             self._waiting[key] = value
             return
+        if key in PLACING:
+            value = self._placed(key, value)
         self.figure._core.set_artist(self.axes._index, self._index, key, value)
+
+    def _enter(self, axes):
+        """Has the core of a chart make what waited, and gives its number there."""
+        raise TypeError(
+            f"vizers can't add a {type(self).__name__} that was made by itself: the functions of a chart make it"
+        )
+
+    def _join(self, axes):
+        """What `add_artist` does."""
+        return axes._adopt(self)
+
+    def _home(self):
+        """The core that has it, the number of its chart and its own. One that waits gets a figure which nobody sees."""
+        if self._index is not None:
+            return self.figure._core, self.axes._index, self._index
+        if getattr(self, "_made", None) is None:
+            raise RuntimeError("this is in no chart: it was taken out of its own for good, so make another one")
+        core = _vizers.Figure()
+        core.add_at((0, 0, 1, 1))
+        twin = copy.copy(self)
+        figure = SimpleNamespace(_core=core)
+        figure._root = figure
+        twin.__dict__.update(figure=figure, _axes=SimpleNamespace(figure=figure, _index=0))
+        twin.__dict__["_index"] = twin._enter(twin._axes)
+        twin._put_all(dict(self._waiting))
+        return core, 0, twin._index
 
     def _put_all(self, given):
         for key, value in given.items():
@@ -94,10 +148,14 @@ class Artist(ArtistState):
 
     def get_color(self):
         """The colour that it was given, or its place in the style's cycle, such as "C0"."""
-        return self.figure._core.color_of(self.axes._index, self._index)
+        core, *home = self._home()
+        return core.color_of(*home)
 
     def get_label(self):
         return self._label
+
+    def set_rasterized(self, rasterized):
+        """Changes nothing that is seen: in files of lines a matrix is one picture already, and all else stays sharp."""
 
     def set_label(self, label):
         self.set(label=label)
@@ -120,6 +178,8 @@ class Line2D(LineState, Artist):
         "color": "color",
         "linewidth": "width",
         "linestyle": "dash",
+        "dashes": "dashes",
+        "gapcolor": "gap_color",
         "marker": "marker",
         "markersize": "size",
         "markerfacecolor": "face",
@@ -128,32 +188,61 @@ class Line2D(LineState, Artist):
         "fillstyle": "hollow",
         "markevery": "every",
         "drawstyle": "steps",
-        "solid_capstyle": "solid",
-        "dash_capstyle": "dashed",
-        "solid_joinstyle": "solid",
-        "dash_joinstyle": "dashed",
+        "markerfacecoloralt": "other",
+        "solid_capstyle": "solid_cap",
+        "dash_capstyle": "dashed_cap",
+        "solid_joinstyle": "solid_join",
+        "dash_joinstyle": "dashed_join",
         "antialiased": "antialiased",
     }
 
     def __init__(self, xdata, ydata, **given):
         self._wait((numbers(xdata), numbers(ydata)), take("Line2D", given, self._keys))
+        if type(self).set_data is not Line2D.set_data:
+            self.set_data(*self._made)
+
+    def update_from(self, other):
+        """Takes the look of another line, or of a shape or a collection as far as it has the same things."""
+        if isinstance(other, Line2D) and (self._index is None) == (other._index is None):
+            return self._look_like(other)
+        for name, of in (("color", "edgecolor"), ("linewidth", "linewidth"), ("linestyle", "linestyle")):
+            get = getattr(other, f"get_{name}", None) or getattr(other, f"get_{of}", None)
+            if get is not None:
+                found = get()
+                if name == "linestyle" and isinstance(found, list):  # of a collection
+                    found = "-" if found[0][1] is None else found[0]
+                elif hasattr(found, "tolist"):
+                    found = found.tolist()
+                    found = found[0] if found else None
+                if found is not None:
+                    self.set(**{name: found})
+        if isinstance(other, Line2D):
+            for name in ("marker", "markersize", "markerfacecolor", "markeredgecolor", "markeredgewidth", "fillstyle"):
+                found = getattr(other, f"get_{name}")()
+                if found is not None:
+                    self.set(**{name: found})
 
     def _put_all(self, given):
         if not given.pop("antialiased", True):
             raise NotImplementedError("vizers draws all edges smooth")
-        solid = given.get("dash") in (None, "-", "solid")
-        ends = {given.pop("solid", None) if solid else None, given.pop("dashed", None) if not solid else None} - {None}
-        for other in ("solid", "dashed"):
-            given.pop(other, None)
-        if ends:
-            (end,) = ends
-            if end not in ("round", "butt", "miter"):
-                raise NotImplementedError(f"vizers has lines that end 'round' or 'butt', not {end!r}")
-            given["round"] = end == "round"
-        if "hollow" in given:
-            if given["hollow"] not in ("full", "none"):
-                raise NotImplementedError("vizers has markers with fillstyle='full' or 'none'")
-            given["hollow"] = given["hollow"] == "none"
+        if "dashes" in given:
+            lengths = given.pop("dashes")
+            lengths = [] if lengths is None or None in tuple(lengths) else [float(v) for v in lengths]
+            given["dash"] = lengths or "-"
+        for end in ("solid_cap", "solid_join", "dashed_cap", "dashed_join"):
+            if end in given:
+                self.__dict__.setdefault("_ends", {})[end] = given[end] = str(getattr(given[end], "value", given[end]))
+        filled = given.pop("hollow", getattr(given.get("marker"), "_fillstyle", None))
+        if filled is not None:
+            self._fillstyle = filled
+            given["hollow"] = filled == "none"
+            given["half"] = None if filled in ("full", "none") else filled
+            if hasattr(given.get("marker"), "_fillstyle"):  # it is cut already
+                del given["half"]
+        if "marker" in given:
+            self._marker = given["marker"]
+        if "other" in given:
+            self._other = given["other"]
         if given.get("marker") in ("", " ", "None", "none"):
             del given["marker"]
         if "every" in given:
@@ -162,11 +251,19 @@ class Line2D(LineState, Artist):
             given["steps"] = {"default": None, "steps": "pre"}.get(given["steps"], given["steps"][6:])
         super()._put_all(given)
 
+    def _enter(self, chart):
+        """Has the core of a chart make it, and gives its number there."""
+        return chart.figure._core.line(chart._index, *self._made)
+
     def set_data(self, x, y):
-        self._put("data", (numbers(x), numbers(y)))
+        if self._index is None:
+            self._made = numbers(x), numbers(y)
+        else:
+            self._put("data", (numbers(x), numbers(y)))
 
     def get_data(self):
-        x, y = self.figure._core.data(self.axes._index, self._index)
+        core, *home = self._home()
+        x, y = core.data(*home)
         return numbers(x), numbers(y)
 
     def get_xdata(self):
@@ -198,7 +295,7 @@ class Line2D(LineState, Artist):
         self.set(marker=marker)
 
 
-_SHADES = {"cmap": "map", "norm": "norm", "vmin": "vmin", "vmax": "vmax"}
+_SHADES = {"cmap": "map", "norm": "norm", "vmin": "vmin", "vmax": "vmax", "colorizer": "colorizer"}
 
 
 def _shades(given):
@@ -232,11 +329,18 @@ class ScalarMappable(Artist):
             self._mapped = True
 
     def _put_all(self, given):
+        shared = given.pop("colorizer", None)
+        if shared is not None:
+            if any(given.get(k) is not None for k in ("map", "norm", "vmin", "vmax")):
+                raise ValueError("a colorizer has the map and the norm already")
+            shared._users.add(self)
+            given = {"norm": shared.norm, "map": shared.cmap} | {k: v for k, v in given.items() if v is not None}
+            self._colorizer = shared
         norm = given.get("norm")
         super()._put_all(_shades(given))
         if isinstance(norm, str):
             norm = named_norm(norm)
-        if isinstance(norm, Normalize) and self.axes is not None:
+        if isinstance(norm, Normalize) and self._index is not None:
             self._use(norm)
             norm._fill(*self.get_clim())
         elif "norm" in given:  # new limits for the same kind of norm
@@ -254,23 +358,46 @@ class ScalarMappable(Artist):
 
     def _follow(self, norm):
         """Takes a norm of its own after that has changed."""
-        if self.axes is not None:
+        if self._index is not None:
             self._put("norm", norm_parts(norm, None, None))
 
     def remove(self):
+        kept = None
+        if self._mapped:  # a colour bar may still be made for it
+            norm = copy.copy(self.norm)
+            object.__setattr__(norm, "_users", ())
+            norm._fill(*self.get_clim())
+            kept = Free(norm, self.get_cmap())
         self._leave()
         super().remove()
+        self._kept = kept
+
+    _kept = None
 
     def _shaded(self, name):
-        if self.axes is None:
-            raise RuntimeError("this is in no chart yet: add it to one before you ask")
-        return getattr(self.figure._core, name)(self.axes._index, self._index)
+        core, *home = self._home()
+        return getattr(core, name)(*home)
+
+    _colorizer = None
+
+    @property
+    def colorizer(self):
+        """The norm and the map that it is drawn with, for others to share: `ax.imshow(data, colorizer=image.colorizer)`."""
+        from .colorizer import Colorizer
+
+        if self._colorizer is None:
+            self._colorizer = Colorizer(self.get_cmap(), self.norm)
+            self._colorizer._users.add(self)
+        return self._colorizer
 
     def set_cmap(self, cmap):
         self.set(cmap=cmap)
 
     def get_cmap(self):
-        return self._shaded("color_map")
+        """Its map. What is set on that is drawn too: `image.cmap.set_bad("0.8")`."""
+        found = self._shaded("color_map")
+        found._tell(lambda cmap: self.set(cmap=cmap))
+        return found
 
     cmap = property(get_cmap, set_cmap)
 
@@ -300,7 +427,10 @@ class ScalarMappable(Artist):
         found, columns = self._shaded("color_numbers")
         if found is None:
             return None
-        return numbers(found) if columns is None else numbers(found).reshape(len(found) // columns, columns)
+        found = numbers(found).astype(int) if self._whole else numbers(found)
+        return found if columns is None else found.reshape(len(found) // columns, columns)
+
+    _whole = False  # whether they came as whole numbers
 
     def autoscale(self):
         """Takes the limits of its colours from its numbers."""
@@ -328,8 +458,14 @@ class PathCollection(PointsState, ScalarMappable):
         "edgecolor": "edge",
         "linewidth": "edge_width",
         "marker": "marker",
+        "hatch": "hatch",
+        "hatchcolor": "hatch_color",
+        "urls": "links",
     }
     _mapped = False
+
+    def _put_all(self, given):
+        super()._put_all(_edges(given))
 
     def set_array(self, data):
         """A number for each point that gives its colour."""
@@ -403,11 +539,23 @@ def scatter_look(n, s, c, marker, given):
         only("scatter with colours that are not numbers", [k for k in given if k in _SHADES and given[k] is not None])
         given = {"color": c} | given
     look = first | take("scatter", {"marker": marker} | given, PathCollection._keys)
-    if look.get("edge") == "face":
+    if isinstance(look.get("edge"), str) and look["edge"] == "face":
         del look["edge"]
     if s is not None:
         look["sizes"] = numbers(s) ** 0.5
     return look
+
+
+def _edges(given):
+    """Lines around things, where each has a colour or a width of its own."""
+    edge, width = given.get("edge"), given.get("edge_width")
+    each = None if edge is None else colors(edge)[1]
+    if each is not None or width is not None and many(width):
+        if edge is None:
+            raise NotImplementedError("widths for each edge need edgecolor too")
+        given["edges"] = (each or [given.pop("edge")], numbers(1.0 if width is None else width))
+        given.pop("edge", None), given.pop("edge_width", None)
+    return given
 
 
 class Rectangle:
@@ -463,18 +611,15 @@ class BarContainer(CollectionState, Artist):
         "edgecolor": "edge",
         "linewidth": "edge_width",
         "linestyle": "dash",
+        "fill": "hollow",
         "hatch": "hatch",
+        "hatchcolor": "hatch_color",
     }
 
     def _put_all(self, given):
-        edge, width = given.get("edge"), given.get("edge_width")
-        each = None if edge is None else colors(edge)[1]
-        if each is not None or width is not None and many(width):
-            if edge is None:
-                raise NotImplementedError("widths for the edges of bars need edgecolor too")
-            given["edges"] = (each or [given.pop("edge")], numbers(1.0 if width is None else width))
-            given.pop("edge", None), given.pop("edge_width", None)
-        super()._put_all(given)
+        if "hollow" in given:
+            given["hollow"] = not given["hollow"]
+        super()._put_all(_edges(given))
 
     def get_heights(self):
         return numbers(self.figure._core.data(self.axes._index, self._index)[1])

@@ -237,7 +237,7 @@ def test_ways_to_ask_for_space():
     assert all(hasattr(ax, "plot_surface") and isinstance(ax, plt.Axes) for ax in made)
     assert not hasattr(plt.figure().add_subplot(), "plot_surface")
     with pytest.raises(ValueError, match="projection"):
-        plt.figure().add_subplot(projection="hammer")
+        plt.figure().add_subplot(projection="globe")
     plt.close("all")
 
 

@@ -36,6 +36,11 @@ Figure ──layout──▶ Scene ──backend──▶ PDF, SVG, EPS, PNG, JP
   in other units has a `Warp` in place of data.
 - A polar chart is a `View`. `Space` bends points, and what is straight between two of them only in the data goes through
   `chart.outline`, which puts points between.
+- A `Projection` in `plane.rs` is a chart whose `x` and `y` go through a `Transform` together: the maps of a `Globe`, or one of your own. It
+  says what part of the picture is seen, the line around it and where the numbers stand, and `layout/globe.rs` draws the grid.
+- `Rail`s in `rail.rs` are axes along lines of their own, in place of the usual ones: along a side, through the chart at a value, or along a
+  curve. `layout/rails.rs` finds their marks and words, and `Curves` is a grid that has its own coordinates under the data.
+- `figure.lay_through` puts a chart over another one whose data goes through a transform to the numbers of that one.
 
 ## 3D
 
@@ -68,7 +73,8 @@ paint over the seams between them, so these can be seen as fine lines.
 
 Charts are in cells of grids, at places of their own, or over other charts: `axes::Site`. A `Subfigure` is a grid within a cell. `layout::measure`
 finds how much room each chart needs for its words, gives the lines of each grid the room of all charts beside them, and does it three
-times, since what fits depends on the size. `layout::bars` then adds the room of colour bars that are beside several charts.
+times, since what fits depends on the size. A `Divider` has rows and columns in inches, in parts of a chart or of what is free; `layout/divided.rs`
+finds them so that charts with an aspect and their neighbours fit, and an `Anchored` chart is as large as it says in a corner of another one. `layout::bars` then adds the room of colour bars that are beside several charts.
 
 ## Files
 
@@ -113,11 +119,15 @@ Not there: WebP, which no presentation program takes as a moving picture, and an
 
 `text` turns words into outlines, and a word is anything that a person reads: a title, a number, a formula. Formulas are parsed by
 `text::parse`, which knows the names of matplotlib's `mathtext`, and set by `text::formula` with the rules and the numbers of TeX
-that are in the `MATH` table of the font. Letters are of Inter, so that they go with the words beside them, and signs are of Noto
-Sans Math. There is no way around it: who writes words gets formulas.
+that are in the `MATH` table of the font. Letters are those of the words beside them, and signs are of Noto Sans Math, or of STIX Two
+Math beside letters with serifs. There is no way around it: who writes words gets formulas.
 
 Words that look for a place ask every artist for its `obstacles`, and take the first of some places about their point that covers
 least. They are placed one after another, each as an obstacle to the next.
+
+A `Family` is a small number for a list of fonts, so that a `Cut` can be copied: `text::fonts` keeps what was asked for. Its first
+three are general ones, and a style can say what they are. A `Face` is one font that was read, and stays until the program ends.
+`text::system` looks through the folders of the computer only when somebody names a font that is not built in.
 
 ## Styles
 
@@ -128,4 +138,5 @@ value of the same struct; what it needs beyond today's fields becomes a field th
 ## Why it is not built on ...
 
 - **A GPU.** Charts are saved far more often than they are turned by hand, a window draws them fast enough without one, and a GPU is missing on servers and in CI.
-- **The system's fonts.** The same chart has to look the same everywhere, so Inter is built in, and goes into a PDF with it.
+- **The system's fonts.** The same chart has to look the same everywhere, so Inter, a font with serifs and one of even width are built in,
+  and go into a PDF with it. Only a font that is asked for by its own name comes from the computer.

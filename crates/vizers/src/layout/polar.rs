@@ -1,13 +1,12 @@
 //! The circles, the spokes and the words of a polar chart.
 
-use super::draw::{Chart, write_turned};
+use super::draw::{Chart, halo, write_turned};
 use super::limits::Limits;
 use super::measure::{Plot, Tick};
 use crate::color::Color;
 use crate::geom::{Path, Point, Rect};
 use crate::scene::{Shape, Stroke};
 use crate::space::{Disc, Polar, Space};
-use crate::style::Dash;
 use crate::text::{CAP, LINE, Line};
 
 /// Between the circle and the angles around it.
@@ -154,7 +153,6 @@ impl Chart<'_> {
             let Some(color) = self.style.grid.or(faint) else {
                 continue;
             };
-            let mut path = Path::new();
             let line = |path: &mut Path, unit: f64| {
                 path.extend(if i == 0 {
                     Path::segment(disc.at(unit, 0.0), disc.at(unit, 1.0))
@@ -162,22 +160,15 @@ impl Chart<'_> {
                     disc.arc(0.0, 1.0, unit)
                 });
             };
-            if axis.grid.unwrap_or(!covered) {
-                let inside = self.m.ticks[i].iter().filter(|t| i == 0 || t.unit > 1e-9);
+            let rows = [
+                (&self.m.minor[i], axis.minor_grid),
+                (&self.m.ticks[i], axis.grid.unwrap_or(!covered)),
+            ];
+            for ((ticks, wanted), look) in rows.into_iter().zip(axis.grid_look.iter().rev()) {
+                let mut path = Path::new();
+                let inside = ticks.iter().filter(|t| wanted && (i == 0 || t.unit > 1e-9));
                 inside.for_each(|t| line(&mut path, t.unit));
-            }
-            if axis.minor_grid {
-                self.m.minor[i].iter().for_each(|t| line(&mut path, t.unit));
-            }
-            if !path.is_empty() {
-                let (width, dash) = (self.style.grid_width, &self.style.grid_dash);
-                if width > 0.0 && *dash != Dash::None {
-                    let line = Stroke {
-                        dash: dash.lengths(width),
-                        ..Stroke::solid(color, width)
-                    };
-                    out.push(Shape::stroked(path, line));
-                }
+                look.draw(out, path, None, self.style, (color, 1.0));
             }
         }
     }
@@ -188,6 +179,7 @@ impl Chart<'_> {
         let shown = edge.shown.unwrap_or(self.style.axis_line && !covered);
         let color = edge
             .color
+            .map(|c| self.style.color(c))
             .or(self.style.frame.color)
             .unwrap_or(self.style.muted);
         let stroke = Stroke::solid(color, edge.width.unwrap_or(self.style.frame.width));
@@ -209,19 +201,8 @@ impl Chart<'_> {
         for word in numbers(disc, polar, self.limits, &m.ticks[1], sizes[1]) {
             let before = out.len();
             put(out, &word, sizes[1], self.number_color(1));
-            if let (true, Some(shape)) = (inside, out.get(before).cloned()) {
-                // They stand on the data, so they bring a little of the slide with them.
-                let halo = Stroke {
-                    round: true,
-                    ..Stroke::solid(self.style.paper.fade(0.85), 3.0)
-                };
-                let behind = Shape {
-                    fill: None,
-                    stroke: Some(halo),
-                    text: None,
-                    ..shape
-                };
-                out.insert(before, behind);
+            if inside && out.len() > before {
+                out.insert(before, halo(&out[before], self.style));
             }
         }
         let size = self.style.text_size;

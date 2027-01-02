@@ -556,10 +556,7 @@ plt.box(False); plt.gca().set_box_aspect(1)
 }  # fmt: skip
 
 NOT_YET = {
-    "a filled half": "plt.plot(x, x, 'o', fillstyle='left')",
-    "a sketch": "plt.plot(x, x, marker='$a$')",
     "vertices of a table": "plt.table([['a']], edges='BRTL')",
-    "serifs": "plt.rcParams['font.family'] = 'serif'; plt.plot(x, x)",
 }
 
 

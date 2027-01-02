@@ -1,4 +1,11 @@
-//! Points joined to triangles, and contours of values on them.
+//! Points joined to triangles, contours of values on them, and what lies between the values.
+
+mod finder;
+mod finer;
+mod heights;
+
+pub use finder::TriangleFinder;
+pub use heights::{Heights, Slopes};
 
 use crate::contour::{Field, Stop, cut_ring, ring_pieces};
 use crate::error::{Error, Result};
@@ -98,6 +105,11 @@ impl Triangles {
         all.sort_unstable();
         all.dedup();
         all
+    }
+
+    /// What finds the triangle of a point.
+    pub fn finder(&self) -> TriangleFinder {
+        TriangleFinder::new(self)
     }
 
     /// The triangle beyond each side: after the first corner, the second and the third.

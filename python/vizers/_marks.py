@@ -12,6 +12,7 @@ _FACE = {
     "linewidth": "edge_width",
     "linestyle": "dash",
     "hatch": "hatch",
+    "hatchcolor": "hatch_color",
 }
 
 
@@ -145,7 +146,9 @@ class Cell:
     set_color = set_facecolor
 
     def set_text_props(self, **given):
-        for key, value in take("a cell", given, FONT | {"ha": "align", "horizontalalignment": "align"}).items():
+        for key, value in take(
+            "a cell", _one_name(given), FONT | {"ha": "align", "horizontalalignment": "align"}
+        ).items():
             self._put(key, value)
 
 
@@ -283,7 +286,10 @@ class Marking:
         look = take("broken_barh", given, Polygon._keys)
         if align not in ("bottom", "center", "top"):
             raise ValueError("align is 'bottom', 'center' or 'top'")
-        y, high = (float(v) for v in yrange)
+        y, high = yrange
+        if isinstance(y, str):
+            (y,) = self.figure._core.name_places(self._index, 1, [y])
+        y, high = number(y), number(high)
         y -= {"bottom": 0.0, "center": high / 2, "top": high}[align]
         xranges = [tuple(piece) for piece in xranges]
         self._dated(0, [x for x, _ in xranges])
@@ -301,6 +307,7 @@ class Marking:
         head_width=None,
         head_length=None,
         length_includes_head=False,
+        shape="full",
         **given,
     ):
         """An arrow from a point, so far across and up. Its sizes are in units of the axes, as in matplotlib; without them it is
@@ -310,6 +317,9 @@ class Marking:
             width = 0.001 if width is None else float(width)
             head = 3 * width if head_width is None else float(head_width)
             look["sizes"] = (width, head, 1.5 * head if head_length is None else float(head_length))
+        if shape != "full" and "sizes" not in look:
+            raise NotImplementedError("half an arrow has sizes: give width, head_width or head_length")
+        look["half"] = shape
         look["head_inside"] = bool(length_includes_head)
         index = self.figure._core.pointer(self._index, *self._point(x, y), number(dx), number(dy))
         return self._add(FancyArrow, index, look)
@@ -324,7 +334,7 @@ class Marking:
             raise TypeError("bar_label takes what bar, barh or hist gave")
         if label_type not in ("edge", "center"):
             raise ValueError("label_type is 'edge' or 'center'")
-        options = take("bar_label", given, FONT | {"rotation": "turn"})
+        options = take("bar_label", _one_name(given), FONT | {"rotation": "turn"})
         options["on_bars"] = label_type == "center"
         core, at = container.figure._core, (container.axes._index, container._index)
         words = None if labels is None else [None if v is None else str(v) for v in labels]
@@ -427,7 +437,7 @@ class Marking:
     ):
         """An arrow beside the chart that says how long one of size `U` is. The chart makes room for it."""
         only("quiverkey", rest)
-        options = take("fontproperties", fontproperties or {}, FONT)
+        options = take("fontproperties", _one_name({"font": fontproperties}), FONT)
         options |= {"at": (float(X), float(Y)), "of": coordinates, "angle": float(angle), "side": labelpos}
         if labelsep is not None:
             options["gap"] = 72.0 * float(labelsep)

@@ -8,6 +8,8 @@ pub enum Error {
     Value(String),
     /// Something that matplotlib has and vizers does not.
     Lacking(String),
+    /// A font that is not on this computer.
+    NoFont(String),
     Io(std::io::Error),
 }
 
@@ -22,7 +24,9 @@ impl Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Value(message) | Self::Lacking(message) => f.write_str(message),
+            Self::Value(message) | Self::Lacking(message) | Self::NoFont(message) => {
+                f.write_str(message)
+            }
             Self::Io(e) => e.fmt(f),
         }
     }

@@ -217,9 +217,8 @@ def test_words_move_in_an_animation(style, tmp_path):
 @pytest.mark.parametrize(
     "code",
     [
-        "ax.text(0, 0, 'a', family='Comic Sans')",
-        "ax.text(0, 0, 'a', url='b')",
-        "ax.annotate('a', (0, 0), xycoords='polar')",
+        "ax.text(0, 0, 'a', nope='b')",
+        "ax.annotate('a', (0, 0), xycoords='nope')",
         "ax.annotate('a', (0, 0), xytext=(1, 1), arrowprops={'arrowstyle': 'nope'})",
         "ax.bar([1], [1], hatch='q')",
         "ax.axhline(1, nope=2)",
@@ -231,8 +230,8 @@ def test_words_move_in_an_animation(style, tmp_path):
         "ax.bar_label(ax.bar([1, 2], [1, 2]), padding=[1, 2, 3])",
         "ax.table([['a', 'b'], ['c']])",
         "ax.table([['a']], colLabels=['b', 'c'])",
-        "ax.plot([1], markevery=.1)",
-        "ax.legend(shadow=True)",
+        "ax.plot([1], markevery=-.1)",
+        "ax.legend(shadow={'nope': 1})",
         "ax.set_title('a', fontsize='huge')",
         "ax.set_title('a', fontsize=-1)",
     ],

@@ -225,7 +225,7 @@ def test_what_vizers_does_not_take_is_said():
     _, ax = plt.subplots()
     line = ax.plot([1, 2], [1, 2])[0]
     for wrong, kind in {
-        lambda: line.set_markevery(0.1): NotImplementedError,
+        lambda: line.set_markevery(-0.1): ValueError,
         lambda: line.set_markevery(0): ValueError,
         lambda: ax.set_prop_cycle(hatch=["/"]): NotImplementedError,
         lambda: ax.set_axisbelow("line"): NotImplementedError,
@@ -233,7 +233,7 @@ def test_what_vizers_does_not_take_is_said():
         lambda: ax.add_line(line): ValueError,
         lambda: ax.sharex(plt.figure().add_subplot()): ValueError,
         lambda: patches.Rectangle((0, 0), 1, 1, capstyle="round"): TypeError,
-        lambda: lines.Line2D([0, 1], [0]).get_color(): RuntimeError,
+        lambda: lines.Line2D([0, 1], [0]).get_color(): ValueError,
         lambda: ax.add_line(lines.Line2D([0, 1], [0])): ValueError,
         lambda: ax.imshow([[1, 9]], norm=colors.FuncNorm((lambda v: (v - 5) ** 2, None))): ValueError,
         lambda: colors.rgb_to_hsv([0, 128, 255]): ValueError,

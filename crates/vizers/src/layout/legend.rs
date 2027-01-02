@@ -3,6 +3,8 @@
 use super::draw::{Chart, write};
 use crate::artists::{Artist, ink_on};
 use crate::axes::{Align, Axes};
+use crate::color::Paint;
+use crate::effects;
 use crate::figure::Figure;
 use crate::geom::{Path, Point, Rect};
 use crate::legend::{Legend, Sample, Spacing};
@@ -15,6 +17,7 @@ struct Entry {
     line: text::Line,
     sample: Sample,
     handle: f64,
+    color: Option<Paint>,
     /// Where its baseline begins, from the left top corner of the legend.
     at: Point,
 }
@@ -25,7 +28,10 @@ pub struct Block {
     title: Option<(text::Line, Point)>,
     pub w: f64,
     pub h: f64,
+    /// Of its letters.
     size: f64,
+    /// Of a sample.
+    high: f64,
     /// Between a sample and its name.
     beside: f64,
 }
@@ -95,29 +101,85 @@ fn artist<'a>(sample: &'a Sample, axes: &'a Axes, all: &'a [Axes]) -> Option<&'a
         Sample::Artist(i) => axes.artists.get(*i),
         Sample::Of(k, i) => all.get(*k)?.artists.get(*i),
         Sample::Own(own) => Some(own),
+        Sample::Several { .. } | Sample::Sheet(..) => None,
     }
     .map(|a| &**a)
+}
+
+/// How wide a sample is for text of this size. `None` for one of something that is not there.
+fn width_of(sample: &Sample, axes: &Axes, all: &[Axes], size: f64) -> Option<f64> {
+    match sample {
+        Sample::Several {
+            samples,
+            pieces,
+            apart,
+        } => {
+            let each = samples.iter().filter_map(|s| width_of(s, axes, all, size));
+            let n = (*pieces).max(1) as f64;
+            Some(each.reduce(f64::max)? * n + apart * size * (n - 1.0))
+        }
+        Sample::Sheet(..) => Some(2.0 * size),
+        one => Some(artist(one, axes, all)?.sample_width(size)),
+    }
+}
+
+/// Draws a sample into `area`, for text of this size.
+fn draw_sample(
+    sample: &Sample,
+    chart: &Chart,
+    all: &[Axes],
+    area: Rect,
+    size: f64,
+    out: &mut Vec<Shape>,
+) {
+    match sample {
+        Sample::Several {
+            samples,
+            pieces,
+            apart,
+        } => {
+            let n = (*pieces).max(1);
+            let apart = apart * size;
+            let wide = (area.w - apart * (n as f64 - 1.0)) / n as f64;
+            for (i, sample) in samples.iter().enumerate() {
+                let x = area.x + (i % n) as f64 * (wide + apart);
+                let piece = Rect { x, w: wide, ..area };
+                draw_sample(sample, chart, all, piece, size, out);
+            }
+        }
+        Sample::Sheet(of, artists) => {
+            let shapes = chart.beside(*of).map(|chart| chart.on_sheet(artists));
+            let (x, y) = (area.x, area.bottom());
+            let shapes = shapes.into_iter().flatten();
+            out.extend(shapes.map(|shape| shape.shifted(x, y)));
+        }
+        one => {
+            if let Some(artist) = artist(one, chart.ax, all) {
+                let drawn = out.len();
+                artist.sample(chart, area, out);
+                effects::over(out, drawn, &artist.common().effects);
+            }
+        }
+    }
 }
 
 impl Block {
     /// Names in rows that are no wider than `width`, or in columns if so many are asked for.
     pub fn new(
         legend: &Legend,
-        mut names: Vec<(String, Sample)>,
+        names: Vec<(String, Sample)>,
         axes: &Axes,
         all: &[Axes],
         style: &Style,
         width: Option<f64>,
     ) -> Option<Self> {
-        if legend.reversed {
-            names.reverse();
-        }
         let font = legend.font.over(&style.fonts.legend);
         let size = font.points(style.text_size, style);
         let Spacing {
             rows,
             columns,
             sample,
+            high,
             beside,
             around,
         } = legend.spacing;
@@ -126,16 +188,21 @@ impl Block {
         let beside = beside.map_or(7.0, |b| b * size);
         let mut entries: Vec<Entry> = names
             .into_iter()
-            .filter_map(|(label, of)| {
-                let usual = artist(&of, axes, all)?.sample_width(size);
+            .enumerate()
+            .filter_map(|(i, (label, of))| {
+                let usual = width_of(&of, axes, all, size)?;
                 Some(Entry {
                     line: font.line(&label, size, Weight::Regular, style),
                     handle: sample.map_or(usual, |s| s * size),
+                    color: legend.colors.get(i).copied(),
                     sample: of,
                     at: Point::default(),
                 })
             })
             .collect();
+        if legend.reversed {
+            entries.reverse();
+        }
         if entries.is_empty() {
             return None;
         }
@@ -205,6 +272,9 @@ impl Block {
                 row.iter().map(|&i| f(&entries[i].line)).fold(0.0, f64::max)
             };
             let (rise, fall) = (of_row(|l| l.rise), of_row(|l| l.fall));
+            // High samples go as far over the words as under them.
+            let more = high.map_or(0.0, |h| ((h * size - rise - fall) / 2.0).max(0.0));
+            let (rise, fall) = (rise + more, fall + more);
             for &i in row {
                 entries[i].at.y = y + rise;
             }
@@ -224,6 +294,7 @@ impl Block {
             w: right + pad,
             h: bottom + pad,
             size,
+            high: high.unwrap_or(text::CAP) * size,
             beside,
         })
     }
@@ -253,16 +324,23 @@ impl Block {
                 .opacity
                 .or(usual.opacity)
                 .unwrap_or(if own.is_some() { 1.0 } else { 0.85 });
+            let frame = Rect::new(at.x, at.y, self.w, self.h);
+            if let Some(shadow) = legend.shadow {
+                let [right, up] = shadow.by;
+                let under = Rect::new(frame.x + right, frame.y - up, frame.w, frame.h);
+                let color = shadow.color.map_or(style.ink, |paint| style.color(paint));
+                let color = color.fade(shadow.alpha);
+                out.push(Shape::filled(Path::rect(under), color));
+            }
+            let drawn = out.len();
             out.push(Shape {
                 stroke: edge.map(|c| Stroke {
                     round: true,
                     ..Stroke::solid(c, 1.0)
                 }),
-                ..Shape::filled(
-                    Path::rect(Rect::new(at.x, at.y, self.w, self.h)),
-                    fill.fade(opacity),
-                )
+                ..Shape::filled(Path::rect(frame), fill.fade(opacity))
             });
+            effects::over(out, drawn, &legend.effects);
         }
         if let Some((line, from)) = &self.title {
             let color = legend
@@ -277,16 +355,15 @@ impl Block {
                 color,
             );
         }
-        let high = text::CAP * self.size;
+        let high = self.high;
         for entry in &self.entries {
             let p = Point::new(at.x + entry.at.x, at.y + entry.at.y);
             // Beside the middle of a name with several lines.
             let middle = p.y - entry.line.middle();
-            if let Some(artist) = artist(&entry.sample, chart.ax, all) {
-                let area = Rect::new(p.x, middle - high / 2.0, entry.handle, high);
-                artist.sample(chart, area, out);
-            }
-            let color = legend.font.over(&style.fonts.legend).paint(ink, style);
+            let area = Rect::new(p.x, middle - high / 2.0, entry.handle, high);
+            draw_sample(&entry.sample, chart, all, area, self.size, out);
+            let usual = || legend.font.over(&style.fonts.legend).paint(ink, style);
+            let color = entry.color.map_or_else(usual, |c| style.color(c));
             let from = Point::new(p.x + entry.handle + self.beside, p.y);
             write(out, &entry.line, from, 0.0, color);
         }
@@ -319,6 +396,11 @@ impl Block {
     /// The room that it needs left of the charts, above, right of and below them, if it does not lie on them.
     pub fn sides(&self, legend: &Legend, size: f64) -> [f64; 4] {
         let (wide, high) = (self.w + 1.3 * size, self.h + 0.9 * size);
+        if let (Some(edge), None) = (legend.outside, legend.anchor) {
+            let mut sides = [0.0; 4];
+            sides[edge.index()] = if edge.is_upright() { wide } else { high };
+            return sides;
+        }
         match (legend.inside, legend.anchor) {
             (None, _) | (Some((Align::Center, Align::Left)), None) => [0.0, high, 0.0, 0.0],
             (Some((Align::Right, Align::Center)), None) => [0.0, 0.0, wide, 0.0],
@@ -405,6 +487,19 @@ pub fn inside<'a>(
     let block = Block::new(legend, names, &figure.axes[i], &figure.axes, style, None)?;
     let at = block.place(legend, Rect::new(0.0, 0.0, w, h), style.text_size);
     Some((legend, block, at))
+}
+
+/// A legend that a chart has besides its first one, and where its left top corner is from that of the chart.
+pub fn alone(
+    legend: &Legend,
+    axes: &Axes,
+    all: &[Axes],
+    style: &Style,
+    (w, h): (f64, f64),
+) -> Option<(Block, Point)> {
+    let block = Block::new(legend, of_axes(legend, axes), axes, all, style, None)?;
+    let at = block.place(legend, Rect::new(0.0, 0.0, w, h), style.text_size);
+    Some((block, at))
 }
 
 /// Room under a legend that stands above a chart, in sizes of its text.

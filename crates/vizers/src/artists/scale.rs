@@ -262,7 +262,10 @@ impl Shades {
         let mut each_alone = false;
         let at: Vec<f64> = match (&bar.ticks, filling, self.fitted.spread()) {
             (Some(at), ..) => at.clone(),
-            (None, Filling::Steps { edges, .. }, _) => thin(edges),
+            (None, Filling::Steps { edges, .. }, spread) => {
+                each_alone = matches!(spread, Spread::Log | Spread::SymLog { .. });
+                thin(edges)
+            }
             (None, Filling::Lines(lines), _) => {
                 thin(&lines.iter().map(|l| l.0).collect::<Vec<_>>())
             }
