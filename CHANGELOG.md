@@ -65,6 +65,10 @@ All notable changes to this project will be documented in this file.
 - 27 more colour maps, among them `tab10`, `Set2`, `coolwarm` and `twilight`, and names of colours in groups.
 - `docs/matplotlib.toml`: every public name of matplotlib, with what vizers has of it, checked by a test.
 - `data=`, with the names of columns of a table in place of the columns, in all functions that have it in matplotlib.
+- Charts of tables in one line: `df.vizers.line("month", "sold", by="city")` for polars, lazy or not, and for pandas, and
+  `df.vizers().line("month", "sold")?.by("city")?` in Rust, for `Columns` and with the feature `polars` for a `DataFrame`.
+- `pd.options.plotting.backend = "vizers"`: all kinds of `df.plot`, `df.hist` and `df.boxplot` are drawn by vizers.
+- `data=` takes a LazyFrame and runs one query for the columns that are needed, and expressions of polars.
 
 ### Changed
 
@@ -72,6 +76,8 @@ All notable changes to this project will be documented in this file.
 - An axis that is turned round with `invert_xaxis` goes on following the data.
 - A series with a colour for each of its marks takes no colour from the cycle, as in matplotlib.
 - An install from source takes half as long: 114 seconds in place of 206 on a machine with 4 processors. The library is 3 MB larger.
+- Columns of polars are read from their own memory: in a million rows, dates in 11 milliseconds in place of 600, and columns with
+  gaps in 11 in place of 90.
 - Norms can be called, and `vizers.colors.Colormap` is the map of the core.
 
 ### Fixed
@@ -83,4 +89,5 @@ All notable changes to this project will be documented in this file.
 - `plot(x, y, "steelblue")`: a format may be the name of a colour.
 - Masks of `numers.ma` and `numpy.ma`, and in Rust a `None` among `Option`s, are gaps in all charts. They were drawn before as if
   nothing was hidden.
-- Columns of polars with names, dates and gaps.
+- Columns of polars with names, dates and gaps, and names that are missing.
+- A whole DataFrame of polars in `plot` and its like is drawn by columns. It was drawn by rows.

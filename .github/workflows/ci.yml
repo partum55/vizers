@@ -10,6 +10,7 @@ on:
       - "tests/**"
       - "docs/gallery.py"
       - "docs/gallery_axes.py"
+      - "docs/gallery_tables.py"
       - "docs/matplotlib.toml"
       - "Cargo.*"
       - "pyproject.toml"
@@ -46,6 +47,11 @@ jobs:
       - name: Arrays of numers, and dates of chrono
         if: runner.os == 'Linux'
         run: cargo test -p vizers --features numers,chrono --test charts --test axes
+      - name: Tables of polars
+        if: runner.os == 'Linux'
+        run: >-
+          cargo test -p vizers --test polars --features
+          polars,polars-core/dtype-u8,polars-core/dtype-decimal,polars-core/dtype-date,polars-core/dtype-datetime,polars-core/dtype-duration,polars-core/dtype-categorical
 
   msrv:
     runs-on: ubuntu-latest
@@ -76,7 +82,7 @@ jobs:
       - name: Build
         run: |
           uv venv --python ${{ matrix.python }}
-          uv pip install maturin pytest pillow av "matplotlib==3.11.*" pandas polars ruff numers
+          uv pip install maturin pytest pillow av "matplotlib==3.11.*" pandas polars pyarrow scipy ruff numers
           uv run --no-sync maturin develop
       - name: Lints
         if: runner.os == 'Linux'

@@ -134,6 +134,20 @@ impl Axes {
         {
             return Err(Error::value("the groups are evenly apart"));
         }
+        self.bars_beside(places, series, between, gap, sideways)
+    }
+
+    /// The same for places that need not be evenly apart: the two that are nearest say how wide the bars are.
+    pub(crate) fn bars_beside(
+        &mut self,
+        places: &[f64],
+        series: &[Vec<f64>],
+        between: f64,
+        gap: f64,
+        sideways: bool,
+    ) -> Result<Range<usize>> {
+        let steps = places.windows(2).map(|p| p[1] - p[0]);
+        let step = steps.reduce(f64::min).unwrap_or(1.0);
         let n = series.len() as f64;
         let width = step / (n + (n - 1.0) * gap + between);
         self.settle();

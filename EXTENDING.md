@@ -102,7 +102,7 @@ of its kind. `tween.rs` has `mix`, `mix_all` and the three basic ones as example
 ## Checks
 
 ```bash
-uv venv && uv pip install maturin pytest pillow matplotlib numers ruff
+uv venv && uv pip install maturin pytest pillow matplotlib numers ruff pandas polars scipy
 source .venv/bin/activate && maturin develop
 cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test -p vizers
 python -m pytest -q && ruff check && ruff format --check

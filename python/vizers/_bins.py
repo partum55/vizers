@@ -6,7 +6,7 @@ import numers as nm
 
 from . import _vizers
 from ._artist import Artist, BarContainer, Line2D, ScalarMappable, only, take
-from ._data import colors, flat, many, numbers
+from ._data import collected, colors, flat, many, numbers
 from ._fields import AxesImage, QuadMesh, matrix
 from ._settings import rcParams
 from ._stats import _groups, _sideways, _table
@@ -391,10 +391,12 @@ class Bins:
     ):
         """Bars of several series side by side: lists of heights, a dict of them by name, or a table with a column for each."""
         look = take("grouped_bar", given, BarContainer._keys)
+        heights = collected(heights)
         if hasattr(heights, "columns") and hasattr(heights, "to_numpy"):
             labels = list(heights.columns) if labels is None else labels
-            tick_labels = list(heights.index) if tick_labels is None else tick_labels
-            heights = heights.to_numpy()
+            if hasattr(heights, "index"):  # a table of polars has none
+                tick_labels = list(heights.index) if tick_labels is None else tick_labels
+            heights = _table(heights)
         elif hasattr(heights, "keys"):
             if labels is not None:
                 raise ValueError("the names of a dict are the labels")

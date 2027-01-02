@@ -86,6 +86,43 @@ place by themselves:
 
 ![Notes with arrows, labels on bars, a formula, and names beside points](docs/assets/text-simple.png)
 
+## Tables of polars and pandas
+
+A chart of a table is one line. It takes the names of columns, `by=` gives each group its colour and its name in the legend, and
+the axes are named after the columns:
+
+```python
+import polars as pl
+import vizers
+
+df = pl.read_csv("sales.csv")
+df.vizers.line("month", "sold", by="city").savefig("sales.png")
+```
+
+```rust
+use vizers::Tabular; // with the feature `polars`
+
+df.vizers().line("month", "sold")?.by("city")?.save("sales.png")?;
+```
+
+![Nine charts of tables](docs/assets/tables-simple.png)
+
+- **Kinds:** `line`, `scatter`, `area`, `bar`, `barh`, `hist`, `boxplot`, `violinplot` and `pie`, with `stacked=`, `style=`, `title=`,
+  `ax=` and what the chart itself takes.
+- **Long or wide:** `by="city"` for a row per city, or `df.vizers.line("month", ["Kyiv", "Lviv"])` for a column per city.
+- **LazyFrame and expressions:** `lf.vizers.bar("month", pl.col("sold") / 1000, by="city")` runs one
+  query, for the columns of the chart only.
+- **polars' own `df.plot`** stays as it is.
+
+pandas has `df.vizers` too. And the code that you have already, `df.plot` with all its kinds, is drawn by vizers after one line:
+
+```python
+pd.options.plotting.backend = "vizers"
+df.plot.bar(x="month", stacked=True)
+```
+
+Columns of polars are read from their own memory, with neither NumPy nor pyarrow between.
+
 ## Axes
 
 Logarithmic axes, dates, a second axis and polar charts. An axis of dates writes the year once, legends of two charts over each
@@ -160,12 +197,12 @@ figure.save_as("dark.png", &Output::new().style(Style::dark()))?;
 
 | | Python | Rust |
 | --- | --- | --- |
-| Numbers | lists, tuples, ranges, generators, `array.array`; arrays of [numers](https://github.com/partum55/numers) and NumPy of any real type; columns of pandas and polars | vectors, slices and arrays of `f32`, `f64` and whole numbers; `&numers::Array` with the feature `numers` |
+| Numbers | lists, tuples, ranges, generators, `array.array`; arrays of [numers](https://github.com/partum55/numers) and NumPy of any real type; columns of pandas and polars | vectors, slices and arrays of `f32`, `f64` and whole numbers; `&numers::Array` with the feature `numers`; `&Series` and `&Column` of polars with the feature `polars` |
 | Gaps | `None`, NaN, NaT, `pandas.NA`, and what a mask hides: `numers.ma`, `numpy.ma` | NaN, and `None` among `Option`s |
 | Names | strings in any of these | `&str`, `String` |
 | Dates | `date`, `datetime` with time zones, `datetime64`, those of pandas and polars | `Date`, and those of chrono with the feature `chrono` |
 | Matrices | nested lists, arrays in two dimensions, a DataFrame | `Matrix`, nested vectors and arrays, `&numers::Array` |
-| Tables | `data=`: `ax.scatter("age", "income", data=df)` with a DataFrame, a dict or an array with fields | |
+| Tables | `df.vizers` of polars and pandas. `data=`: `ax.scatter("age", "income", data=df)` with a DataFrame, a LazyFrame, a dict or an array with fields | `Columns`, and a `DataFrame` with the feature `polars` |
 
 vizers itself needs only numers. NumPy, pandas and polars are taken if you have them, and not installed.
 

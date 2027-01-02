@@ -9,6 +9,7 @@ import shutil
 import subprocess
 
 import numpy as np
+import polars as pl
 import pytest
 
 import vizers.pyplot as plt
@@ -275,6 +276,44 @@ def surfaces():
     ax = fig.add_subplot(1, 2, 2, projection="3d")
     ax.plot_wireframe(at, at, z, rcount=10, ccount=5)
     ax.set_aspect("equal")
+    return fig
+
+
+@chart
+def tables():
+    n, cities = 24, ["Львів", "Київ", "Одеса"]
+    table = pl.DataFrame(
+        {
+            "день": [datetime.date(2026, 1, 1) + datetime.timedelta(days=i * 7 % n) for i in range(n)],
+            "місто": [cities[i * 5 % 3] for i in range(n)],
+            "місяць": [["січ", "лют", "бер"][i // 8] for i in range(n)],
+            "ціна": chance(n, 3.0),
+            "попит": chance(n, 8.0),
+            "свято": [i % 4 == 0 for i in range(n)],
+        }
+    ).vizers
+    sums = pl.DataFrame(
+        {
+            "місто": ["Львів", "Київ", "Львів", "Одеса"],
+            "рік": [2025, 2025, 2026, 2026],
+            "продажі": [3.0, 5.0, -2.0, 4.0],
+        },
+        schema_overrides={"місто": pl.Enum(["Київ", "Львів", "Одеса"])},
+    ).vizers
+    fig, axes = one(nrows=3, ncols=4)
+    at = iter(axes.flat)
+    table.line("день", "ціна", by="місто", ax=next(at))
+    table.line(y=["ціна", "попит"], ax=next(at))
+    table.scatter("ціна", "попит", by="свято", ax=next(at))
+    table.scatter("ціна", "попит", by="ціна", ax=next(at))
+    table.area("день", "ціна", by="місто", ax=next(at))
+    table.area("день", stacked=False, ax=next(at))
+    sums.bar("місто", "продажі", by="рік", title="Продажі", ax=next(at))
+    sums.barh("місто", "продажі", by="рік", stacked=True, ax=next(at))
+    table.hist("ціна", by="місто", bins=5, ax=next(at))
+    table.boxplot("місяць", "ціна", by="свято", ax=next(at))
+    table.violinplot(y="ціна", by="місто", ax=next(at))
+    table.hist("місто", by="місяць", color={"лют": "black"}, ax=next(at))
     return fig
 
 

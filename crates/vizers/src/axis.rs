@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use crate::axes::Align;
 use crate::calendar::{Calendar, Date, Words, Zone};
 use crate::color::Paint;
@@ -167,7 +169,14 @@ impl Axis {
     pub(crate) fn place(&mut self, data: Data) -> Vec<f64> {
         match data {
             Data::Numbers(v) => v,
-            Data::Names(names) => names.iter().map(|n| self.place_of(n)).collect(),
+            Data::Names(names) => {
+                // A long column has few names many times.
+                let mut known = HashMap::new();
+                let place = |name: String| {
+                    *(known.entry(name)).or_insert_with_key(|name| self.place_of(name))
+                };
+                names.into_iter().map(place).collect()
+            }
             Data::Dates(days, calendar) => {
                 if calendar.is_some() {
                     self.dates = calendar.map(|c| *c);

@@ -21,6 +21,7 @@ jpeg-encoder = "0.7"
 numers = { version = "2.3", optional = true }
 pdf-writer = "0.16"
 png = "0.18"
+polars-core = { version = "0.55", default-features = false, optional = true }
 rayon = "1.10"
 skrifa = "0.50"
 softbuffer = { version = "0.4", default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"], optional = true }
@@ -34,3 +35,5 @@ winit = { version = "0.30", default-features = false, features = ["rwh_06", "way
 window = ["dep:softbuffer", "dep:winit"]
 # `Date` from the types of the crate chrono.
 chrono = ["dep:chrono"]
+# `Data` from `&Series` and `&Column`, and charts of a `DataFrame`: `df.vizers().line("x", "y")?`. It is about 150 more crates.
+polars = ["dep:polars-core"]

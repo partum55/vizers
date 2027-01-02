@@ -24,6 +24,17 @@ Figure ──layout──▶ Scene ──backend──▶ PDF, SVG, EPS, PNG, JP
 | Window | `window` | `Viewer` is what keys and the mouse do to a figure, and needs no screen; `Screen` is the window itself. |
 | Animation | `animation`, `tween`, `easing` | A figure as a function of time, and what is between two states of one. |
 
+## Tables
+
+- `columns::Tabular` is what a chart asks of a table: the names of its columns, and each as `Data`. `Columns` and the `DataFrame` of
+  polars have it. Which rows belong together, which group has which colour, and what the axes are called is decided in
+  `columns`, once for both languages.
+- Python hands polars over as an Arrow stream, and `vizers-py/src/arrow.rs` reads the numbers from the memory of polars. It is the only
+  file with `unsafe`: the core forbids it, and the rest of `vizers-py` denies it. polars is not linked into the Python package.
+- In Rust polars is a feature, `data/polars.rs`, and nobody else builds it.
+- `python/vizers/_frames.py` puts `.vizers` on the frames of both libraries as soon as they are imported, and imports neither.
+  `_pandas.py` answers to `df.plot`: it turns the words of pandas into calls of charts.
+
 ## Axes
 
 - A `Scale` is two functions: from a number to its place and back. `Limits::unit` is the only one that calls them for a chart, so

@@ -1,7 +1,8 @@
 //! `vizers._vizers`: the Python face of the `vizers` core. It converts arguments; matplotlib's names are in Python.
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
 mod animation;
+mod arrow;
 mod artists;
 mod axes;
 mod bins;
@@ -16,6 +17,7 @@ mod space;
 mod state;
 mod stats;
 mod streams;
+mod tables;
 mod text;
 mod triangles;
 mod window;
@@ -377,8 +379,10 @@ fn _vizers(m: &Bound<'_, PyModule>) -> PyResult<()> {
     signals::register(m)?;
     space::register(m)?;
     state::register(m)?;
+    m.add_function(wrap_pyfunction!(arrow::read_arrow, m)?)?;
     m.add_function(wrap_pyfunction!(split_format, m)?)?;
     m.add_function(wrap_pyfunction!(pdf, m)?)?;
+    m.add_function(wrap_pyfunction!(stats::density, m)?)?;
     m.add_function(wrap_pyfunction!(axes::tick_values, m)?)?;
     m.add_function(wrap_pyfunction!(axes::written, m)?)?;
     m.add_function(wrap_pyfunction!(axes::scaled, m)?)?;
