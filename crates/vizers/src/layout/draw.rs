@@ -32,11 +32,12 @@ use crate::transform::{Affine, Boxes, Route, Seat, Stage, Transform};
 /// Everything within the edge of the page.
 fn within(figure: &Figure) -> Rect {
     let page = page_rect(figure);
+    let pad = figure.spacing.edge.unwrap_or(PAD);
     Rect::new(
-        PAD,
-        PAD,
-        (page.w - 2.0 * PAD).max(1.0),
-        (page.h - 2.0 * PAD).max(1.0),
+        pad,
+        pad,
+        (page.w - 2.0 * pad).max(1.0),
+        (page.h - 2.0 * pad).max(1.0),
     )
 }
 
@@ -264,8 +265,11 @@ pub fn scenes(pages: &[Page], style: &Style) -> Vec<Scene> {
                     // It lies over another one on purpose.
                     _ if chart.ax.over.is_some() => {}
                     Site::Inset(inset) => {
-                        let of = charts.get(inset.of).filter(|_| inset.marked);
-                        chart.over(of, &mut shapes);
+                        let of = charts.get(inset.of);
+                        // One that stands beside the chart has nothing under it.
+                        if inset.marked || of.is_none_or(|of| of.rect.overlaps(&chart.rect)) {
+                            chart.over(of.filter(|_| inset.marked), &mut shapes);
+                        }
                     }
                     Site::At(_) => {
                         let mut others = order[..i].iter().filter(|c| !c.ax.hidden);

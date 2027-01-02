@@ -240,7 +240,7 @@ impl Figure {
             return Err(Error::value("the figure has no such chart to lie over"));
         }
         let (view, panel) = (self.axes[of].view, self.axes[of].panel);
-        if view != View::Flat {
+        if matches!(view, View::Orbit(_)) {
             return Err(Error::value("a chart can't lie over one in space"));
         }
         let ax = self.add_axes(Site::Inset(Inset {
@@ -264,16 +264,31 @@ impl Figure {
 
     /// Whether a panel is another one or somewhere in it.
     pub(crate) fn is_within(&self, mut panel: Option<usize>, other: Option<usize>) -> bool {
-        loop {
+        // No more steps than there are panels, since nothing stops one from being in itself.
+        for _ in 0..=self.panels.len() {
             if panel == other {
                 return true;
             }
-            // A parent comes before what is in it.
-            match panel.and_then(|i| self.panels.get(i).map(|p| (i, p.parent))) {
-                Some((i, parent)) if parent.is_none_or(|p| p < i) => panel = parent,
-                _ => return false,
+            match panel.and_then(|i| self.panels.get(i)) {
+                Some(p) => panel = p.parent,
+                None => return false,
             }
         }
+        false
+    }
+
+    /// Another place for a panel, with all that is in it.
+    pub fn move_panel(&mut self, panel: usize, parent: Option<usize>, cell: Cell) -> Result<()> {
+        let count = self.panels.len();
+        if panel >= count || parent.is_some_and(|p| p >= count) {
+            return Err(Error::value("the figure has no such panel"));
+        }
+        if self.is_within(parent, Some(panel)) {
+            return Err(Error::value("a panel can't be in itself"));
+        }
+        self.panels[panel].parent = parent;
+        self.panels[panel].cell = cell;
+        Ok(())
     }
 
     /// The figure itself and its panels, in the order in which the layout comes to them.
@@ -281,7 +296,7 @@ impl Figure {
         fn down(figure: &Figure, panel: Option<usize>, out: &mut Vec<Option<usize>>) {
             out.push(panel);
             for (i, p) in figure.panels.iter().enumerate() {
-                if p.parent == panel && panel.is_none_or(|p| p < i) {
+                if p.parent == panel {
                     down(figure, Some(i), out);
                 }
             }
@@ -300,9 +315,12 @@ impl Figure {
             Site::Inset(inset) => (0.5 * inset.rect.w, 0.5 * inset.rect.h),
         };
         let mut panel = ax.panel;
-        while let Some((i, p)) = panel.and_then(|i| self.panels.get(i).map(|p| (i, p))) {
+        for _ in 0..self.panels.len() {
+            let Some(p) = panel.and_then(|i| self.panels.get(i)) else {
+                break;
+            };
             (w, h) = (w * size(p.cell).0, h * size(p.cell).1);
-            panel = p.parent.filter(|p| *p < i);
+            panel = p.parent;
         }
         (w, h)
     }

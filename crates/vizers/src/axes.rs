@@ -247,6 +247,18 @@ pub enum Align {
 pub type Corner = (Align, Align);
 
 impl Axes {
+    /// Where it is over chart `of`, if it reaches out of that.
+    pub(crate) fn outside_of(&self, of: usize) -> Option<Rect> {
+        match self.place {
+            Site::Inset(Inset { of: o, rect, .. }) if o == of && !self.hidden => {
+                let beyond = |from: f64, to: f64| from < -1e-9 || to > 1.0 + 1e-9;
+                let out = beyond(rect.x, rect.right()) || beyond(rect.y, rect.bottom());
+                out.then_some(rect)
+            }
+            _ => None,
+        }
+    }
+
     /// Takes everything out. The place in the figure stays.
     pub fn clear(&mut self) {
         *self = Self {

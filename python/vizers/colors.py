@@ -195,8 +195,12 @@ color_sequences = _Sequences()
 class ListedColormap(Colormap):
     """These colours, with sharp steps between them."""
 
-    def __new__(cls, colors, name="from_list"):
-        return super().__new__(cls, name, [colors] if isinstance(colors, str) else list(colors))
+    def __new__(cls, colors, name="from_list", *, bad=None, under=None, over=None):
+        made = super().__new__(cls, name, [colors] if isinstance(colors, str) else list(colors))
+        return made.with_extremes(bad=bad, under=under, over=over) if (bad, under, over) != (None,) * 3 else made
+
+    def __init__(self, *_, **__):
+        pass
 
 
 class LinearSegmentedColormap(Colormap):

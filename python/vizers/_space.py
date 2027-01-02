@@ -464,7 +464,7 @@ class Axes3D:
 
     def sharez(self, other):
         """Gives this chart the limits of `z` of another one."""
-        self.figure._core.share(self._index, other._index, 2)
+        self.figure._core.share_axis(self._index, other._index, 2)
 
     def shareview(self, other):
         """Puts the camera where that of another chart is now."""

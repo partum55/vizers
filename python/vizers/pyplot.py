@@ -345,8 +345,9 @@ def figlegend(*args, **kwargs):
     return gcf().legend(*args, **kwargs)
 
 
-def tight_layout(**_):
-    """Does nothing: charts always make room for what is written."""
+def tight_layout(*, pad=None, h_pad=None, w_pad=None, rect=None):
+    """Other distances: charts always make room for what is written."""
+    gcf().tight_layout(pad=pad, h_pad=h_pad, w_pad=w_pad, rect=rect)
 
 
 def subplots_adjust(left=None, bottom=None, right=None, top=None, wspace=None, hspace=None):

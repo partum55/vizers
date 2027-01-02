@@ -118,6 +118,14 @@ pub struct Gaps {
     pub between: [Option<f64>; 2],
     /// Left, above, right and below, as a part of the page: the least room from the edge to the charts.
     pub around: [Option<f64>; 4],
+    /// The same, but to all that is written around the charts.
+    pub outside: [f64; 4],
+    /// In points, the least distance of what is written between two rows and between two columns. `None` is the usual one.
+    pub apart: [Option<f64>; 2],
+    /// The same as a part of the page, shared by all rows or columns.
+    pub spread: [Option<f64>; 2],
+    /// In points, the room between the edge of the page and all that is on it. `None` is the usual one.
+    pub edge: Option<f64>,
 }
 
 /// A part of a figure that divides its own room: a grid within a cell, or a figure within a figure.

@@ -3,7 +3,7 @@
 import os
 import pathlib
 
-from . import _charts, _layout, _table, _vizers
+from . import _charts, _layout, _table, _vizers, layout_engine
 from ._artist import BarContainer, Line2D, PathCollection, only, scatter_look, take
 from ._axis import Spines
 from ._data import flat, numbers, parse_format, values
@@ -310,7 +310,8 @@ class Figure(*_charts.FIGURE_MIXINS):
     """A page with one or more charts."""
 
     def __init__(self, figsize=None, dpi=None, style=None, facecolor=None, frameon=True, **rest):
-        only("figure", [k for k in rest if k not in _layout._AUTOMATIC])
+        layouts = _layout.asked(rest)
+        only("figure", rest)
         self._made = rcParams._core.copy()
         self._core, self._root = _vizers.Figure(self._made, style), self
         self._charts, self._parts, self._page = [], [], Page(self)
@@ -324,6 +325,8 @@ class Figure(*_charts.FIGURE_MIXINS):
             self.set_facecolor(facecolor)
         if not frameon:
             self.set_frameon(False)
+        if layouts is not None:
+            self.set_layout_engine(layouts)
 
     number = None  # which `pyplot` gives it
 
@@ -345,8 +348,25 @@ class Figure(*_charts.FIGURE_MIXINS):
 
     clf = clear
 
-    def tight_layout(self, **_):
-        """Does nothing: charts always make room for what is written."""
+    _engine = None
+
+    def get_layout_engine(self):
+        """What says how far apart the charts are, if something does."""
+        return self._engine
+
+    def set_layout_engine(self, layout=None, **given):
+        """`"constrained"`, `"compressed"`, `"tight"`, `"none"`, or an engine of `vizers.layout_engine`. Charts always make room for
+        what is written, so these are only distances: `fig.set_layout_engine("constrained", w_pad=.1)`."""
+        self._engine = layout_engine.engine(layout, given)
+        for key, usual in (("edge", None), ("apart", [None] * 2), ("spread", [None] * 2), ("outside", [0.0] * 4)):
+            self._core.set_panel(None, key, usual)
+        if self._engine is not None:
+            self._engine._join(self)
+
+    def tight_layout(self, *, pad=None, h_pad=None, w_pad=None, rect=None):
+        """Other distances: charts always make room for what is written. `pad` at the edges and the others between charts are in
+        sizes of the font, and `rect` is `(left, bottom, right, top)`, the part of the figure for the charts."""
+        layout_engine.TightLayoutEngine(pad=pad, h_pad=h_pad, w_pad=w_pad, rect=rect).execute(self)
 
     # -------------------------------------------------------------------------------------------------------- look
 

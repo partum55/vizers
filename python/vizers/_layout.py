@@ -2,10 +2,11 @@
 
 import sys
 
-from . import _vizers
+from . import _vizers, layout_engine
 from ._artist import only, take
 from ._data import many
 from ._fields import FigureFields
+from ._settings import rcParams
 from ._text import FigureWriting
 from .transforms import Bbox
 
@@ -34,7 +35,8 @@ class GridSpecBase:
         self._widths = self._ratios("width_ratios", width_ratios, self.ncols)
         self._heights = self._ratios("height_ratios", height_ratios, self.nrows)
         self._space, self._edges = [hspace, wspace], edges
-        self._panels = {}  # the panel of the core that this grid is in, for each figure
+        self._panels = {}  # the figures that it has charts in, and the panel of its own there
+        self._below = []  # panels within its cells: the figure, the panel, and the place
 
     @staticmethod
     def _ratios(name, ratios, count):
@@ -56,6 +58,12 @@ class GridSpecBase:
         """A panel for this grid alone, with its own distances."""
         panel = core.add_panel(cell, parent)
         core.set_panel(panel, "between", self._space)
+        return panel
+
+    def _add_panel(self, figure, cell):
+        """A panel in one of the cells."""
+        panel = figure._core.add_panel(cell, self._panel_in(figure))
+        self._below.append((figure, panel, cell))
         return panel
 
     def __getitem__(self, key):
@@ -109,27 +117,47 @@ class GridSpec(GridSpecBase):
     top = property(lambda self: self._edges["top"])
 
     def _panel_in(self, figure):
-        if self._space == [None, None] and not any(v is not None for v in self._edges.values()):
-            return figure._panel
         key = id(figure)
         if key not in self._panels:
-            left, top, right, bottom = (v or 0.0 for v in _edges(self._edges))
-            parts = [[top, 1 - top - bottom, bottom], [left, 1 - left - right, right]]
-            if min(parts[0][1], parts[1][1]) <= 0:
-                raise ValueError("left is less than right, and bottom less than top")
-            # The middle one of three rows and columns, of which the outer ones may be nothing.
-            sizes, spans = [], []
-            for part in parts:
-                before = part[0] > 0
-                sizes.append([v for v in part if v > 0])
-                spans.append((int(before), int(before) + 1))
-            self._panels[key] = self._own_panel(figure._core, figure._panel, (*sizes, *spans))
-        return self._panels[key]
+            usual = self._space == [None, None] and not any(v is not None for v in self._edges.values())
+            panel = figure._panel if usual else self._own_panel(figure._core, figure._panel, self._frame())
+            self._panels[key] = (figure, panel)
+        return self._panels[key][1]
+
+    def _frame(self):
+        """The part of the figure that its edges leave, as a cell."""
+        left, top, right, bottom = (v or 0.0 for v in _edges(self._edges))
+        parts = [[top, 1 - top - bottom, bottom], [left, 1 - left - right, right]]
+        if min(parts[0][1], parts[1][1]) <= 0:
+            raise ValueError("left is less than right, and bottom less than top")
+        # The middle one of three rows and columns, of which the outer ones may be nothing.
+        sizes, spans = [], []
+        for part in parts:
+            before = part[0] > 0
+            sizes.append([v for v in part if v > 0])
+            spans.append((int(before), int(before) + 1))
+        return (*sizes, *spans)
 
     def update(self, **given):
-        """Other distances or edges, for a grid without charts."""
-        if self._panels:
-            raise NotImplementedError("vizers can't change a grid that has charts already: use fig.subplots_adjust")
+        """Other distances or edges, also for the charts that it has already."""
+        self._change(given)
+        for key, (figure, panel) in list(self._panels.items()):
+            core = figure._core
+            if panel != figure._panel:
+                core.move_panel(panel, self._frame(), figure._panel)
+                core.set_panel(panel, "between", self._space)
+                continue
+            # Until now it was the grid of the figure. What is in it moves to a panel of its own.
+            panel = self._own_panel(core, figure._panel, self._frame())
+            self._panels[key] = (figure, panel)
+            for chart in figure._root._charts:
+                if chart._spec is not None and chart._spec._grid is self and chart.figure is figure:
+                    core.move_to_cell(chart._index, chart._spec._cell, panel)
+            for at, below, cell in self._below:
+                if at is figure:
+                    core.move_panel(below, cell, panel)
+
+    def _change(self, given):
         for key, value in given.items():
             if key in ("hspace", "wspace"):
                 self._space[key == "wspace"] = value
@@ -138,8 +166,16 @@ class GridSpec(GridSpecBase):
             else:
                 only("GridSpec.update", [key])
 
-    def tight_layout(self, *_, **__):
-        """Does nothing: charts always make room for what is written."""
+    def tight_layout(self, figure, renderer=None, pad=None, h_pad=None, w_pad=None, rect=None):
+        """Puts the grid into `rect`, which is `(left, bottom, right, top)` in parts of the figure: charts always make room for what
+        is written. The distances are in sizes of the font."""
+        self._panel_in(figure)
+        names = ("left", "bottom", "right", "top")
+        self.update(**{n: usual if v is None else v for n, v, usual in zip(names, rect or (None,) * 4, (0, 0, 1, 1))})
+        size = rcParams["font.size"]
+        apart = [pad if v is None else v for v in (h_pad, w_pad)]
+        panel = self._panels[id(figure)][1]
+        figure._core.set_panel(panel, "apart", [None if v is None else v * size for v in apart])
 
 
 class GridSpecFromSubplotSpec(GridSpecBase):
@@ -160,9 +196,10 @@ class GridSpecFromSubplotSpec(GridSpecBase):
     def _panel_in(self, figure):
         key = id(figure)
         if key not in self._panels:
-            parent = self._spec._grid._panel_in(figure)
-            self._panels[key] = self._own_panel(figure._core, parent, self._spec._cell)
-        return self._panels[key]
+            panel = self._spec._grid._add_panel(figure, self._spec._cell)
+            figure._core.set_panel(panel, "between", self._space)
+            self._panels[key] = (figure, panel)
+        return self._panels[key][1]
 
 
 class SubplotSpec:
@@ -322,8 +359,16 @@ def _grid_of_charts(figure, grid, sharex, sharey, squeeze, subplot_kw):
 
 # --------------------------------------------------------------------------------------------------------- the figure
 
+
 # Arguments about the layout that change nothing: charts always make room for what is written.
-_AUTOMATIC = ("layout", "constrained_layout", "tight_layout")
+def asked(given):
+    """Takes `layout`, `constrained_layout` and `tight_layout` out of what was given for a figure, and says which it is."""
+    layout = given.pop("layout", None)
+    for name in ("tight", "constrained"):
+        old = given.pop(f"{name}_layout", None)
+        if old and layout is None:
+            layout = layout_engine.engine(name, old if isinstance(old, dict) else None)
+    return layout
 
 
 class Layout:
@@ -378,7 +423,7 @@ class Layout:
         self._root._charts.append(axes)
         for axis, of in enumerate((sharex, sharey)):
             if of is not None:
-                self._core.share(index, of._index, axis)
+                self._core.share_axis(index, of._index, axis)
         if rest:
             axes.set(**rest)
         return axes
@@ -466,7 +511,7 @@ class Layout:
         only("add_subfigure", [k for k in rest if k != "frameon"])
         if edgecolor is not None or linewidth:
             raise NotImplementedError("vizers draws no frame around a part of a figure")
-        panel = self._core.add_panel(subplotspec._cell, subplotspec._grid._panel_in(self))
+        panel = subplotspec._grid._add_panel(self, subplotspec._cell)
         part = SubFigure(self, panel)
         if facecolor is not None:
             part.set_facecolor(facecolor)

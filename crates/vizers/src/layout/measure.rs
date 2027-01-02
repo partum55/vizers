@@ -889,6 +889,7 @@ impl Tracks {
         (start, length): (f64, f64),
         least: [f64; 2],
         between: Option<f64>,
+        apart: Option<f64>,
     ) -> Self {
         let sides = [[1, 3], [0, 2]][direction];
         let mut lines = vec![0.0, 1.0];
@@ -905,16 +906,20 @@ impl Tracks {
             before[first] = before[first].max(item.margin[sides[0]]);
             after[last] = after[last].max(item.margin[sides[1]]);
         }
+        // Where the page is full of words, they come closer to each other.
+        let words: f64 = before.iter().chain(&after).sum();
+        let most = ((length - words - 0.3 * length) / (n - 2).max(1) as f64).max(0.35 * GAP);
         // What lies between two charts at each line: what is written there, and some distance.
         let gaps: Vec<f64> = (0..n)
             .map(|i| match between {
                 _ if i == 0 || i + 1 == n => before[i] + after[i],
-                None => before[i] + after[i] + GAP,
+                None => before[i] + after[i] + apart.unwrap_or(GAP.min(most)),
                 Some(part) => {
                     let parts = (n - 1) as f64;
                     let size = (length - before[0] - after[n - 1]) / (parts + part * (parts - 1.0));
                     let words = before[i] + after[i];
-                    let apart = if words > 0.0 { 0.35 * GAP } else { 0.0 };
+                    let usual = if words > 0.0 { 0.35 * GAP } else { 0.0 };
+                    let apart = apart.unwrap_or(usual);
                     (part * size).max(words + apart)
                 }
             })
@@ -1243,12 +1248,14 @@ impl Desk<'_> {
                 .filter(|&i| matches!(figure.under(i).place, Site::Cell(_)))
                 .collect();
             let panels: Vec<usize> = (0..figure.panels.len())
-                .filter(|&i| figure.panels[i].parent == panel && panel.is_none_or(|p| p < i))
+                .filter(|&i| figure.panels[i].parent == panel)
                 .collect();
             let mut items: Vec<Item> = Vec::new();
             for &i in &charts {
                 let (ax, m) = (&figure.axes[i], &self.measures[k][i]);
                 let mut margin = if ax.hidden { [0.0; 4] } else { m.margin };
+                let beside = self.beside(k, i);
+                (0..4).for_each(|side| margin[side] = margin[side].max(beside[side]));
                 margin[2] -= m.free;
                 let cell = match figure.under(i).place {
                     Site::Cell(cell) => cell,
@@ -1270,6 +1277,27 @@ impl Desk<'_> {
                 None => page_rect(figure),
                 Some(_) => outers[k],
             };
+            let area = {
+                let [left, top, right, bottom] = spacing.outside;
+                let x = area.x.max(whole.x + left * whole.w);
+                let y = area.y.max(whole.y + top * whole.h);
+                let right = area.right().min(whole.right() - right * whole.w);
+                let bottom = area.bottom().min(whole.bottom() - bottom * whole.h);
+                Rect::new(x, y, (right - x).max(1.0), (bottom - y).max(1.0))
+            };
+            // So much for each of the rows or columns.
+            let apart = |direction: usize, length: f64| {
+                let own = spacing.apart[direction];
+                let Some(part) = spacing.spread[direction] else {
+                    return own;
+                };
+                let ends = items.iter().flat_map(|item| item.ends(direction));
+                let mut lines: Vec<f64> = ends.chain([0.0, 1.0]).collect();
+                lines.sort_by(f64::total_cmp);
+                lines.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+                let count = (lines.len() - 1).max(1) as f64;
+                Some(own.unwrap_or(0.0).max(part * length / count))
+            };
             let least = |side: usize| {
                 let part = spacing.around[side].unwrap_or(0.0);
                 let wanted = part * [whole.w, whole.h][side % 2];
@@ -1287,6 +1315,7 @@ impl Desk<'_> {
                 (area.y, area.h),
                 [least(1), least(3)],
                 spacing.between[0],
+                apart(0, area.h),
             );
             let columns = Tracks::new(
                 &items,
@@ -1294,6 +1323,7 @@ impl Desk<'_> {
                 (area.x, area.w),
                 [least(0), least(2)],
                 spacing.between[1],
+                apart(1, area.w),
             );
             for (i, item) in charts.iter().chain(&panels).zip(&items).enumerate() {
                 let (number, item) = item;
@@ -1308,11 +1338,7 @@ impl Desk<'_> {
             }
         }
         for (i, outers) in inside.iter().enumerate() {
-            let here = |p: &Page| {
-                p.0.panels
-                    .get(i)
-                    .is_some_and(|p| p.parent == panel && panel.is_none_or(|p| p < i))
-            };
+            let here = |p: &Page| p.0.panels.get(i).is_some_and(|p| p.parent == panel);
             if self.pages.iter().any(here) {
                 self.divide(Some(i), outers);
             }
@@ -1366,6 +1392,29 @@ impl Desk<'_> {
                 + colors.room(&shared.bar, self.style);
             all.push(Item { cell, margin });
         }
+    }
+
+    /// How far charts that stand over chart `i`, but beyond its sides, reach out of it with all that is written there.
+    fn beside(&self, k: usize, i: usize) -> [f64; 4] {
+        let (figure, limits) = self.pages[k];
+        let rect = &self.rects[k][i];
+        let (w, h) = shape(rect, &figure.axes[i], &limits[i]);
+        let mut reach = [0.0_f64; 4];
+        for (ax, m) in figure.axes.iter().zip(&self.measures[k]) {
+            let Some(at) = ax.outside_of(i) else { continue };
+            // A chart with an aspect stands in the middle of its room from top to bottom.
+            let spare = (rect.h - h) / 2.0;
+            let sides = [
+                -at.x * w,
+                -at.y * h - spare,
+                (at.right() - 1.0) * w,
+                (at.bottom() - 1.0) * h - spare,
+            ];
+            for side in 0..4 {
+                reach[side] = reach[side].max(sides[side] + m.margin[side]);
+            }
+        }
+        reach
     }
 
     /// Puts the charts that have no cell where they belong. Those that they lie over come before them.
@@ -1438,8 +1487,12 @@ pub fn arrange(pages: &[Page], style: &Style, area: Rect) -> Vec<Laid> {
         heads: Vec::new(),
     };
     let most = desk.rects.iter().map(Vec::len).max().unwrap_or(0);
-    // What fits depends on the size, and the size on what is written. Three rounds settle it.
-    for _ in 0..3 {
+    // What fits depends on the size, and the size on what is written. Three rounds settle it, and more where the room beside a
+    // chart is a part of its size.
+    let mut charts = pages.iter().flat_map(|p| &p.0.axes);
+    let beside =
+        charts.any(|ax| matches!(ax.place, Site::Inset(i) if ax.outside_of(i.of).is_some()));
+    for _ in 0..if beside { 7 } else { 3 } {
         desk.measures = pages.iter().map(|_| Vec::new()).collect();
         desk.heads = pages.iter().map(|_| Vec::new()).collect();
         for i in 0..most {

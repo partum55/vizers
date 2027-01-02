@@ -142,6 +142,15 @@ impl Figure {
             .map_err(wrong)
     }
 
+    /// Another place for a panel, with all that is in it.
+    #[pyo3(signature = (panel, place, parent=None))]
+    fn move_panel(&mut self, panel: usize, place: Cell, parent: Option<usize>) -> PyResult<()> {
+        self.0
+            .move_panel(panel, parent, cell(place)?)
+            .map_err(wrong)?;
+        Ok(())
+    }
+
     /// Sets one thing of a panel, or of the figure itself.
     #[pyo3(signature = (panel, key, value))]
     fn set_panel(
@@ -174,6 +183,19 @@ impl Figure {
                 }
                 self.spacing(panel)?.around = around;
             }
+            "outside" => {
+                let [left, top, right, bottom]: [f64; 4] = value.extract()?;
+                let all = [left, top, right, bottom];
+                if !(left + right < 1.0 && top + bottom < 1.0 && all.iter().all(|v| *v >= 0.0)) {
+                    return Err(PyValueError::new_err(
+                        "a part of the page is from 0 to 1, left less than right, and bottom less than top",
+                    ));
+                }
+                self.spacing(panel)?.outside = all;
+            }
+            "apart" => self.spacing(panel)?.apart = value.extract()?,
+            "spread" => self.spacing(panel)?.spread = value.extract()?,
+            "edge" => self.spacing(panel)?.edge = value.extract()?,
             "face" => {
                 let face = match value.extract::<String>() {
                     _ if value.is_none() => None,
