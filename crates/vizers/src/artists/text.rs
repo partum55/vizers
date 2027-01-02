@@ -41,6 +41,8 @@ pub struct Text {
     pub wrap: bool,
     /// Whether the angle is one of the data, and not one of the page: so words go along a line, however steep that is drawn.
     pub turn_in_data: bool,
+    /// In space, the way of the data that the words go along on the page, so that they are upright. It takes the place of `turn`.
+    pub along: Option<[f64; 3]>,
     /// Whether words about a point beyond the chart are left out. `None` leaves them out if that is one of the data.
     pub only_inside: Option<bool>,
     pub panel: Option<Panel>,
@@ -272,6 +274,7 @@ impl Text {
             turn_at_place: false,
             wrap: false,
             turn_in_data: false,
+            along: None,
             only_inside: None,
             panel: None,
             common: Common::plain(4.0),
@@ -370,6 +373,18 @@ impl Grounds<'_> {
 
     /// Degrees against the clock on the page for the words.
     fn turn(&self, text: &Text) -> f64 {
+        if let (Some(way), Some(spot)) = (text.along, &text.at) {
+            let step = spot.at.iter().fold(1.0_f64, |most, v| most.max(v.abs())) * 1e-5;
+            let long = way.iter().map(|v| v * v).sum::<f64>().sqrt();
+            let on = |by: f64| [0, 1, 2].map(|i| spot.at[i] + by * way[i] / long);
+            if let (true, Some(a), Some(b)) =
+                (long > 0.0, (self.data)(on(0.0)), (self.data)(on(step)))
+            {
+                let turn = (a.y - b.y).atan2(b.x - a.x).to_degrees();
+                // Never upside down.
+                return (turn + 90.0).rem_euclid(180.0) - 90.0;
+            }
+        }
         let spot = text
             .at
             .as_ref()

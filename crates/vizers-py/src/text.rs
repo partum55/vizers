@@ -279,6 +279,7 @@ fn set_text(a: &mut Text, key: &str, value: &Bound<'_, PyAny>) -> PyResult<bool>
             }
         }
         "turn_in_data" => a.turn_in_data = value.extract()?,
+        "along" => a.along = value.extract()?,
         "only_inside" => a.only_inside = value.extract()?,
         "about" => {
             let [x, y]: [f64; 2] = value.extract()?;
