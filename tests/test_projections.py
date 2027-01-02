@@ -178,3 +178,17 @@ def test_the_ground_has_the_shape_of_the_chart():
     corner, middle = (place.x0 + 2, place.y0 + 2), (left + right, bottom + top)
     assert not earth.patch.contains_point(corner)
     assert earth.patch.contains_point(tuple(v / 2 for v in middle))
+
+
+@pytest.mark.parametrize("size", [(6, 6), (6.5875, 6.2125), (5, 4), (7.3, 3.1)])
+def test_the_ends_of_a_leaning_chart_have_their_numbers(size):
+    projections.register_projection(Lean)
+    fig, ax = plt.subplots(subplot_kw={"projection": "test_lean"}, figsize=size)
+    ax.plot([-20, 0, 10], [200, 500, 900])
+    ax.set_ylim(1050, 100)
+    ax.set_xlim(-50, 50)
+    ax.grid(False)
+    ax.set_yticks([200, 500])
+    without = svg(fig)
+    ax.set_yticks([100, 200, 500])
+    assert len(svg(fig)) > len(without)

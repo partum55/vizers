@@ -173,7 +173,7 @@ impl<'a> Ground<'a> {
         runs
     }
 
-    /// Where a line goes through a side of the chart, and its way there in degrees.
+    /// Where a line goes through a side of the chart or ends at it, and its way there in degrees.
     pub fn crossings(&self, line: &[Point], side: usize) -> Vec<(Point, f64)> {
         let r = self.rect;
         let (upright, edge) = match side {
@@ -182,11 +182,13 @@ impl<'a> Ground<'a> {
             2 => (false, r.bottom()),
             _ => (false, r.y),
         };
-        let beyond = |p: Point| if upright { p.x } else { p.y } - edge;
+        let inwards = if matches!(side, 0 | 3) { 1.0 } else { -1.0 };
+        let depth = |p: Point| inwards * (if upright { p.x } else { p.y } - edge);
+        let inside = |depth: f64| depth > 1e-6;
         let cross = |pair: &[Point]| {
             let (a, b) = (pair[0], pair[1]);
-            let (from, to) = (beyond(a), beyond(b));
-            if !(from.is_finite() && to.is_finite()) || (from < 0.0) == (to < 0.0) {
+            let (from, to) = (depth(a), depth(b));
+            if !(from.is_finite() && to.is_finite()) || inside(from) == inside(to) {
                 return None;
             }
             let t = from / (from - to);
