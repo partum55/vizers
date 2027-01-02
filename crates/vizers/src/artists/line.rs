@@ -5,7 +5,8 @@ use crate::data::{Data, alike};
 use crate::error::Result;
 use crate::geom::{Path, Point, Rect, thin};
 use crate::layout::{Chart, Extent, MarkerLook, Marks, Place};
-use crate::scene::{Shape, Stroke};
+use crate::scene::{Cap, Ends, Join, Shape, Stroke};
+use crate::sign::Half;
 use crate::stat::Steps;
 use crate::style::{Dash, LineFormat, Marker, Style};
 use crate::tween;
@@ -116,13 +117,17 @@ pub struct Line {
     pub marker_size: Option<f64>,
     /// Between the dashes, where nothing is otherwise.
     pub gap_color: Option<Paint>,
-    /// Whether its ends and corners are round. By itself a solid line has them round, and a dashed one has not.
-    pub round: Option<bool>,
+    /// Its ends and corners while it is solid, which are round by themselves, and while it is broken.
+    pub ends: Ends,
+    pub broken_ends: Ends,
     /// The colour inside the markers: that of the line where absent, and nothing if it is see-through.
     pub marker_face: Option<Paint>,
     /// The colour around the markers: that of the slide where absent, which parts them from each other.
     pub marker_edge: Option<Paint>,
     pub marker_edge_width: Option<f64>,
+    /// The half of the markers that is in this colour. The other one is empty, or in [`marker_other`](Self::marker_other).
+    pub marker_half: Option<Half>,
+    pub marker_other: Option<Paint>,
     /// Which points have markers.
     pub every: Every,
     /// Joins the points by steps in place of straight lines.
@@ -159,7 +164,7 @@ impl Line {
         let format = LineFormat::parse(text)?;
         self.color = format.color.or(self.color);
         self.dash = format.dash.or(self.dash.take());
-        self.marker = format.marker.or(self.marker);
+        self.marker = format.marker.or(self.marker.take());
         Ok(self)
     }
 
@@ -176,6 +181,24 @@ impl Line {
 
     pub fn marker(&mut self, marker: Marker) -> &mut Self {
         self.marker = Some(marker);
+        self
+    }
+
+    /// How it ends.
+    pub fn cap(&mut self, cap: Cap) -> &mut Self {
+        (self.ends.cap, self.broken_ends.cap) = (Some(cap), Some(cap));
+        self
+    }
+
+    /// How it goes round corners.
+    pub fn join(&mut self, join: Join) -> &mut Self {
+        (self.ends.join, self.broken_ends.join) = (Some(join), Some(join));
+        self
+    }
+
+    /// Markers of which this half is in the colour of the line, and the other one in another colour.
+    pub fn marker_half(&mut self, half: Half, other: impl Into<Paint>) -> &mut Self {
+        (self.marker_half, self.marker_other) = (Some(half), Some(other.into()));
         self
     }
 
@@ -261,7 +284,8 @@ impl Axes {
     fn add_line(&mut self, x: Vec<f64>, y: Vec<f64>, z: Option<Vec<f64>>) -> &mut Line {
         let common = self.common(2.0);
         let (color, width, dash, marker, marker_size, steps) = Default::default();
-        let (marker_face, marker_edge, marker_edge_width, every, round) = Default::default();
+        let (marker_face, marker_edge, marker_edge_width, every) = Default::default();
+        let (ends, broken_ends, marker_half, marker_other) = Default::default();
         self.add(Line {
             x,
             y,
@@ -276,7 +300,10 @@ impl Axes {
             marker_edge_width,
             every,
             gap_color: None,
-            round,
+            ends,
+            broken_ends,
+            marker_half,
+            marker_other,
             steps,
             common,
         })
@@ -294,7 +321,12 @@ impl Line {
         (dash != Dash::None && width > 0.0).then(|| Stroke {
             color: chart.color(self.color, &self.common),
             width,
-            round: self.round.unwrap_or(dash == Dash::Solid),
+            round: dash == Dash::Solid,
+            ends: if dash == Dash::Solid {
+                self.ends
+            } else {
+                self.broken_ends
+            },
             dash: dash.lengths(width),
         })
     }
@@ -322,25 +354,33 @@ impl Line {
         let size = self.marker_size_in(chart.style).min(most);
         let color = chart.color(self.color, &self.common);
         let of_look = || chart.look(&self.common).marker;
-        let marker = self
-            .marker
-            .or(chart.style.line_marker)
+        let usual = || chart.style.line_marker.clone();
+        let mut marker = (self.marker.clone())
+            .or_else(usual)
             .or_else(|| chart.style.marked.then(of_look))?;
-        let mut look = chart.marker(marker, size, color);
+        if let Some(half) = self.marker_half {
+            marker = marker.halved(half);
+        }
+        let mut look = chart.marker(&marker, size, color);
+        if let (Some((_, fill)), Some(paint)) = (&mut look.other, self.marker_other) {
+            *fill = Some(chart.color(Some(paint), &self.common)).filter(|c| c.a > 0);
+        }
         let edge = self
             .marker_edge
             .map(|edge| chart.color(Some(edge), &self.common));
         let width = self.marker_edge_width;
         if look.fill.is_none() {
             // Only strokes.
-            look.stroke = Some(Stroke::solid(edge.unwrap_or(color), width.unwrap_or(1.6)));
+            look.stroke = Some(marker.stroke(edge.unwrap_or(color), width.unwrap_or(1.6)));
             return Some(look);
         }
         if let Some(face) = self.marker_face {
             look.fill = Some(chart.color(Some(face), &self.common)).filter(|c| c.a > 0);
         }
-        if edge.is_some() || width.is_some() || look.fill.is_none() {
-            look.stroke = Some(Stroke::solid(edge.unwrap_or(color), width.unwrap_or(1.2)))
+        // An inside of another colour than the line needs an edge in that of the line, or nobody sees whose it is.
+        let other = self.marker_face.is_some() && look.fill != Some(color);
+        if edge.is_some() || width.is_some() || other || look.other.is_some() {
+            look.stroke = Some(marker.stroke(edge.unwrap_or(color), width.unwrap_or(1.2)))
                 .filter(|s| s.color.a > 0);
         }
         Some(look)
@@ -436,7 +476,7 @@ impl Artist for Line {
     fn sample(&self, chart: &Chart, area: Rect, out: &mut Vec<Shape>) {
         let y = area.y + area.h / 2.0;
         if let Some(stroke) = self.stroke(chart) {
-            let inset = if stroke.round {
+            let inset = if stroke.cap() != Cap::Butt {
                 stroke.width / 2.0
             } else {
                 0.0
@@ -451,7 +491,7 @@ impl Artist for Line {
             out.push(Shape::stroked(path, stroke));
         }
         if let Some(look) = self.marker_look(chart, chart.style.text_size) {
-            out.push(look.at(vec![Point::new(area.x + area.w / 2.0, y)]));
+            out.extend(look.at(vec![Point::new(area.x + area.w / 2.0, y)]));
         }
     }
 

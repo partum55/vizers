@@ -1,5 +1,6 @@
 """What charts and the things in them say of themselves when they are asked, with matplotlib's names."""
 
+import contextvars
 from collections import namedtuple
 
 import numers as nm
@@ -37,6 +38,9 @@ def _rows(tuples, width):
     rows = [v for row in tuples for v in row]
     return numbers(rows).reshape(len(rows) // width, width) if rows else nm.zeros((0, width))
 
+
+# The artists that were drawn since a figure asked those with a `draw` of their own.
+_DRAWN = contextvars.ContextVar("drawn", default=None)
 
 # What says where an artist is, and what it is cut off at.
 PLACING = ("transform", "clip_on", "clip_box", "clip_path")
@@ -78,7 +82,7 @@ class Moved:
 
     def get_transform(self):
         """What its numbers mean: those of the data, unless another one was set."""
-        if self.axes is None:
+        if self._index is None:
             return as_transform(self._waiting.get("transform")) or IdentityTransform()
         return self._transform or self.axes.transData
 
@@ -87,7 +91,7 @@ class Moved:
         self._put("transform", t)
 
     def is_transform_set(self):
-        return self._transform is not None or self.axes is None and self._waiting.get("transform") is not None
+        return self._transform is not None or self._index is None and self._waiting.get("transform") is not None
 
     def set_clip_on(self, b):
         """Whether it ends where the chart does."""
@@ -119,7 +123,7 @@ class Moved:
 
     def get_window_extent(self, renderer=None):
         """The box around it, in pixels from the left lower corner of the page."""
-        if self.axes is None:
+        if self._index is None:
             raise RuntimeError("this is in no chart yet: add it to one before you ask")
         chart = self.axes._index
         return self._box(_core(self).box_of(None if chart == _vizers.PAGE else chart, self._index))
@@ -159,7 +163,7 @@ class ArtistState(Moved):
 
     def get_gid(self):
         """Its name in an SVG, or `None`."""
-        return (self._waiting.get("id") if self.axes is None else self._get("id")) or None
+        return (self._waiting.get("id") if self._index is None else self._get("id")) or None
 
     def set_gid(self, gid):
         """The `id` that it has in an SVG, for a script or a filter that looks for it there."""
@@ -178,23 +182,32 @@ class ArtistState(Moved):
 
     def _look_like(self, other):
         """Takes the look of another one of its kind, and all else but its data and its place in the order."""
-        if (self.axes is None) != (other.axes is None):
+        if (self._index is None) != (other._index is None):
             raise NotImplementedError("vizers copies the look where both are in a chart, or neither")
-        if self.axes is None:
+        if self._index is None:
             own = {k: v for k, v in self._waiting.items() if k == "zorder"}
             self._waiting = {k: v for k, v in other._waiting.items() if k != "zorder"} | own
         else:
             _core(self).look_like(self.axes._index, self._index, other.axes._index, other._index)
         self._label = other._label
-        for name in ("_transform", "_clipped", "_clip_box", "_clip_path"):
+        for name in (
+            "_transform",
+            "_clipped",
+            "_clip_box",
+            "_clip_path",
+            "_effects",
+            "_ends",
+            "_fillstyle",
+            "_marker",
+            "_other",
+        ):
             self.__dict__.pop(name, None)
             if name in other.__dict__:
                 setattr(self, name, other.__dict__[name])
 
     def _get(self, key):
-        if self.axes is None:
-            raise RuntimeError("this is in no chart yet: add it to one before you ask")
-        return _core(self).get_artist(self.axes._index, self._index, key)
+        core, axes, index = self._home()
+        return core.get_artist(axes, index, key)
 
     def get_alpha(self):
         return self._get("alpha")
@@ -206,6 +219,13 @@ class ArtistState(Moved):
         return self._get("zorder")
 
     zorder = property(get_zorder, lambda self, zorder: self.set_zorder(zorder))
+
+    def get_path_effects(self):
+        """What is drawn of it besides or in place of it: see `vizers.patheffects`."""
+        return list(getattr(self, "_effects", ()))
+
+    def set_path_effects(self, path_effects):
+        self.set(path_effects=list(path_effects or ()))
 
     def get_url(self):
         return self._get("link")
@@ -239,10 +259,7 @@ class ArtistState(Moved):
         self._get("visible")  # says so if it is in none
         _core(self).remove(self.axes._index, self._index)
         self.axes._artists = [a for a in self.axes._artists if a is not self]
-        self.axes = None
-
-    def draw(self, renderer=None):
-        """Comes before a picture is made, for a class of your own that wants to change something then. Nothing is drawn here."""
+        self.axes = self._index = None
 
     def update(self, props):
         """`set`, with a dict."""
@@ -255,12 +272,18 @@ class ArtistState(Moved):
     def findobj(self, match=None, include_self=True):
         return findobj(self, match, include_self)
 
+    def set_figure(self, fig):
+        """Says which figure it is for, before it is added to a chart of that."""
+        self.figure = fig
 
-def _round(end):
-    """Whether lines end and turn round."""
-    if end not in ("round", "butt", "miter"):
-        raise NotImplementedError(f"vizers has lines that end 'round' or 'butt', not {end!r}")
-    return end == "round"
+    def get_figure(self, root=False):
+        return self.figure
+
+    def draw(self, renderer=None):
+        """Has it drawn. A class of your own may call it in its `draw`, and have other artists drawn there too."""
+        drawn = _DRAWN.get()
+        if drawn is not None:
+            drawn.append(self)
 
 
 @_alias(
@@ -292,13 +315,12 @@ class LineState:
         "o": "circle", ".": "point", ",": "point", "s": "square", "D": "diamond", "d": "thin diamond", "^": "triangle up",
         "v": "triangle down", "<": "triangle left", ">": "triangle right", "p": "pentagon", "h": "hexagon", "H": "flat hexagon",
         "8": "octagon", "*": "star", "P": "wide plus", "X": "wide x", "+": "plus", "x": "x", "|": "upright line", "_": "line",
-        "1": "tri down", "2": "tri up", "3": "tri left", "4": "tri right", "None": "nothing",
+        "1": "tri down", "2": "tri up", "3": "tri left", "4": "tri right", 0: "tickleft", 1: "tickright", 2: "tickup",
+        3: "tickdown", 4: "caretleft", 5: "caretright", 6: "caretup", 7: "caretdown", 8: "caretleftbase", 9: "caretrightbase",
+        10: "caretupbase", 11: "caretdownbase", "None": "nothing",
     }  # fmt: skip
+    fillStyles = ("full", "left", "right", "bottom", "top", "none")
     filled_markers = (".", "o", "v", "^", "<", ">", "8", "s", "p", "*", "h", "H", "D", "d", "P", "X")
-
-    def update_from(self, other):
-        """Takes the look of another line, and its name."""
-        self._look_like(other)
 
     def get_color(self):
         """The colour as `plot` takes it. `"C1"` is the second of whatever style the figure is drawn in."""
@@ -323,21 +345,42 @@ class LineState:
         """Lengths of dashes and gaps in turn, per width of the line. None is a whole line."""
         self.set(dashes=seq)
 
-    def set_dash_capstyle(self, s):
-        """How dashes end. It counts for a line that has some, as `set_solid_capstyle` does for one that has none."""
-        self._end("dashed", s)
-
-    def set_solid_capstyle(self, s):
-        self._end("solid", s)
-
-    set_dash_joinstyle, set_solid_joinstyle = set_dash_capstyle, set_solid_capstyle
-
-    def _end(self, kind, end):
-        if (self._get("dash") in ("-", "solid")) == (kind == "solid"):
-            self._put("round", _round(end))
-
     def get_marker(self):
-        return self._get("marker")
+        found = self._get("marker")
+        return self._marker if found == "own" else found
+
+    def get_fillstyle(self):
+        """Which half of its markers is in their colour, or "full" or "none"."""
+        return getattr(self, "_fillstyle", None) or "full"
+
+    def set_fillstyle(self, fs):
+        self.set(fillstyle=fs)
+
+    def get_markerfacecoloralt(self):
+        """The colour of the other half of markers that have two."""
+        return getattr(self, "_other", "none")
+
+    def set_markerfacecoloralt(self, fc):
+        self.set(markerfacecoloralt=fc)
+
+    get_mfcalt, set_mfcalt = get_markerfacecoloralt, set_markerfacecoloralt
+
+    def _end(self, kind, usual):
+        return self.__dict__.get("_ends", {}).get(kind, usual)
+
+    def get_solid_capstyle(self):
+        """How the line ends while it is solid."""
+        return self._end("solid_cap", "round")
+
+    def get_solid_joinstyle(self):
+        return self._end("solid_join", "round")
+
+    def get_dash_capstyle(self):
+        """How its dashes end."""
+        return self._end("dashed_cap", "butt")
+
+    def get_dash_joinstyle(self):
+        return self._end("dashed_join", "round")
 
     def get_markersize(self):
         return self._get("size")
@@ -603,22 +646,39 @@ class AxesState:
         return self._adopt(p)
 
     def add_artist(self, a):
-        """Puts a line, a shape or a collection of your own into the chart."""
-        return self._adopt(a)
+        """Puts something of your own into the chart: a line, a shape, a collection, words, a box of `vizers.offsetbox`, or another
+        legend besides the last one."""
+        join = getattr(a, "_join", None)
+        if join is None:
+            raise TypeError(
+                "vizers adds lines, shapes, collections, words, boxes of vizers.offsetbox and legends; its functions, such as "
+                "scatter, add the rest"
+            )
+        return join(self)
 
-    def _adopt(self, artist):
+    def _adopt(self, artist, hosted=False):
+        """Puts an artist that was made by itself into the chart. Something else draws it if it is `hosted`."""
         if not hasattr(artist, "_enter"):
             raise TypeError(
-                "vizers adds a Line2D, a shape of vizers.patches or one of vizers.collections; its functions, such as scatter, "
-                "add the rest"
+                "vizers adds lines, shapes, words and what is in vizers.collections; its functions, such as scatter, add the rest"
             )
-        if artist.axes is not None:
+        if artist._index is not None:
             raise ValueError("this is in a chart already")
         if getattr(artist, "_made", None) is None:
             raise ValueError("this was taken out of its chart for good: make another one")
         index, given = artist._enter(self), artist._waiting
-        artist.axes, artist.figure, artist._index, artist._made = self, self.figure, index, None
-        return self._dress(artist, given)
+        artist._index, artist._made = index, None
+        artist.axes = self
+        if type(artist).set_figure is not ArtistState.set_figure:
+            artist.set_figure(self.figure)
+        artist.figure = self.figure
+        self._dress(artist, given)
+        if not artist.is_transform_set() and type(artist).set_transform is not Moved.set_transform:
+            artist.set_transform(self.transData)
+        if hosted:
+            self._artists.remove(artist)
+            _core(self).host(self._index, [index], True)
+        return artist
 
     # ------------------------------------------------------------------------------------------------------- words
 
@@ -722,9 +782,19 @@ def setp(obj, *args, **kwargs):
             setters[name](value)
 
 
+def _words_of(o):
+    """The words that a chart or a legend has of itself."""
+    if hasattr(o, "get_texts") and hasattr(o, "handler_map"):
+        return [*o.legend_handles, *o.get_texts(), o.get_title()]
+    if not hasattr(o, "_artists") or not hasattr(o, "get_xlabel"):
+        return []
+    words = [*o.get_xticklabels()[:1], *o.get_yticklabels()[:1], *o._own_words()]
+    return words if o._legend is None or o._legend in o._artists else [*words, o._legend]
+
+
 def findobj(o, match=None, include_self=True):
     """What is in a figure or a chart: all, those of a class, or those that a function says yes to."""
-    inside = [*getattr(o, "axes", ())] if hasattr(o, "add_subplot") else getattr(o, "_artists", [])
+    inside = [*getattr(o, "axes", ())] if hasattr(o, "add_subplot") else [*getattr(o, "_artists", []), *_words_of(o)]
     found = [f for thing in inside for f in findobj(thing, match)]
     fits = (
         match is None

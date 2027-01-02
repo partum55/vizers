@@ -5,6 +5,7 @@ use pyo3::prelude::*;
 use vizers::{Background, Value};
 
 use crate::convert::{Setting, take_style, told, wrong};
+use crate::text::warn;
 
 /// `rcParams` by their names.
 #[pyclass(module = "vizers._vizers", from_py_object)]
@@ -46,11 +47,17 @@ impl Settings {
     }
 
     /// Sets several things, or none of them if one is wrong.
-    fn set(&mut self, changes: Vec<(String, Setting)>) -> PyResult<()> {
+    fn set(&mut self, py: Python<'_>, changes: Vec<(String, Setting)>) -> PyResult<()> {
         let mut new = self.0.clone();
         for (key, value) in changes {
             known(&key)?;
-            new.set(&key, value.0).map_err(wrong)?;
+            match new.set(&key, value.0) {
+                // It is kept as it was asked for, and the built-in font is taken.
+                Err(vizers::Error::NoFont(words)) => warn(py, &words)?,
+                set => {
+                    set.map_err(wrong)?;
+                }
+            }
         }
         self.0 = new;
         Ok(())

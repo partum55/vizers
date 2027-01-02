@@ -46,6 +46,8 @@ pub struct Axes {
     /// What the data goes through before it is in the numbers of the chart that this one lies over.
     pub(crate) through: Option<Through>,
     pub legend: Option<Legend>,
+    /// Others that lie on the chart besides it.
+    pub more_legends: Vec<Legend>,
     /// Whether the axes and the grid are drawn.
     pub hide_axes: bool,
     /// How long one unit of `y` is, in units of `x`; `None` fills the room that there is. 1 makes circles round.
@@ -364,7 +366,7 @@ impl Axes {
     pub(crate) fn is_sideways(&self) -> bool {
         self.artists
             .iter()
-            .any(|a| a.common().visible && a.is_sideways())
+            .any(|a| a.common().is_seen() && a.is_sideways())
     }
 
     /// The looks that the next artists take one after another, in place of those of the style. With none, the style's from its
@@ -435,7 +437,7 @@ impl Axes {
     /// Where the boxes, violins and the like of this chart stand along an axis, each with its name or its number.
     pub(crate) fn group_ticks(&self, axis: usize) -> Vec<(f64, String)> {
         let mut all: Vec<(f64, Option<String>)> = Vec::new();
-        let shown = self.artists.iter().filter(|a| a.common().visible);
+        let shown = self.artists.iter().filter(|a| a.common().is_seen());
         for (at, name) in shown.flat_map(|a| a.group_ticks(axis)) {
             match all.iter_mut().find(|known| known.0 == at) {
                 Some(known) => known.1 = name.or(known.1.take()),

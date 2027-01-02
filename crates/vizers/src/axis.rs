@@ -3,9 +3,11 @@ use crate::axes::Align;
 use crate::calendar::{Calendar, Date, Words, Zone};
 use crate::color::{Color, Paint};
 use crate::data::Data;
+use crate::effects::{self, Effect};
 use crate::font::Font;
+use crate::geom::Path;
 use crate::scale::{Beyond, Scale};
-use crate::scene::Stroke;
+use crate::scene::{Clip, Shape, Stroke};
 use crate::style::{Dash, Style};
 use crate::ticks::find::Ticks;
 use crate::ticks::write::Writing;
@@ -77,6 +79,8 @@ pub struct GridLook {
     pub alpha: Option<f64>,
     pub width: Option<f64>,
     pub dash: Option<Dash>,
+    /// What is drawn of them besides or in place of them.
+    pub effects: Vec<Effect>,
 }
 
 impl GridLook {
@@ -92,6 +96,25 @@ impl GridLook {
             dash: dash.lengths(width),
             ..Stroke::solid(color, width)
         })
+    }
+
+    /// Adds the lines to what is drawn, if there are any.
+    pub(crate) fn draw(
+        &self,
+        out: &mut Vec<Shape>,
+        path: Path,
+        clip: Option<Clip>,
+        style: &Style,
+        (color, thick): (Color, f64),
+    ) {
+        if let (false, Some(line)) = (path.is_empty(), self.stroke(style, color, thick)) {
+            let drawn = out.len();
+            out.push(Shape {
+                clip,
+                ..Shape::stroked(path, line)
+            });
+            effects::over(out, drawn, &self.effects);
+        }
     }
 }
 

@@ -265,7 +265,7 @@ impl Viewer {
             let (charts, [true, true]) = self.hit(p)? else {
                 return None;
             };
-            let chart = charts[0];
+            let chart = *charts.first()?;
             let laid = self.laid();
             let r = laid.places[chart];
             let (x, y) = ((p.x - r.x) / r.w, (r.bottom() - p.y) / r.h);

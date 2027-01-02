@@ -283,6 +283,12 @@ impl Value {
         }
     }
 
+    /// One name or several, such as those of fonts.
+    pub fn texts(&self) -> Result<Vec<String>> {
+        let all = self.list();
+        all.iter().map(|v| v.text().map(String::from)).collect()
+    }
+
     pub fn weight(&self) -> Result<Weight> {
         match self.number() {
             Ok(weight) => Ok(Weight::of_number(weight)),

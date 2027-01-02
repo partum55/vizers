@@ -1,6 +1,6 @@
 use std::fmt;
 
-use crate::color_names::NAMES;
+use crate::color_names::{NAMES, XKCD};
 use crate::error::{Error, Result};
 
 /// A colour: red, green, blue and alpha, `0..=255`.
@@ -13,12 +13,12 @@ pub struct Color {
 }
 
 impl Color {
-    /// From `0xRRGGBB`.
     /// Every name that [`parse`](Self::parse) knows, with its colour.
     pub fn names() -> impl Iterator<Item = (&'static str, u32)> {
-        NAMES.into_iter()
+        NAMES.into_iter().chain(XKCD)
     }
 
+    /// From `0xRRGGBB`.
     pub const fn hex(rgb: u32) -> Self {
         Self {
             r: (rgb >> 16) as u8,
@@ -28,7 +28,7 @@ impl Color {
         }
     }
 
-    /// `"#2a78d6"`, `"#2a78d680"`, `"#28d"`, `"steelblue"`, `"tab:blue"`, `"r"`, a grey like `"0.4"`, or `"none"`, as in
+    /// `"#2a78d6"`, `"#2a78d680"`, `"#28d"`, `"steelblue"`, `"tab:blue"`, `"xkcd:sky blue"`, `"r"`, a grey like `"0.4"`, or `"none"`, as in
     /// matplotlib. `"C0"` is not a colour but a place in a style: see [`Paint`].
     pub fn parse(text: &str) -> Result<Self> {
         let name = text.trim().to_ascii_lowercase();
@@ -59,6 +59,12 @@ impl Color {
         }
         if let Ok(i) = NAMES.binary_search_by_key(&name.as_str(), |n| n.0) {
             return Ok(Self::hex(NAMES[i].1));
+        }
+        if name.starts_with("xkcd:")
+            && let Ok(i) =
+                XKCD.binary_search_by_key(&name.replace("grey", "gray").as_str(), |n| n.0)
+        {
+            return Ok(Self::hex(XKCD[i].1));
         }
         match name.parse::<f64>() {
             Ok(grey) if (0.0..=1.0).contains(&grey) => {
@@ -227,6 +233,9 @@ mod tests {
 
     #[test]
     fn names_are_sorted() {
-        assert!(NAMES.is_sorted_by_key(|n| n.0));
+        assert!(NAMES.is_sorted_by_key(|n| n.0) && XKCD.is_sorted_by_key(|n| n.0));
+        let blue = Color::hex(0x75bbfd);
+        assert_eq!(Color::parse("xkcd:Sky Blue").unwrap(), blue);
+        assert!(Color::parse("sky blue").is_err());
     }
 }

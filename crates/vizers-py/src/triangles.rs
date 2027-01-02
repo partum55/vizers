@@ -1,7 +1,8 @@
 //! Triangles between points, and what is drawn on them.
 
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use vizers::{Artist, Matrix, Mesh};
+use vizers::{Artist, Matrix, Mesh, Slopes};
 
 use crate::convert::{Floats, fixed, size, wrong};
 use crate::{Figure, added};
@@ -45,6 +46,83 @@ impl Triangles {
         let number = |n: Option<usize>| n.map_or(-1, |n| n as i64);
         let all = self.0.neighbours();
         all.into_iter().map(|t| t.map(number)).collect()
+    }
+
+    /// The number of the triangle of each point, or -1.
+    fn find(&self, py: Python<'_>, x: Floats, y: Floats) -> Vec<i64> {
+        py.detach(|| {
+            let finder = self.0.finder();
+            let pairs = x.0.iter().zip(&y.0);
+            let number = |n: Option<usize>| n.map_or(-1, |n| n as i64);
+            pairs.map(|(x, y)| number(finder.find(*x, *y))).collect()
+        })
+    }
+
+    /// The points, the corners and the mask after every triangle was parted into four so many times, and where each was.
+    fn finer(&self, times: usize) -> (Points, Self, Vec<usize>) {
+        let (found, owners) = self.0.finer(times);
+        let points = (0..found.points()).map(|i| found.place(i)).collect();
+        (points, Self(found), owners)
+    }
+
+    fn to_unit(&self) -> [f64; 2] {
+        self.0.to_unit()
+    }
+
+    fn roundness(&self, in_unit: bool) -> Vec<f64> {
+        self.0.roundness(in_unit)
+    }
+
+    fn flat_at_border(&self, least: f64, in_unit: bool) -> Vec<bool> {
+        self.0.flat_at_border(least, in_unit)
+    }
+}
+
+type Points = Vec<[f64; 2]>;
+
+/// What lies between values at the points of triangles.
+#[pyclass(name = "Heights", module = "vizers._vizers", frozen)]
+pub struct Heights(vizers::Heights);
+
+#[pymethods]
+impl Heights {
+    /// `kind` is "flat", "min_E", "geom" or "user".
+    #[new]
+    #[pyo3(signature = (triangles, z, kind, slopes=None))]
+    fn new(
+        py: Python<'_>,
+        triangles: &Triangles,
+        z: Floats,
+        kind: &str,
+        slopes: Option<(Floats, Floats)>,
+    ) -> PyResult<Self> {
+        let slopes = match (kind, slopes) {
+            ("flat", _) => None,
+            ("min_E", _) => Some(Slopes::LeastBent),
+            ("geom", _) => Some(Slopes::Mean),
+            ("user", Some((x, y))) => Some(Slopes::Given(x.0, y.0)),
+            ("user", None) => return Err(PyValueError::new_err("with kind=\"user\" give dz")),
+            _ => {
+                return Err(PyValueError::new_err(
+                    "kind is \"min_E\", \"geom\" or \"user\"",
+                ));
+            }
+        };
+        let made = py.detach(|| match slopes {
+            None => vizers::Heights::flat(&triangles.0, &z.0),
+            Some(slopes) => vizers::Heights::smooth(&triangles.0, &z.0, &slopes),
+        });
+        Ok(Self(made.map_err(wrong)?))
+    }
+
+    /// The heights at points, with `NaN` outside. `triangles` says in which each is, if that is known.
+    #[pyo3(signature = (x, y, triangles=None))]
+    fn at(&self, py: Python<'_>, x: Floats, y: Floats, triangles: Option<Vec<usize>>) -> Vec<f64> {
+        py.detach(|| self.0.all_at(&x.0, &y.0, triangles.as_deref()))
+    }
+
+    fn slopes(&self, py: Python<'_>, x: Floats, y: Floats) -> (Vec<f64>, Vec<f64>) {
+        py.detach(|| self.0.slopes_at(&x.0, &y.0))
     }
 }
 

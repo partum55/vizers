@@ -2,6 +2,7 @@
 
 use crate::artists::Region;
 use crate::color::{Color, Paint};
+use crate::effects::Effect;
 use crate::error::{Error, Result};
 use crate::geom::{Path, Point};
 use crate::layout::Chart;
@@ -28,6 +29,8 @@ pub struct Arrow {
     pub alpha: f64,
     /// What the lengths of the heads are parts of, in points; `None` is the size of the text.
     pub size: Option<f64>,
+    /// What is drawn of it besides or in place of it.
+    pub effects: Vec<Effect>,
     /// Where in the box of the words it starts from, in parts of it from the left lower corner. What is seen of it begins at the
     /// edge.
     pub start: [f64; 2],
@@ -113,6 +116,7 @@ impl Default for Arrow {
             dash: Dash::Solid,
             alpha: 1.0,
             size: None,
+            effects: Vec::new(),
             fill: None,
             start: [0.5; 2],
             keeps_off: [None, None],

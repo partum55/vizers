@@ -113,7 +113,9 @@ impl Artist for Link {
         let shapes = match &self.way {
             LinkWay::Between(from, to) => {
                 let way = self.common.transform.as_ref();
-                let [Some(a), Some(b)] = [from, to].map(|spot| find(chart, way, spot)) else {
+                let [Some(a), Some(b)] =
+                    [from, to].map(|spot| find(chart, way, spot, None, chart.style.text_size))
+                else {
                     return;
                 };
                 if self.only_inside && !(chart.is_inside(a) && chart.is_inside(b)) {

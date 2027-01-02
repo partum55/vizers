@@ -3,6 +3,7 @@
 use crate::artists::{Artist, Edge};
 use crate::axes::Corner;
 use crate::color::{Color, Paint};
+use crate::effects::Effect;
 use crate::font::Font;
 
 /// The names of the series.
@@ -13,6 +14,8 @@ pub struct Legend {
     /// Where that corner of the legend goes, in parts of the chart: across and up from its left lower corner. Beyond 0 and 1
     /// it is outside, and has room made for it.
     pub anchor: Option<[f64; 2]>,
+    /// What is drawn of its frame besides or in place of it.
+    pub effects: Vec<Effect>,
     /// In a legend of a whole figure, the side where it has room of its own. Without one it has that above the charts, and
     /// beside them if `inside` is the middle of a side.
     pub outside: Option<Edge>,
@@ -94,4 +97,13 @@ pub enum Sample {
     Of(usize, usize),
     /// Something that is not in a chart.
     Own(Box<dyn Artist>),
+    /// Several in one place. It is parted into so many pieces with `apart` sizes of the text between them, and they stand in
+    /// those in turn: with one piece they lie over each other.
+    Several {
+        samples: Vec<Sample>,
+        pieces: usize,
+        apart: f64,
+    },
+    /// Artists of the axes with this number, drawn in points from the left lower corner of the place for the sample.
+    Sheet(usize, Vec<usize>),
 }

@@ -5,6 +5,8 @@ use super::measure::{Direct, Plot, Tick, edge_of};
 use crate::axes::Align;
 use crate::axis::{TickMarks, TickWay};
 use crate::color::{Color, Paint};
+use crate::effects;
+use crate::font::Font;
 use crate::geom::{Path, Point, Rect};
 use crate::scene::{Shape, Stroke};
 use crate::text::{LINE, Line};
@@ -31,7 +33,7 @@ impl Chart<'_> {
         let own = self.ax.over.as_ref().map_or(1, |over| over.axis);
         if self.m.tinted && axis == own {
             let things = self.ax.artists.iter();
-            let mut shown = things.filter(|a| a.common().visible && !a.is_note());
+            let mut shown = things.filter(|a| a.common().is_seen() && !a.is_note());
             if let (Some(only), None) = (shown.next(), shown.next())
                 && only.shades_end().is_none()
             {
@@ -48,18 +50,24 @@ impl Chart<'_> {
 
     /// Of the numbers of an axis.
     pub(super) fn number_color(&self, axis: usize) -> Color {
-        let font = self
-            .ax
-            .axis(axis)
-            .tick_font
-            .over(&self.style.fonts.ticks[axis.min(1)]);
+        let font = self.number_font(axis);
         font.paint(self.axis_color(axis), self.style)
+    }
+
+    fn number_font(&self, axis: usize) -> Font {
+        let font = &self.ax.axis(axis).tick_font;
+        font.over(&self.style.fonts.ticks[axis.min(1)])
     }
 
     /// Of the name of an axis.
     pub(super) fn name_color(&self, axis: usize) -> Color {
-        let font = self.ax.axis(axis).label_font.over(&self.style.fonts.label);
+        let font = self.name_font(axis);
         font.paint(self.axis_color(axis), self.style)
+    }
+
+    fn name_font(&self, axis: usize) -> Font {
+        let font = &self.ax.axis(axis).label_font;
+        font.over(&self.style.fonts.label)
     }
 
     /// Where a line around the chart goes: its place across, and the ends along it.
@@ -221,17 +229,21 @@ impl Chart<'_> {
                 let edge = edge_of(0, side);
                 let at = self.plot().edge_at(edge, (r.w, r.h), m.out[edge]);
                 let crossed = self.crossed(0, edge);
+                let drawn = out.len();
                 for t in rows(0).filter(|t| !crossed(t)) {
                     self.number_of_x(t, side, at, out);
                 }
+                effects::over(out, drawn, &self.number_font(0).effects);
             }
             if self.ax.y.side.has(side) {
                 let edge = edge_of(1, side);
                 let at = self.plot().edge_at(edge, (r.w, r.h), m.out[edge]);
                 let crossed = self.crossed(1, edge);
+                let drawn = out.len();
                 for t in rows(1).filter(|t| !crossed(t)) {
                     self.number_of_y(t, side, at, out);
                 }
+                effects::over(out, drawn, &self.number_font(1).effects);
             }
         }
         for (axis, name) in m.label.iter().take(2).enumerate() {
@@ -322,7 +334,9 @@ impl Chart<'_> {
             let begin = Point::new(at.x - back * cos, at.y + back * sin);
             out.push(panel.shape(name, begin, turn, name.size(), 1.0, self.style));
         }
+        let drawn = out.len();
         write_turned(out, name, at, align, self.name_color(axis), turn);
+        effects::over(out, drawn, &self.name_font(axis).effects);
     }
 
     /// Whether a number stands where the other axis crosses this one inside the chart, and so would be on that line.

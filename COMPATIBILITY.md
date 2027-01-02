@@ -65,7 +65,8 @@ What differs in them:
 | Function | Works | Not yet |
 | --- | --- | --- |
 | `streamplot` | `density`, `color` and `linewidth` as one or as a field, `cmap`, `norm`, `arrowsize`, `minlength`, `maxlength`, `start_points`, `integration_direction`, `broken_streamlines`, `num_arrows`, `arrowstyle` `-\|>`, `->` or `-`, `transform`. Gives `lines`, for a colour bar | other arrow styles |
-| `triplot`, `tripcolor`, `tricontour`, `tricontourf` | points with or without `triangles` and `mask`, `vizers.tri.Triangulation`, `facecolors`, `shading` `flat` or `gouraud`, and what `pcolormesh` and `contour` take | the finders and smoothers of `matplotlib.tri` |
+| `triplot`, `tripcolor`, `tricontour`, `tricontourf` | points with or without `triangles` and `mask`, `vizers.tri.Triangulation`, `facecolors`, `shading` `flat` or `gouraud`, and what `pcolormesh` and `contour` take | |
+| `vizers.tri` | `LinearTriInterpolator` and `CubicTriInterpolator` with every `kind`, `UniformTriRefiner`, `TriAnalyzer` and `get_trifinder`. The numbers are matplotlib's, and in Rust they are `Heights`, `Triangles::finer` and `Triangles::flat_at_border` | a finder of your own counts in calls, and not in `gradient` |
 | `psd`, `csd`, `cohere`, `specgram` | `NFFT`, `Fs`, `Fc`, `detrend`, `window`, `noverlap`, `pad_to`, `sides`, `scale_by_freq`, `mode`, `scale` | |
 | `magnitude_spectrum`, `angle_spectrum`, `phase_spectrum`, `acorr`, `xcorr` | all their own arguments | |
 | `imread`, `imsave`, `figimage` | PNG, JPEG, WebP and GIF, and others with Pillow | |
@@ -138,7 +139,15 @@ Linux with X11 on a screen that nobody sees, and not yet on Wayland, macOS and W
 | `quiverkey` | all but `zorder` |
 | `hatch` | `/ \ \| - + x o O . *`, on bars, areas, layers, wedges, boxes, violins, spans and filled contours |
 
-**Not there:** another font than Inter (`family=` takes only that), `$...$` as a marker, markers that are half full, `wrap`, and
+**Fonts:** `sans-serif` is Inter, `serif` is STIX Two Text and `monospace` is JetBrains Mono, all built in, so that they are the same
+everywhere. `DejaVu Sans`, `DejaVu Serif` and `DejaVu Sans Mono`, which matplotlib brings with it, lead to them. Any other name is
+looked for on the computer, and a file is read with `FontProperties(fname=...)`, `font=Path(...)` or `fontManager.addfont`. Where
+there is no such font, vizers warns and takes Inter, as matplotlib does with its own. A list of names goes letter by letter to
+the first that has it. `small-caps` are made from the capitals if need be. Formulas are in the letters of the words around them,
+unless `math_fontfamily` or `mathtext.fontset` say `cm`, `stix` or `dejavuserif` (all STIX Two), or `dejavusans` or `stixsans`
+(Inter). `vizers.ft2font` reads what is in a font, but makes no bitmaps of it. The files of matplotlib's own fonts are not there.
+
+**Not there:** `$...$` as a marker, markers that are half full, `wrap`, and
 in formulas `\not` and a few rare accents such as `\overarc`.
 
 What differs in them:
@@ -185,6 +194,7 @@ What differs in them:
 | `ImageGrid`, `AxesGrid`, `Grid` | `direction`, `axes_pad`, `share_all`, `share_x`, `share_y`, `label_mode`, `aspect`, and colour bars with `cbar_mode`, `cbar_location`, `cbar_size` and `cbar_pad` | |
 | `RGBAxes`, `make_rgb_axes` | yes | |
 | `inset_axes`, `zoomed_inset_axes`, `mark_inset` of `inset_locator` | sizes in inches or parts, `bbox_to_anchor` with any `bbox_transform`, `borderpad` | `BboxPatch` and `BboxConnector` by themselves |
+| `AnchoredSizeBar`, `AnchoredDirectionArrows`, `AnchoredDrawingArea`, `AnchoredAuxTransformBox` of `anchored_artists` | yes | |
 | `host_subplot`, `host_axes`, `HostAxes`, `ParasiteAxes` | `twinx`, `twiny`, `twin` with a transform, `get_aux_axes`; the legend of the host names what is in all of them | `sharex` and `sharey` with another chart than the host |
 | `ax.axis["left"]` | `toggle`, `set_visible`, `set_label`, the marks, the numbers and the name | |
 | `set_axes_locator` | what a divider gives | a function of your own |
@@ -305,6 +315,11 @@ Of its own, vizers has `values=True` for `imshow` and `pcolormesh`, which writes
 `BoundaryNorm`, `AsinhNorm`, `FuncNorm`, `BASE_COLORS`, `TABLEAU_COLORS`, `CSS4_COLORS`, `ListedColormap`, `LinearSegmentedColormap.from_list` and `from_levels_and_colors`. `vizers.colormaps`, `plt.cm`
 and `plt.get_cmap` have the maps, `tab10`, `Set2` and the like among them, and `vizers.color_sequences` has the colours of those.
 
+Colours have all of matplotlib's names, those of the xkcd survey too, and may come with how opaque they are: `("green", 0.3)`.
+`LinearSegmentedColormap` takes parts with jumps and `gamma`, both `register` names of your own, and a `colorizer.Colorizer` is
+shared by several pictures. Colours are kept as whole numbers from 0 to 255, so that `cmap(0.3)` is off by up to 0.002.
+The cycle of colours is that of the style and not `tab10`; `plt.style.use("tableau-colorblind10")` or `axes.prop_cycle` change it.
+
 ## Charts in space
 
 `add_subplot(projection="3d")`, `subplots(subplot_kw={"projection": "3d"})` and `plt.axes(projection="3d")`.
@@ -360,7 +375,7 @@ not tried in the programs themselves:
 ## What is not there yet
 
 - **Places:** scales of your own.
-- **Shapes:** `MarkerStyle`, `patheffects`, `offsetbox`, `sankey`.
+- **Shapes:** `sankey`.
 - **Fonts:** another than Inter.
 - **Windows:** events, `widgets`, `ginput`.
 - **Triangles:** the finders, smoothers and refiners of `matplotlib.tri`.

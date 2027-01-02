@@ -84,7 +84,7 @@ class Collection(CollectionState, ScalarMappable):
         """Other outlines, or others sizes of them, now or for later."""
         for key, value in parts.items():
             setattr(self, f"_{key}", value)
-            if self.axes is not None:
+            if self._index is not None:
                 self._put(key, [p._core for p in value] if key == "outlines" else value)
 
     def set_array(self, A):
@@ -106,7 +106,7 @@ class Collection(CollectionState, ScalarMappable):
 
     def set_offsets(self, offsets):
         self._offsets = _pairs(offsets)
-        if self.axes is not None:
+        if self._index is not None:
             self._put("places", self._offsets)
             self._put("places_through", self.get_offset_transform()._core)
 
@@ -116,7 +116,7 @@ class Collection(CollectionState, ScalarMappable):
 
     def set_offset_transform(self, offset_transform):
         self._offset_transform = offset_transform
-        if self.axes is not None:
+        if self._index is not None:
             self._put("places_through", self.get_offset_transform()._core)
 
 
@@ -135,7 +135,7 @@ class PatchCollection(Collection):
             given["linewidth"] = [w.get("edge_width", 1.0) for w in waiting]
             given["linestyle"] = [w.get("dash", "-") for w in waiting]
         outlines = [
-            p.get_path().transformed(p.get_transform()) if p.axes is None and p.is_transform_set() else p.get_path()
+            p.get_path().transformed(p.get_transform()) if p._index is None and p.is_transform_set() else p.get_path()
             for p in patches
         ]
         self._begin(outlines, given, **_places(given))

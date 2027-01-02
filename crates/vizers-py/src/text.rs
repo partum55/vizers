@@ -1,16 +1,20 @@
 //! Words, arrows and legends.
 
-use pyo3::exceptions::{PyIndexError, PyNotImplementedError, PyValueError};
+use std::ffi::CString;
+use std::path::PathBuf;
+
+use pyo3::exceptions::{PyIndexError, PyNotImplementedError, PyUserWarning, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use vizers::{
-    Across, Align, Arrow, Artist, Axes, Body, Dart, Dropped, Edge, Font, FontSize, Ground, Handle,
-    Legend, Panel, Sample, Spot, Text, Title, TitleLook, Up, View, Way, Weight,
+    Across, Align, Arrow, Artist, Axes, Body, Dart, Dropped, Edge, Family, Font, FontSize,
+    Formulas, Ground, Handle, Legend, Panel, Spot, Text, Title, TitleLook, Up, View, Way, Weight,
 };
 
 use crate::Figure;
 use crate::convert::{Painted, align, dash, fixed, size, wrong};
 use crate::shapes::Surround;
+use crate::signs::effects;
 use crate::transform::{self, Transform};
 
 /// Words as the core takes them: a mistake in a formula is an error here, and not a formula that stays as it was written.
@@ -24,6 +28,35 @@ impl<'py> FromPyObject<'_, 'py> for Words {
         vizers::check_words(&words).map_err(wrong)?;
         Ok(Self(words))
     }
+}
+
+/// A font, or Inter and a warning if the computer does not have what was asked for, as matplotlib does.
+pub fn family(py: Python<'_>, found: vizers::Result<Family>) -> PyResult<Family> {
+    match found {
+        Err(vizers::Error::NoFont(words)) => {
+            warn(py, &words)?;
+            Ok(Family::SANS)
+        }
+        found => found.map_err(wrong),
+    }
+}
+
+pub fn warn(py: Python<'_>, words: &str) -> PyResult<()> {
+    let words = CString::new(words).unwrap_or_default();
+    PyErr::warn(py, &py.get_type::<PyUserWarning>(), &words, 2)
+}
+
+/// matplotlib's names of fonts for formulas.
+fn formulas(name: &str) -> PyResult<Formulas> {
+    Ok(match name {
+        "dejavusans" | "stixsans" => Formulas::Sans,
+        "dejavuserif" | "cm" | "stix" => Formulas::Serif,
+        _ => {
+            return Err(PyValueError::new_err(
+                "math_fontfamily is 'dejavusans', 'dejavuserif', 'cm', 'stix' or 'stixsans'",
+            ));
+        }
+    })
 }
 
 /// Sets one thing of a font. Gives `false` if it is not one of those.
@@ -42,28 +75,41 @@ pub fn font(font: &mut Font, key: &str, value: &Bound<'_, PyAny>) -> PyResult<bo
             });
         }
         "slant" => {
-            font.italic = match value.extract::<String>()?.as_str() {
+            font.italic = Some(match value.extract::<String>()?.as_str() {
                 "normal" => false,
                 "italic" | "oblique" => true,
                 _ => {
                     return Err(PyValueError::new_err(
-                        "a style of letters is 'normal' or 'italic'",
+                        "a style of letters is 'normal', 'italic' or 'oblique'",
                     ));
                 }
-            }
+            });
+        }
+        "variant" => {
+            font.small_caps = Some(match value.extract::<String>()?.as_str() {
+                "normal" => false,
+                "small-caps" => true,
+                _ => {
+                    return Err(PyValueError::new_err(
+                        "a variant of letters is 'normal' or 'small-caps'",
+                    ));
+                }
+            });
         }
         "family" => {
-            let name: String = value.extract()?;
-            if !matches!(
-                name.to_lowercase().as_str(),
-                "sans-serif" | "sans" | "inter"
-            ) {
-                let message = format!("vizers has one font, Inter, and no {name:?}");
-                return Err(PyValueError::new_err(message));
-            }
+            let names = match value.extract::<String>() {
+                Ok(name) => vec![name],
+                Err(_) => value.extract()?,
+            };
+            font.family = Some(family(value.py(), Family::of(&names))?);
         }
+        "font_file" => {
+            font.family = Some(Family::read(value.extract::<PathBuf>()?).map_err(wrong)?)
+        }
+        "formulas" => font.formulas = Some(formulas(&value.extract::<String>()?)?),
         "color" => font.color = Some(value.extract::<Painted>()?.0),
         "alpha" => font.alpha = value.extract()?,
+        "effects" => font.effects = effects(value)?,
         _ => return Ok(false),
     }
     Ok(true)
@@ -107,7 +153,6 @@ fn unknown(of: &str, key: &str) -> PyErr {
     pyo3::exceptions::PyTypeError::new_err(format!("vizers does not have {key:?} of {of} yet"))
 }
 
-/// matplotlib's `bbox`.
 /// Where short lines stand under long ones.
 fn lines(value: &Bound<'_, PyAny>) -> PyResult<f64> {
     Ok(match across(value)? {
@@ -156,7 +201,8 @@ fn title_at<'a>(ax: &'a mut Axes, which: &str) -> &'a mut Title {
     &mut titles[i]
 }
 
-fn panel(given: &Bound<'_, PyDict>) -> PyResult<Panel> {
+/// matplotlib's `bbox`.
+pub fn panel(given: &Bound<'_, PyDict>) -> PyResult<Panel> {
     let mut panel = match given.get_item("boxstyle")? {
         Some(style) => match style.cast::<Surround>() {
             Ok(own) => Panel {
@@ -185,6 +231,7 @@ fn panel(given: &Bound<'_, PyDict>) -> PyResult<Panel> {
             "alpha" => panel.alpha = value.extract()?,
             // In matplotlib's points, where 10 is the usual size of letters.
             "pad" => panel.frame.pad = size(&value)? / 10.0,
+            "path_effects" => panel.effects = effects(&value)?,
             _ => return Err(unknown("bbox", &key)),
         }
     }
@@ -254,6 +301,7 @@ pub fn arrow(given: &Bound<'_, PyDict>) -> PyResult<Arrow> {
             "alpha" => arrow.alpha = value.extract()?,
             "shrinkA" => arrow.gaps[0] = size(&value)?,
             "shrinkB" => arrow.gaps[1] = size(&value)?,
+            "path_effects" => arrow.effects = effects(&value)?,
             "relpos" => arrow.start = value.extract()?,
             "patchA" => arrow.keeps_off[0] = transform::region(&value)?,
             "patchB" => arrow.keeps_off[1] = transform::region(&value)?,
@@ -305,6 +353,14 @@ fn set_text(a: &mut Text, key: &str, value: &Bound<'_, PyAny>) -> PyResult<bool>
         "clip_on" | "clip_box" | "clip_path" => {
             return transform::clipping(&mut a.common.clipping, key, value);
         }
+        "panel_effects" => match &mut a.panel {
+            Some(panel) => panel.effects = effects(value)?,
+            None => return Err(PyValueError::new_err("these words have no frame")),
+        },
+        "arrow_effects" => match &mut a.arrow {
+            Some(arrow) => arrow.effects = effects(value)?,
+            None => return Err(PyValueError::new_err("this has no arrow")),
+        },
         "panel" => a.panel = Some(panel(value.cast::<PyDict>()?)?),
         "arrow" => a.arrow = Some(arrow(value.cast::<PyDict>()?)?),
         // That of the artist, which fades its frame and its arrow too.
@@ -353,9 +409,6 @@ impl Meaning<'_> {
     }
 }
 
-/// A name in a legend, and the figure, the axes and the number of the artist that it is of.
-type Named<'py> = (Words, Bound<'py, Figure>, usize, usize);
-
 impl Figure {
     pub fn spot(&mut self, ax: usize, (x, y, z, of_x, of_y): Place<'_>) -> PyResult<Spot> {
         let ax = self.axes(ax)?;
@@ -370,7 +423,7 @@ impl Figure {
     }
 }
 
-fn missing() -> PyErr {
+pub fn missing() -> PyErr {
     PyIndexError::new_err("these words are not on the figure")
 }
 
@@ -439,11 +492,14 @@ impl Figure {
             return legend_title(legend, key, value);
         }
         let ax = self.axes(of.ok_or_else(missing)?)?;
+        if let Some(slot) = which.strip_prefix("legend") {
+            let legend = match slot.parse::<usize>() {
+                Ok(slot) => ax.more_legends.get_mut(slot),
+                Err(_) => ax.legend.as_mut(),
+            };
+            return legend_title(legend.ok_or_else(missing)?, key, value);
+        }
         match which {
-            "legend" => {
-                let legend = ax.legend.as_mut().ok_or_else(missing)?;
-                return legend_title(legend, key, value);
-            }
             "title" => match key {
                 "words" => ax.title = value.extract::<Words>()?.0,
                 "align" => {
@@ -498,13 +554,16 @@ impl Figure {
         if let Some((words, ..)) = self.heading(which, of)? {
             return Ok(words.clone());
         }
-        let title = |legend: &Option<Legend>| legend.as_ref().map(|l| l.title.clone());
+        let title = |legend: Option<&Legend>| legend.map(|l| l.title.clone()).ok_or_else(missing);
         if which == "figure_legend" {
-            return title(self.legend_of(of)?).ok_or_else(missing);
+            return title(self.legend_of(of)?.as_ref());
         }
         let ax = self.axes(of.ok_or_else(missing)?)?;
-        if which == "legend" {
-            return title(&ax.legend).ok_or_else(missing);
+        if let Some(slot) = which.strip_prefix("legend") {
+            return title(match slot.parse::<usize>() {
+                Ok(slot) => ax.more_legends.get(slot),
+                Err(_) => ax.legend.as_ref(),
+            });
         }
         Ok(match which {
             "title" => &ax.title,
@@ -516,30 +575,23 @@ impl Figure {
         .clone())
     }
 
-    /// A legend of a chart, or without `ax` one of the whole figure or of a part of it. Each handle is a name, and the figure, the axes and the
-    /// number of the artist that it is of.
-    #[pyo3(signature = (ax, place, options, handles=None, panel=None))]
+    /// A legend of a chart, or without `ax` one of the whole figure or of a part of it. Each handle is a name
+    /// and what stands before it. `slot` is the number of one that a chart has besides its first.
+    #[pyo3(signature = (ax, place, options, handles=None, panel=None, slot=None))]
     fn set_legend(
         slf: &Bound<'_, Self>,
         ax: Option<usize>,
         place: &str,
         options: &Bound<'_, PyDict>,
-        handles: Option<Vec<Named<'_>>>,
+        handles: Option<Vec<(Words, Bound<'_, PyAny>)>>,
         panel: Option<usize>,
+        slot: Option<usize>,
     ) -> PyResult<()> {
         let mut legend = Legend::named(place).map_err(wrong)?;
         if let Some(handles) = handles {
             let mut all = Vec::new();
-            for (Words(label), figure, of, artist) in handles {
-                let sample = match ax {
-                    Some(ax) if figure.is(slf) && of == ax => Sample::Artist(artist),
-                    None if figure.is(slf) => Sample::Of(of, artist),
-                    _ => {
-                        let figure = figure.borrow();
-                        let found = figure.0.axes.get(of).and_then(|a| a.artists.get(artist));
-                        Sample::Own(found.ok_or_else(missing)?.clone())
-                    }
-                };
+            for (Words(label), of) in handles {
+                let sample = crate::nests::sample(&of, slf, ax)?;
                 all.push(Handle { label, sample });
             }
             legend.handles = Some(all);
@@ -572,6 +624,7 @@ impl Figure {
                 "columns" => legend.columns = Some(value.extract::<usize>()?.max(1)),
                 "reversed" => legend.reversed = value.extract()?,
                 "title" => legend.title = value.extract::<Words>()?.0,
+                "effects" => legend.effects = effects(&value)?,
                 "framed" => legend.bare = !value.extract::<bool>()?,
                 "fill" => legend.fill = Some(fixed(&value)?),
                 "opacity" => legend.opacity = value.extract()?,
@@ -614,7 +667,13 @@ impl Figure {
         }
         let mut figure = slf.borrow_mut();
         match ax {
-            Some(ax) => figure.axes(ax)?.legend = Some(legend),
+            Some(ax) => match slot {
+                None => figure.axes(ax)?.legend = Some(legend),
+                Some(slot) => {
+                    let kept = figure.axes(ax)?.more_legends.get_mut(slot);
+                    *kept.ok_or_else(missing)? = legend;
+                }
+            },
             None => *figure.legend_of(panel)? = Some(legend),
         }
         Ok(())

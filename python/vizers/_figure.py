@@ -4,11 +4,12 @@ import os
 import pathlib
 
 from . import _charts, _layout, _table, _vizers, layout_engine
-from ._artist import BarContainer, Line2D, PathCollection, only, scatter_look, take
+from ._artist import Artist, BarContainer, Line2D, PathCollection, ScalarMappable, only, scatter_look, take
 from ._axis import Spines
 from ._data import flat, number, numbers, parse_format, values
 from ._events import Events
 from ._settings import rcParams
+from ._state import _DRAWN, findobj
 from ._stats import _bar_errors
 
 
@@ -56,6 +57,11 @@ class Axes(*_charts.MIXINS):
         try:
             if given.get("label") is not None:
                 given["label"] = str(given["label"])
+            if isinstance(artist, ScalarMappable) and (artist._mapped or "numbers" in given):
+                # What was set after the figure was made is for new charts, as in matplotlib.
+                cmap = rcParams["image.cmap"]
+                if not given.keys() & {"map", "colorizer"} and cmap != self.figure._root._made.get("image.cmap"):
+                    given["map"] = cmap
             artist._put_all(given)
         except BaseException:
             artist.remove()  # half an artist is worse than none
@@ -268,6 +274,27 @@ def _info(metadata):
     return [(str(key), str(words)) for key, words in (metadata or {}).items() if words is not None]
 
 
+class _Pen:
+    """What the `draw` of an artist of your own is given. What it asks to be drawn, the core draws."""
+
+    def __init__(self, figure):
+        self.figure, self.dpi = figure, figure.dpi
+
+    def points_to_pixels(self, points):
+        return points * self.dpi / 72
+
+    def get_canvas_width_height(self):
+        return tuple(v * self.dpi for v in self.figure.get_size_inches())
+
+    def flipy(self):
+        return False
+
+    def __getattr__(self, name):
+        if name.startswith("_"):
+            raise AttributeError(name)
+        raise NotImplementedError(f"vizers draws in Rust: a draw of your own has other artists drawn, and no {name}")
+
+
 class _Canvas:
     """The little of matplotlib's canvas that programs call by themselves."""
 
@@ -282,10 +309,7 @@ class _Canvas:
     draw_idle = draw
 
     def get_renderer(self):
-        return self
-
-    def points_to_pixels(self, points):
-        return points * self.figure.dpi / 72
+        return _Pen(self.figure)
 
     def mpl_connect(self, s, func):
         """Calls `func` with an event when something happens: `"draw_event"`, `"close_event"`, and in a window the buttons, the
@@ -312,8 +336,7 @@ class _Canvas:
     def buffer_rgba(self):
         """The pixels of the figure: rows, columns, and red, green, blue and alpha, as bytes."""
         w, h = self.get_width_height()
-        self.figure._ready()
-        return memoryview(self.figure._core.file("raw")).cast("B", (h, w, 4))
+        return memoryview(self.figure._ready().file("raw")).cast("B", (h, w, 4))
 
     tostring_rgba = buffer_rgba
 
@@ -350,25 +373,6 @@ class Figure(*_charts.FIGURE_MIXINS):
 
     number = None  # which `pyplot` gives it
     _getting_ready = False
-
-    def _ready(self):
-        """Before a picture is made: artists of classes of your own draw themselves, and those who wait for a drawing are called."""
-        if self._getting_ready:
-            return
-        self._getting_ready = True
-        try:
-            for chart in (self._page, *self.axes):
-                for artist in list(chart._artists):
-                    if not type(artist).__module__.startswith("vizers"):
-                        artist.draw(self.canvas)
-            self._events.drawn()
-        finally:
-            self._getting_ready = False
-
-    def _snapshot(self):
-        """The figure as it is now, for a film."""
-        self._ready()
-        return self._core.snapshot()
 
     def add_artist(self, artist, clip=False):
         """Puts a line or a shape of your own on the figure. Its numbers are parts of that, unless it has a transform."""
@@ -512,12 +516,11 @@ class Figure(*_charts.FIGURE_MIXINS):
         nothing: nothing is ever cut off, and there is no edge.
         """
         only("savefig", [k for k in rest if k not in _IDLE])
-        self._ready()
         named = isinstance(fname, (str, os.PathLike))
         suffix = pathlib.PurePath(fname).suffix if named else ""
         kind = (format or suffix.lstrip(".") or rcParams["savefig.format"]).lower()
         dpi = rcParams["savefig.dpi"] if dpi is None else dpi
-        data = self._core.file(
+        data = self._ready().file(
             kind,
             None if dpi == "figure" else float(dpi),
             style,
@@ -533,8 +536,44 @@ class Figure(*_charts.FIGURE_MIXINS):
 
     def _repr_png_(self):
         # Notebooks are light or dark, so the figure brings its own slide.
-        self._ready()
-        return self._core.file("png", background="paper")
+        return self._ready().file("png", background="paper")
+
+    def findobj(self, match=None, include_self=True):
+        """What is in it: all, those of a class, or those that a function says yes to."""
+        return findobj(self, match, include_self)
+
+    def _ready(self):
+        """Has artists with a `draw` of their own say what they draw. Gives the core, which draws the rest."""
+        root = self._root
+        if root._getting_ready:
+            return root._core
+        root._getting_ready = True
+        try:
+            root._draw_own()
+            root._events.drawn()
+        finally:
+            root._getting_ready = False
+        return root._core
+
+    def _draw_own(self):
+        """Calls the `draw` of artists of classes that vizers does not have."""
+        root = self
+        for place in (*root._charts, root._page):
+            for artist in [a for a in place._artists if isinstance(a, Artist)]:
+                if type(artist).draw is Artist.draw or type(artist).__module__.startswith("vizers"):
+                    continue
+                drawn = []
+                before = _DRAWN.set(drawn)
+                try:
+                    artist.draw(_Pen(root))
+                finally:
+                    _DRAWN.reset(before)
+                for one in drawn:
+                    if one is not artist and one._index is None:
+                        home = one.axes or place
+                        home._adopt(one, hosted=True)
+                        root._core.host(home._index, [one._index], False)
+                root._core.host(place._index, [artist._index], artist not in drawn)
 
     def show(self, warn=True):
         """Shows the figure in a notebook or in a window, and waits until that is closed.

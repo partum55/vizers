@@ -14,12 +14,13 @@ use super::measure::{
 };
 use super::numbers::Tick;
 use super::{around, polar};
-use crate::artists::{self, Artist, BarPlace, Bars, Common, Edge, Line, Region, Text, Up};
+use crate::artists::{self, Artist, BarPlace, Bars, Common, Edge, Line, Nest, Region, Text, Up};
 use crate::axes::{Align, Axes, Inset, Site, Spine};
 use crate::axis::Mark;
 use crate::backend::Image;
 use crate::color::{Color, Paint};
 use crate::divider::{Anchored, Zoomed, part};
+use crate::effects;
 use crate::figure::{Figure, Pasted};
 use crate::geom::{Path, Point, Rect, Step};
 use crate::hatch::Hatch;
@@ -208,6 +209,9 @@ impl<'a> Whole<'a> {
         let artist = chart.ax.artists.get(artist)?;
         if let Some(text) = artist.get::<Text>() {
             return chart.words_of(text).map(artists::Set::inner);
+        }
+        if let Some(nest) = artist.get::<Nest>() {
+            return nest.bounds(&chart);
         }
         let mut marks = Marks::default();
         chart.draw_one(&**artist, &mut marks);
@@ -476,19 +480,25 @@ fn draw_head(head: &Head, figure: &Figure, charts: &[Chart], style: &Style, out:
     }
     let words = head.words(figure, style);
     let color = words.title_font.paint(style.ink, style);
+    let drawn = out.len();
     write_lines(out, &head.title, outer, outer.y, words.title_align, color);
+    effects::over(out, drawn, &words.title_font.effects);
     if let Some(label) = &head.labels[0] {
         let at = Point::new(
             inner.x + inner.w / 2.0,
             head.under - 0.25 * size - label.fall,
         );
         let color = words.label_fonts[0].paint(style.muted, style);
+        let drawn = out.len();
         write(out, label, at, 0.5, color);
+        effects::over(out, drawn, &words.label_fonts[0].effects);
     }
     if let Some(label) = &head.labels[1] {
         let at = Point::new(head.beside + label.rise, inner.y + inner.h / 2.0);
         let color = words.label_fonts[1].paint(style.muted, style);
+        let drawn = out.len();
         write_turned(out, label, at, 0.5, color, 90.0);
+        effects::over(out, drawn, &words.label_fonts[1].effects);
     }
     let first = figure
         .axes
@@ -747,19 +757,24 @@ pub struct MarkerLook {
     pub path: Path,
     pub fill: Option<Color>,
     pub stroke: Option<Stroke>,
+    /// The other half of one that has two, and what is in it.
+    pub other: Option<(Path, Option<Color>)>,
 }
 
 impl MarkerLook {
-    /// It at these places.
-    pub fn at(&self, places: Vec<Point>) -> Shape {
-        let Self { path, fill, stroke } = self.clone();
-        Shape {
-            path,
-            at: places,
+    /// It at these places: one shape, or one for each half.
+    pub fn at(&self, places: Vec<Point>) -> Vec<Shape> {
+        let of = |path: &Path, fill: Option<Color>| Shape {
+            path: path.clone(),
+            at: places.clone(),
             fill,
-            stroke: stroke.filter(|s| s.width > 0.0),
+            stroke: self.stroke.clone().filter(|s| s.width > 0.0),
             ..Shape::default()
-        }
+        };
+        let other = self.other.as_ref().map(|(path, fill)| of(path, *fill));
+        std::iter::once(of(&self.path, self.fill))
+            .chain(other)
+            .collect()
     }
 }
 
@@ -868,7 +883,7 @@ impl Chart<'_> {
             .ax
             .artists
             .iter()
-            .filter(|a| a.common().visible)
+            .filter(|a| a.common().is_seen())
             .collect();
         if !self.space.is_flat() {
             // There depth decides, and this only where nothing is in front.
@@ -951,8 +966,22 @@ impl Chart<'_> {
         self.route(&region.through, &boxes).path(&region.outline)
     }
 
-    /// An artist through its transform, and cut to what it was told to end at.
+    /// An artist through its transform, cut to what it was told to end at, and with its effects.
     fn draw_one(&self, artist: &dyn Artist, marks: &mut Marks) {
+        let before = marks.flat.len();
+        self.draw_cut(artist, marks);
+        let plain = |(_, shape): &(f64, Shape)| artist.effects_on(shape).is_empty();
+        if !marks.flat[before..].iter().all(plain) {
+            let own = marks.flat.split_off(before);
+            let all = own.into_iter().flat_map(|(key, shape)| {
+                let layers = effects::layers(artist.effects_on(&shape), shape);
+                layers.into_iter().map(move |layer| (key, layer))
+            });
+            marks.flat.extend(all);
+        }
+    }
+
+    fn draw_cut(&self, artist: &dyn Artist, marks: &mut Marks) {
         let (common, boxes) = (artist.common(), |of, i| self.box_of(of, i));
         let before = marks.flat.len();
         match self
@@ -992,10 +1021,62 @@ impl Chart<'_> {
         }
     }
 
+    /// Another chart of the figure.
+    pub(super) fn beside(&self, number: usize) -> Option<Chart<'_>> {
+        (number < self.figure.axes.len()).then(|| self.whole.chart(number))
+    }
+
+    /// Artists on a sheet whose zero is that of the page and whose `y` goes up, drawn in their order.
+    pub(crate) fn on_sheet(&self, artists: &[usize]) -> Vec<Shape> {
+        self.hosted(artists, Affine::SAME.scale(1.0, -1.0).into())
+    }
+
+    /// The same artists in the numbers of a transform, where that takes them.
+    pub(crate) fn on_sheet_through(&self, way: &Transform, artists: &[usize]) -> Vec<Shape> {
+        let boxes = |of, i| self.box_of(of, i);
+        self.hosted(artists, self.route(way, &boxes))
+    }
+
+    fn hosted(&self, artists: &[usize], route: Route) -> Vec<Shape> {
+        let sheet = Chart {
+            texts: OnceCell::new(),
+            route: Some(route),
+            open: true,
+            edge: None,
+            space: Space::new(View::Flat, self.rect),
+            ..*self
+        };
+        let all = artists.iter().filter_map(|i| self.ax.artists.get(*i));
+        let mut shown: Vec<&Box<dyn Artist>> = all.filter(|a| a.common().visible).collect();
+        shown.sort_by(|a, b| a.common().zorder.total_cmp(&b.common().zorder));
+        let mut out = Vec::new();
+        for artist in shown {
+            if let Some(text) = artist.get::<Text>() {
+                let set = artists::set_in(text, &sheet);
+                out.extend(set.into_iter().flat_map(|s| text.shapes(&s, self)));
+                continue;
+            }
+            let mut marks = Marks::default();
+            sheet.draw_one(&**artist, &mut marks);
+            marks.flat.sort_by(|a, b| a.0.total_cmp(&b.0));
+            out.extend(marks.flat.into_iter().map(|m| m.1));
+        }
+        out
+    }
+
+    /// Where a transform puts the square between 0 and 1 on the page.
+    pub(crate) fn rect_of(&self, way: &Transform) -> Option<Rect> {
+        let boxes = |of, i| self.box_of(of, i);
+        let route = self.route(way, &boxes);
+        let [a, b] = [[0.0; 2], [1.0; 2]].map(|p| route.apply(p));
+        let all = [a, b].concat();
+        (all.iter().all(|v| v.is_finite())).then(|| Rect::from_corners(a.into(), b.into()))
+    }
+
     /// What is on the page and in no chart, those of them that are this far up.
     fn on_page(&self, which: impl Fn(f64) -> bool, out: &mut Vec<Shape>) {
         let mut marks = Marks::default();
-        let shown = self.ax.artists.iter().filter(|a| a.common().visible);
+        let shown = self.ax.artists.iter().filter(|a| a.common().is_seen());
         for artist in shown.filter(|a| which(a.common().zorder)) {
             self.draw_one(&**artist, &mut marks);
         }
@@ -1039,7 +1120,7 @@ impl Chart<'_> {
 
     /// Whether something covers the whole chart.
     fn covered(&self) -> bool {
-        let mut shown = self.ax.artists.iter().filter(|a| a.common().visible);
+        let mut shown = self.ax.artists.iter().filter(|a| a.common().is_seen());
         shown.any(|a| a.covers())
     }
 
@@ -1219,11 +1300,7 @@ impl Chart<'_> {
                         Path::segment(Point::new(r.x, y), Point::new(r.right(), y))
                     });
                 }
-                if let (false, Some(line)) =
-                    (path.is_empty(), look.stroke(self.style, color, thick))
-                {
-                    out.push(Shape::stroked(path, line));
-                }
+                look.draw(out, path, None, self.style, (color, thick));
             }
         }
     }
@@ -1288,10 +1365,8 @@ impl Chart<'_> {
                     path.extend(along(3 - i - wall, from));
                 }
             }
-            let look = self.ax.axis(i).grid_look[0].stroke(self.style, color, 1.0);
-            if let (false, Some(line)) = (path.is_empty(), look) {
-                out.push(Shape::stroked(path, line));
-            }
+            let look = &self.ax.axis(i).grid_look[0];
+            look.draw(out, path, None, self.style, (color, 1.0));
         }
         // Where the walls meet, and around the floor.
         let mut corners = Path::new();
@@ -1383,29 +1458,31 @@ impl Chart<'_> {
             b.x >= r.x && b.y >= r.y && b.right() <= r.right() && b.bottom() <= r.bottom()
         };
         let straight = self.space.disc.is_none() && self.edge.is_none();
-        let whole = straight && path.reach().is_some_and(inside);
+        let whole = self.open || straight && path.reach().is_some_and(inside);
         (!whole).then(|| self.whole_clip())
     }
 
     /// A marker with a thin edge in the colour of the slide, which parts it from its neighbours.
-    pub fn marker(&self, marker: Marker, size: f64, color: Color) -> MarkerLook {
+    pub fn marker(&self, marker: &Marker, size: f64, color: Color) -> MarkerLook {
         let path = marker.path(size);
         if marker.is_lines() {
             return MarkerLook {
                 path,
                 fill: None,
-                stroke: Some(Stroke::solid(color, 1.6)),
+                stroke: Some(marker.stroke(color, 1.6)),
+                other: None,
             };
         }
-        let halo = Stroke::solid(
-            self.behind().fade(f64::from(color.a) / 255.0),
-            // Half of it is over the marker, and would leave nothing of a small one.
-            self.style.halo.min(0.25 * size),
-        );
+        let behind = self.behind().fade(f64::from(color.a) / 255.0);
+        let (words, other) = match marker {
+            Marker::Own(sign) => (sign.is_words(), sign.other(size)),
+            _ => (false, None),
+        };
         MarkerLook {
             path,
             fill: Some(color),
-            stroke: Some(halo),
+            stroke: (!words).then(|| marker.stroke(behind, self.style.halo)),
+            other: other.map(|path| (path, None)),
         }
     }
 
@@ -1413,7 +1490,7 @@ impl Chart<'_> {
     pub fn marker_as(
         &self,
         as_asked: &MarkerStyle,
-        marker: Marker,
+        marker: &Marker,
         size: f64,
         color: Color,
     ) -> MarkerLook {
@@ -1429,7 +1506,7 @@ impl Chart<'_> {
         let width = as_asked.edge_width;
         if marker.is_lines() {
             let color = as_asked.edge.map_or(color, paint);
-            look.stroke = Some(Stroke::solid(color, width.unwrap_or(1.6)));
+            look.stroke = Some(marker.stroke(color, width.unwrap_or(1.6)));
             return look;
         }
         if let Some(fill) = as_asked.fill {
@@ -1442,7 +1519,7 @@ impl Chart<'_> {
         let hidden = look.fill.is_none_or(|c| c.a == 0) || as_asked.fill.is_some();
         if as_asked.edge.is_some() || width.is_some() || hidden {
             let color = as_asked.edge.map_or(color, paint);
-            look.stroke = Some(Stroke::solid(color, width.unwrap_or(1.2)));
+            look.stroke = Some(marker.stroke(color, width.unwrap_or(1.2)));
         }
         look
     }
@@ -1452,7 +1529,9 @@ impl Chart<'_> {
         if !self.space.is_flat() {
             places.into_iter().for_each(|p| marks.marker(p, look));
         } else if let Some(&(_, key)) = places.first() {
-            marks.push(key, look.at(places.into_iter().map(|p| p.0).collect()));
+            for shape in look.at(places.into_iter().map(|p| p.0).collect()) {
+                marks.push(key, shape);
+            }
         }
     }
 
@@ -1472,7 +1551,7 @@ impl Chart<'_> {
         };
         write(
             &mut out,
-            &text::line(words, self.style.text_size, weight),
+            &text::line(words, self.style.text_size, self.style.cut(weight)),
             at,
             align,
             color,
@@ -1526,16 +1605,18 @@ impl Chart<'_> {
                     };
                     Rect::new(r.x + (x - part) * r.w, r.y, r.w, r.h)
                 });
+                let drawn = out.len();
                 write_lines(out, lines, x, top, title.align, color);
+                effects::over(out, drawn, &title.font.effects);
                 continue;
             }
             let (mut text, gap) = title_words(title, r.w, style);
             text.up = Some(Up::Bottom);
-            out.extend(text.standing(self, r, top + room - gap - r.y));
+            out.extend(text.standing(self, top + room - gap - r.y));
         }
         for title in &m.placed {
             let (text, gap) = title_words(title, r.w, style);
-            out.extend(text.standing(self, r, -gap));
+            out.extend(text.standing(self, -gap));
         }
         let all = &self.figure.axes;
         if let (Some(block), Some(legend)) = (
@@ -1550,12 +1631,17 @@ impl Chart<'_> {
         if let Some((legend, block, at)) = self.legend_inside().filter(over) {
             block.draw(legend, self, all, at, out);
         }
+        for legend in &self.ax.more_legends {
+            if let Some((block, at)) = legend::alone(legend, self.ax, all, style, (r.w, r.h)) {
+                block.draw(legend, self, all, Point::new(r.x + at.x, r.y + at.y), out);
+            }
+        }
     }
 
     pub(super) fn values_at_lines(&self, out: &mut Vec<Shape>) {
         let (r, size) = (self.rect, self.style.text_size);
         let mut ends = Vec::new();
-        for artist in self.ax.artists.iter().filter(|a| a.common().visible) {
+        for artist in self.ax.artists.iter().filter(|a| a.common().is_seen()) {
             let Some(line) = artist.get::<Line>() else {
                 continue;
             };
@@ -1577,7 +1663,7 @@ impl Chart<'_> {
                 stroke: Some(Stroke::solid(self.style.paper, 1.5)),
                 ..Shape::filled(Path::circle(4.0), color)
             });
-            let label = end_label(line, last, self.ax, self.limits, size);
+            let label = end_label(line, last, self.ax, self.limits, self.style, size);
             write(
                 out,
                 &label,
@@ -1588,7 +1674,7 @@ impl Chart<'_> {
             let start = text::line(
                 &written(first, self.ax, self.limits, 1),
                 size,
-                Weight::Regular,
+                self.style.cut(Weight::Regular),
             );
             write(
                 out,
@@ -1602,14 +1688,14 @@ impl Chart<'_> {
 
     pub(super) fn values_at_bars(&self, out: &mut Vec<Shape>) {
         let size = self.style.text_size;
-        for artist in self.ax.artists.iter().filter(|a| a.common().visible) {
+        for artist in self.ax.artists.iter().filter(|a| a.common().is_seen()) {
             let Some(bars) = artist.get::<Bars>().filter(|b| b.labels.is_empty()) else {
                 continue;
             };
             let scale = self.limits.scale(usize::from(bars.sideways));
             for (i, rect) in bars.rects(self.style, scale).into_iter().enumerate() {
                 let [left, right, bottom, top] = rect;
-                let label = bar_label(bars, i, self.ax, self.limits, size);
+                let label = bar_label(bars, i, self.ax, self.limits, self.style, size);
                 if bars.sideways {
                     if let Some((p, _)) = self.place([right, (bottom + top) / 2.0, 0.0], 0.0) {
                         let at = Point::new(p.x + 0.45 * size, p.y + CAP * size / 2.0);

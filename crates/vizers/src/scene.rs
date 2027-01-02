@@ -70,6 +70,14 @@ pub enum Clip {
 }
 
 impl Clip {
+    fn shifted(&self, x: f64, y: f64) -> Self {
+        match self {
+            Self::Rect(r) => Self::Rect(r.moved(x, y)),
+            Self::Path(path) => Self::Path(Arc::new(path.translated(x, y))),
+            Self::Both(a, b) => Self::Both(Box::new(a.shifted(x, y)), Box::new(b.shifted(x, y))),
+        }
+    }
+
     /// One line after the other: what is seen is inside of all of them.
     pub fn paths(&self) -> Vec<Path> {
         match self {
@@ -109,6 +117,46 @@ pub struct Stroke {
     pub dash: Vec<f64>,
     /// Round caps and joins, else square corners that end where the line ends.
     pub round: bool,
+    /// What was asked for in place of that.
+    pub ends: Ends,
+}
+
+/// How far corners reach unless they were asked for.
+pub(crate) const SHARP: f64 = 4.0;
+
+/// How lines end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cap {
+    /// Where the line does.
+    Butt,
+    Round,
+    /// Half its width further.
+    Projecting,
+}
+
+/// How lines go round corners.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Join {
+    Miter,
+    Round,
+    Bevel,
+}
+
+/// The ends and the corners of a line, as far as they were asked for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Ends {
+    pub cap: Option<Cap>,
+    pub join: Option<Join>,
+}
+
+impl Ends {
+    /// These, and the others where they say nothing.
+    pub fn or(self, usual: Self) -> Self {
+        Self {
+            cap: self.cap.or(usual.cap),
+            join: self.join.or(usual.join),
+        }
+    }
 }
 
 impl Shape {
@@ -142,6 +190,23 @@ impl Shape {
         all.reduce(|a, b| a.union(&b))
     }
 
+    /// The shape somewhere else, with what it is cut to.
+    pub(crate) fn shifted(self, x: f64, y: f64) -> Self {
+        let clip = self.clip.as_ref().map(|clip| clip.shifted(x, y));
+        let picture = self.picture.clone().map(|mut picture| {
+            match &mut picture.turned {
+                Some(turned) => *turned = turned.translate(x, y),
+                None => picture.area = picture.area.moved(x, y),
+            }
+            picture
+        });
+        Self {
+            clip,
+            picture,
+            ..self.moved(1.0, 0.0, Point::new(x, y))
+        }
+    }
+
     /// The shape made larger about the origin of the page, then turned about it against the clock, then moved by `to`.
     pub fn moved(mut self, scale: f64, degrees: f64, to: Point) -> Self {
         self.path = self.path.moved(scale, degrees, to);
@@ -166,6 +231,31 @@ impl Stroke {
             width,
             dash: Vec::new(),
             round: false,
+            ends: Ends::default(),
         }
+    }
+
+    pub fn cap(&self) -> Cap {
+        let usual = if self.round { Cap::Round } else { Cap::Butt };
+        self.ends.cap.unwrap_or(usual)
+    }
+
+    /// How far a corner may reach, in widths of the line, before it is cut off. One that was asked for may be rather sharp.
+    pub fn sharpest(&self) -> f64 {
+        if self.ends.join == Some(Join::Miter) {
+            12.0
+        } else {
+            SHARP
+        }
+    }
+
+    pub fn join(&self) -> Join {
+        // The corners of a broken line would stand out.
+        let usual = if self.round || !self.dash.is_empty() {
+            Join::Round
+        } else {
+            Join::Miter
+        };
+        self.ends.join.unwrap_or(usual)
     }
 }

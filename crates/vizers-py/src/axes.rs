@@ -331,6 +331,7 @@ fn grid(look: &mut GridLook, key: &str, value: &Bound<'_, PyAny>) -> PyResult<bo
         "alpha" => look.alpha = value.extract()?,
         "width" => look.width = Some(size(value)?),
         "dash" => look.dash = Some(dash(value)?),
+        "effects" => look.effects = crate::signs::effects(value)?,
         _ => return Ok(false),
     }
     Ok(true)

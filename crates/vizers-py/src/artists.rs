@@ -3,9 +3,10 @@
 
 use pyo3::exceptions::PyIndexError;
 use pyo3::prelude::*;
-use vizers::{Artist, Bars, Line, Marker, Paint, Scatter, Sketch};
+use vizers::{Artist, Bars, Line, Paint, Scatter, Sketch, Text};
 
-use crate::convert::{Floats, Painted, Values, dash, fixed, paints, size, wrong};
+use crate::convert::{Floats, Painted, Values, dash, fixed, in_style, paints, size, wrong};
+use crate::signs::{cap, effects, join, marker};
 use crate::{Figure, added, fields, marks, stats, transform};
 
 /// Sets one thing of an artist. Gives `false` if it has no such thing, or is of another kind.
@@ -13,6 +14,7 @@ pub type Setter = fn(&mut (dyn Artist + 'static), &str, &Bound<'_, PyAny>) -> Py
 
 pub const SETTERS: &[Setter] = &[
     crate::text::text,
+    crate::nests::nest,
     marks::table,
     marks::patterns,
     common,
@@ -46,10 +48,6 @@ pub const SETTERS: &[Setter] = &[
     crate::shapes::shapes,
 ];
 
-pub fn marker(value: &Bound<'_, PyAny>) -> PyResult<Marker> {
-    Marker::parse(&value.extract::<String>()?).map_err(wrong)
-}
-
 fn common(
     artist: &mut (dyn Artist + 'static),
     key: &str,
@@ -62,6 +60,11 @@ fn common(
             return Err(pyo3::exceptions::PyNotImplementedError::new_err(message));
         }
         artist.common_mut().transform = given;
+        return Ok(true);
+    }
+    // Words have them for their letters alone, and not for what is around those.
+    if key == "effects" && artist.get::<Text>().is_none() {
+        artist.common_mut().effects = effects(value)?;
         return Ok(true);
     }
     let a = artist.common_mut();
@@ -110,7 +113,10 @@ pub fn set_line(a: &mut Line, key: &str, value: &Bound<'_, PyAny>) -> PyResult<b
         "size" => a.marker_size = Some(size(value)?),
         "steps" if value.is_none() => a.steps = None,
         "steps" => a.steps = stats::steps(value)?,
-        "round" => a.round = value.extract()?,
+        "solid_cap" => a.ends.cap = Some(cap(&value.extract::<String>()?)?),
+        "solid_join" => a.ends.join = Some(join(&value.extract::<String>()?)?),
+        "dashed_cap" => a.broken_ends.cap = Some(cap(&value.extract::<String>()?)?),
+        "dashed_join" => a.broken_ends.join = Some(join(&value.extract::<String>()?)?),
         "data" => {
             let (x, y): (Floats, Floats) = value.extract()?;
             a.set_data(x.0, y.0).map_err(wrong)?;
@@ -242,6 +248,7 @@ impl Figure {
         key: &str,
         value: &Bound<'_, PyAny>,
     ) -> PyResult<()> {
+        let style = self.0.style.clone();
         let ax = self.axes(ax)?;
         if key == "id" && matches!(ax.view, vizers::View::Orbit(_)) && value.is_truthy()? {
             let message = "in space the parts of things are in the order of their depth: they have no name in an SVG";
@@ -251,10 +258,16 @@ impl Figure {
         let artist = artists
             .get_mut(artist)
             .ok_or_else(|| PyIndexError::new_err("this was removed from the chart"))?;
-        for setter in SETTERS {
-            if setter(&mut **artist, key, value)? {
-                return Ok(());
+        let found = in_style(&style, || -> PyResult<bool> {
+            for setter in SETTERS {
+                if setter(&mut **artist, key, value)? {
+                    return Ok(true);
+                }
             }
+            Ok(false)
+        });
+        if found? {
+            return Ok(());
         }
         Err(pyo3::exceptions::PyValueError::new_err(format!(
             "this has no {key:?}"

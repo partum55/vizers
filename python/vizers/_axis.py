@@ -13,7 +13,7 @@ from .cbook import CallbackRegistry
 from .transforms import Transform
 
 # What can be asked of the lines behind a chart.
-_LINES = {"color": "color", "alpha": "alpha", "linewidth": "width", "linestyle": "dash"}
+_LINES = {"color": "color", "alpha": "alpha", "linewidth": "width", "linestyle": "dash", "path_effects": "effects"}
 _SIDES = ("left", "right", "bottom", "top")
 _NEAR, _FAR, _BOTH = (True, False), (False, True), (True, True)
 
@@ -886,12 +886,7 @@ class Scaled:
     def locator_params(self, axis="both", tight=None, **given):
         """How many round numbers there are: `locator_params(nbins=4)`, and what else `MaxNLocator` takes."""
         for i in self._which(axis):
-            own = self._of(i)
-            locator = own.get_major_locator()
-            if type(locator) is ticker.AutoLocator:
-                locator = ticker.MaxNLocator("auto", steps=[1, 2, 2.5, 5, 10])
-                own.set_major_locator(locator)
-            locator.set_params(**given)
+            self._of(i).get_major_locator().set_params(**given)
 
     def ticklabel_format(
         self, *, axis="both", style=None, scilimits=None, useOffset=None, useLocale=None, useMathText=None
@@ -969,7 +964,10 @@ class Scaled:
         """Draws or hides the lines behind the marks, for small marks too with `which="both"`. What is not said of their look,
         the style says."""
         rest.pop("zorder", None)  # they are behind everything, or over it with `set_axisbelow(False)`
+        rest = {name: value for name, value in rest.items() if value is not None}
         self._grid_look(axis, which, rest)
+        if rest and visible is None:
+            visible = True
         for i in self._which(axis):
             shown = visible is None or bool(visible)
             if which in ("major", "both"):

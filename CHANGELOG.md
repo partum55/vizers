@@ -10,7 +10,7 @@ All notable changes to this project will be documented in this file.
   also answer what pixel a number is at, and `fig.add_artist`.
 - `vizers.path`, and `set_clip_path`, `set_clip_box` and `set_clip_on`.
 - Charts beside charts with sizes of their own: `vizers.axes_grid1` with dividers, `ImageGrid`, `RGBAxes`, insets that are zoomed,
-  and hosts with a third axis.
+  hosts with a third axis, and bars of a size and arrows of directions in a corner.
 - Axes along lines of their own: `vizers.axisartist` with axes through zero, arrows at their ends, grids of curves, and charts with the
   shape of a sector.
 - Maps of the earth: `aitoff`, `hammer`, `lambert` and `mollweide`; and projections of your own with `vizers.projections`.
@@ -82,6 +82,11 @@ All notable changes to this project will be documented in this file.
 - 27 more colour maps, among them `tab10`, `Set2`, `coolwarm` and `twilight`, and names of colours in groups.
 - `docs/matplotlib.toml`: every public name of matplotlib, with what vizers has of it, checked by a test.
 - `data=`, with the names of columns of a table in place of the columns, in all functions that have it in matplotlib.
+- Other fonts than Inter: `serif` and `monospace` are built in, and any font of the computer or of a file works by its name, in PDF
+  too. `font.family` and its like, `math_fontfamily`, `small-caps`, and `vizers.font_manager` and `vizers.ft2font`.
+- Colours by the names of the xkcd survey (`"xkcd:sea green"`) and with how opaque they are (`("green", 0.3)`), colour maps of
+  your own by their parts, `register` for maps and for cycles, `set_under` and its like, and `vizers.colorizer.Colorizer`.
+- Values between scattered points, flat or smooth, finer triangles and a mask for thin ones: `vizers.tri`, and `Heights` in Rust.
 
 ### Changed
 

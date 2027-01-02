@@ -43,7 +43,7 @@ OURS = {
 ONLY_PYTHON = {
     "close", "draw", "fignum_exists", "findobj", "gca", "gcf", "gci", "get", "get_adjustable", "get_figlabels", "get_fignums", "get_figure",
     "getp", "ioff", "ion", "isinteractive", "number", "properties", "sca", "sci", "set", "set_adjustable", "setp", "switch_backend",
-    "tight_layout", "update", "align_titles", "set_rasterized", "set_rasterization_zorder",
+    "tight_layout", "update", "align_titles", "axes", "set_figure", "set_rasterized", "set_rasterization_zorder",
 }  # fmt: skip
 
 

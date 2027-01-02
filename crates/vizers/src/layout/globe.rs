@@ -214,18 +214,11 @@ impl Chart<'_> {
                     .map(|t| line(projection, &plane, self.rect, i, t.value, ends))
                     .collect();
                 let path = through(&lines);
-                let stroke = look.stroke(self.style, color, thick);
-                let Some(stroke) = stroke.filter(|_| !path.is_empty()) else {
-                    continue;
-                };
                 let clip = projection
                     .outline
                     .is_none()
                     .then_some(Clip::Rect(self.rect));
-                out.push(Shape {
-                    clip,
-                    ..Shape::stroked(path, stroke)
-                });
+                look.draw(out, path, clip, self.style, (color, thick));
             }
         }
     }

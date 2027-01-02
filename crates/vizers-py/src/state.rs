@@ -6,14 +6,16 @@ use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PySlice;
 use vizers::{
-    Area, Artist, Axes, Bars, Color, Contours, DartSizes, Dash, Every, Faces, Guide, Line, Marker,
-    Paint, Patch, Patches, Path, Point, Scatter, Steps, Strands, Style, Turn, Wedge,
+    Area, Artist, Axes, Bars, Boxes, Color, Contours, DartSizes, Dash, Every, Faces, Guide, Line,
+    Marker, Paint, Patch, Patches, Path, Point, Scatter, Steps, Strands, Style, Turn, Violins,
+    Wedge,
 };
 
-use crate::artists::{drop_ref, marker};
+use crate::artists::drop_ref;
 use crate::convert::{Floats, Painted, dash, fixed, size};
 use crate::fields::parts;
 use crate::settings::Settings;
+use crate::signs::marker;
 use crate::{Figure, added, marks};
 
 fn no_axes() -> PyErr {
@@ -58,6 +60,13 @@ fn filling(ax: &Axes, style: &Style, artist: &(dyn Artist + 'static)) -> Option<
     let around = |edge: Option<(Color, f64)>| match edge {
         Some((color, width)) => (vec![color.fade(common.alpha)], vec![width]),
         None => Default::default(),
+    };
+    // Boxes and violins, of which each may have no edge.
+    let groups = |colors: &[Paint], edges: &[Option<Color>], width: Option<f64>| {
+        let clear = Color::hex(0).fade(0.0);
+        let edge = |e: &Option<Color>| e.map_or(clear, |e| e.fade(common.alpha));
+        let edges: Vec<Color> = edges.iter().map(edge).collect();
+        (all(colors, true), (edges, vec![width.unwrap_or(1.0)]))
     };
     if let Some(a) = artist.get::<Faces>() {
         let n = if a.is_one_color() { 1 } else { a.things() };
@@ -125,6 +134,10 @@ fn filling(ax: &Axes, style: &Style, artist: &(dyn Artist + 'static)) -> Option<
             true => (faces, around(a.edge)),
             false => (faces, each.unzip()),
         }
+    } else if let Some(a) = artist.get::<Boxes>() {
+        groups(&a.colors, &a.edges, a.edge_width)
+    } else if let Some(a) = artist.get::<Violins>() {
+        groups(&a.colors, &a.edges, a.edge_width)
     } else if let Some(a) = artist.get::<Patches>() {
         let faces = all(&a.colors, true);
         let edges = match (a.edge, a.hollow) {
@@ -177,6 +190,7 @@ fn line<'py>(
             .into_bound_py_any(py)?,
         "marker" => a
             .marker
+            .as_ref()
             .map_or("None", Marker::name)
             .into_bound_py_any(py)?,
         "size" => a.marker_size_in(style).into_bound_py_any(py)?,
@@ -259,6 +273,11 @@ pub fn markers(a: &mut Line, key: &str, value: &Bound<'_, PyAny>) -> PyResult<bo
                 a.marker_face = Some(Paint::Fixed(crate::marks::CLEAR));
             }
         }
+        "half" => {
+            let name = value.extract::<Option<String>>()?;
+            a.marker_half = name.map(|n| crate::signs::half(&n)).transpose()?;
+        }
+        "other" => a.marker_other = paint()?,
         "every" => {
             a.every = if value.is_none() {
                 Every::default()
@@ -425,7 +444,8 @@ impl Figure {
             && key == "marker"
         {
             let usual = ax.look(style, a.common.series).marker;
-            return a.marker.unwrap_or(usual).name().into_bound_py_any(py);
+            let marker = a.marker.as_ref().unwrap_or(&usual);
+            return marker.name().into_bound_py_any(py);
         }
         if let Some(a) = artist.get::<Wedge>()
             && key == "sector"
@@ -568,7 +588,7 @@ fn color_in(color: Painted, settings: PyRef<'_, Settings>) -> (f64, f64, f64, f6
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    let names = Marker::ALL.map(Marker::name);
+    let names = Marker::ALL.map(|m| m.name());
     m.add("MARKERS", names)?;
     let dashes = [Dash::Solid, Dash::Dashed, Dash::DashDot, Dash::Dotted];
     m.add("DASHES", dashes.map(|d| d.name()))?;

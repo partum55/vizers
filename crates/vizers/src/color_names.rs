@@ -1,5 +1,9 @@
 //! The names that CSS and matplotlib have for colours, sorted.
 
+mod xkcd;
+
+pub use xkcd::XKCD;
+
 pub const NAMES: [(&str, u32); 167] = [
     ("aliceblue", 0xf0f8ff),
     ("antiquewhite", 0xfaebd7),

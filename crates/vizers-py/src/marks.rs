@@ -4,8 +4,8 @@ use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use vizers::{
-    Area, Arrows, Artist, BarLabels, Bars, Boxes, Color, Contours, Endless, ErrorBars, Guide, Half,
-    Hatch, KeyGround, KeySide, Line, MarkerStyle, Paint, Patch, Patches, PieLabels, Pointer,
+    Area, ArrowHalf, Arrows, Artist, BarLabels, Bars, Boxes, Color, Contours, Endless, ErrorBars,
+    Guide, Hatch, KeyGround, KeySide, Line, MarkerStyle, Paint, Patch, Patches, PieLabels, Pointer,
     Scatter, Segments, Stairs, Stems, Table, TableCell, TablePlace, Toward, Violins, Wedge,
     Written,
 };
@@ -276,8 +276,8 @@ pub fn pointer(
         "half" => {
             a.half = match value.extract::<String>()?.as_str() {
                 "full" => None,
-                "left" => Some(Half::Left),
-                "right" => Some(Half::Right),
+                "left" => Some(ArrowHalf::Left),
+                "right" => Some(ArrowHalf::Right),
                 _ => {
                     return Err(PyValueError::new_err(
                         "the shape of an arrow is 'full', 'left' or 'right'",

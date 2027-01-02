@@ -56,7 +56,7 @@ class Patch(PatchState, Artist):
     def _again(self, shape):
         """Another outline for the same artist."""
         self._shape = shape
-        if self.axes is None:
+        if self._index is None:
             self._made = shape
         else:
             self._put("outline", shape)
@@ -126,6 +126,7 @@ class _Shaped(Patch):
     def draw(self, renderer=None):
         """Asks for its numbers again, which a class of your own may count anew each time."""
         self._put_outline(*self._numbers())
+        super().draw(renderer)
 
 
 class Rectangle(_Shaped):
@@ -430,9 +431,9 @@ class Shadow(Patch):
         if not 0 <= shade <= 1:
             raise ValueError("shade must be between 0 and 1.")
         self.patch, self._off = patch, (ox, oy)
-        face = patch.get_facecolor() if patch.axes is not None else to_rgba(patch._waiting.get("color", "C0"))
+        face = patch.get_facecolor() if patch._index is not None else to_rgba(patch._waiting.get("color", "C0"))
         color = tuple((1 - shade) * v for v in face[:3])
-        behind = patch.get_zorder() if patch.axes is not None else patch._waiting.get("zorder", 1.0)
+        behind = patch.get_zorder() if patch._index is not None else patch._waiting.get("zorder", 1.0)
         self._begin(
             patch.get_path()._core,
             {"facecolor": color, "edgecolor": color, "alpha": 0.5, "zorder": math.nextafter(behind, -1e9)} | given,
@@ -443,7 +444,7 @@ class Shadow(Patch):
         inch = self.figure_of(chart).dpi_scale_trans
         way = (
             self.patch.get_transform()
-            if self.patch.axes is not None or self.patch.is_transform_set()
+            if self.patch._index is not None or self.patch.is_transform_set()
             else chart.transData
         )
         ox, oy = self._off
@@ -543,7 +544,7 @@ class FancyArrowPatch(Patch):
         self._send()
 
     def _send(self):
-        if self.axes is not None:
+        if self._index is not None:
             given = {k: v for k, v in self._arrow.items() if v is not None}
             self._put("arrow", arrow_props(given))
 
@@ -556,7 +557,7 @@ class FancyArrowPatch(Patch):
         if self._ends is None:
             raise ValueError("this arrow goes along a path")
         self._ends = [end if xy is None else (xy, end[1]) for xy, end in zip((posA, posB), self._ends)]
-        if self.axes is not None:
+        if self._index is not None:
             spots = (self._spot(end, self.axes) for end in self._ends)
             self.figure._core.move_link(self.axes._index, self._index, *spots)
 
@@ -650,7 +651,7 @@ class ConnectionPatch(FancyArrowPatch):
     def set_annotation_clip(self, b):
         """Whether it is left out when an end of it is beyond the chart."""
         self._annotation_clip = b
-        if self.axes is not None:
+        if self._index is not None:
             self._put("only_inside", self._inside())
 
     def get_annotation_clip(self):

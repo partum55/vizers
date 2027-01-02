@@ -1,9 +1,9 @@
-//! Lays out formulas as TeX does, by the lengths that the font of the signs gives. Variables are in the italic of Inter and
-//! numbers in its upright letters, so that a formula and the words around it are of one kind.
+//! Lays out formulas as TeX does, by the lengths that the font of the signs gives. Variables are in the italic of the words around
+//! it and numbers in their upright letters, so that a formula and its words are of one kind.
 
-use super::glyphs::{self, Constant, Glyph, constant};
+use super::glyphs::{self, Constant, Glyph, Kind, constant};
 use super::parse::{Accent, Class, Letters, Node};
-use super::{Cut, LINE, Weight, has, shape};
+use super::{Cut, Family, LINE, Weight, has, shape};
 use crate::geom::{Path, Rect};
 
 /// A part of a formula that has its look and its place.
@@ -29,14 +29,19 @@ struct Setting {
     /// 0 is a formula on a line of its own, 1 one in a line of text, 2 an index, 3 an index of an index.
     level: u8,
     bold: bool,
+    family: Family,
+    signs: Kind,
 }
 
 /// What a formula comes to in letters of this size.
-pub fn set(nodes: &[Node], size: f64, bold: bool) -> Part {
+pub fn set(nodes: &[Node], size: f64, cut: Cut) -> Part {
+    let (family, signs) = cut.formulas.of(cut.family);
     let setting = Setting {
         size,
         level: 1,
-        bold,
+        bold: cut.weight.is_bold(),
+        family,
+        signs,
     };
     let mut part = setting.row(nodes);
     // What follows is not over the last letter.
@@ -175,7 +180,6 @@ fn of_alphabet(c: char, letters: Letters) -> Option<char> {
         Letters::Script => (0x1d49c, None),
         Letters::Blackboard => (0x1d538, Some(0x1d7d8)),
         Letters::Fraktur => (0x1d504, None),
-        Letters::Typewriter => (0x1d670, Some(0x1d7f6)),
         _ => return None,
     };
     let code = match c {
@@ -193,7 +197,7 @@ impl Setting {
     }
 
     fn by(&self, which: Constant) -> f64 {
-        constant(which) * self.em()
+        constant(self.signs, which) * self.em()
     }
 
     /// One size down, for what is above and below.
@@ -206,13 +210,13 @@ impl Setting {
 
     /// The thickness of lines, such as that of a fraction.
     fn rule(&self) -> f64 {
-        let thick = constant(Constant::FractionRuleThickness);
+        let thick = constant(self.signs, Constant::FractionRuleThickness);
         self.em() * (thick + if self.bold { 0.045 } else { 0.0 })
     }
 
     fn weight(&self, bold: bool) -> Weight {
         if self.bold || bold {
-            Weight::SemiBold
+            Weight::Bold
         } else {
             Weight::Regular
         }
@@ -221,7 +225,13 @@ impl Setting {
     /// The font of ordinary letters for a sign, or `None` if it is not one of those.
     fn cut(&self, c: char, letters: Letters) -> Option<Cut> {
         let is_word = c.is_alphabetic() || c.is_numeric();
-        let plain = Cut::from(self.weight(matches!(letters, Letters::Bold | Letters::BoldItalic)));
+        let weight = self.weight(matches!(letters, Letters::Bold | Letters::BoldItalic));
+        let plain = match letters {
+            Letters::Typewriter => Family::MONO,
+            Letters::Sans => Family::SANS,
+            _ => self.family,
+        }
+        .cut(weight);
         let plain_sign = ".,;!?'\"%$#&@_".contains(c);
         if !is_word && !plain_sign || !has(plain, c) {
             return None;
@@ -236,8 +246,13 @@ impl Setting {
         Some(if has(cut, c) { cut } else { plain })
     }
 
+    /// The letters of words in a formula.
+    fn upright(&self) -> Cut {
+        self.family.cut(self.weight(false))
+    }
+
     fn glyph(&self, c: char) -> Glyph {
-        glyphs::sign(c, self.em(), self.bold)
+        glyphs::sign(self.signs, c, self.em(), self.bold)
     }
 
     /// A part with its middle on the line that fractions have theirs on.
@@ -272,7 +287,7 @@ impl Setting {
     }
 
     fn symbol(&self, c: char, class: Class, letters: Letters) -> Part {
-        if let Some(special) = of_alphabet(c, letters).filter(|&c| glyphs::has(c)) {
+        if let Some(special) = of_alphabet(c, letters).filter(|&c| glyphs::has(self.signs, c)) {
             return Part {
                 letter: true,
                 ..Part::of_glyph(self.glyph(special))
@@ -283,18 +298,25 @@ impl Setting {
         }
         let (em, bold) = (self.em(), self.bold || letters == Letters::Bold);
         match class {
-            Class::Sum if self.level < 2 => {
-                self.centered(Part::of_glyph(glyphs::grown(c, 1.3 * em, em, bold, false)))
-            }
+            Class::Sum if self.level < 2 => self.centered(Part::of_glyph(glyphs::grown(
+                self.signs,
+                c,
+                1.3 * em,
+                em,
+                bold,
+                false,
+            ))),
             Class::Integral => {
                 let larger = [2.2, 1.4, 1.2, 1.2][usize::from(self.level.min(3))] * em;
-                self.centered(Part::of_glyph(glyphs::sign(c, larger, bold)))
+                self.centered(Part::of_glyph(glyphs::sign(self.signs, c, larger, bold)))
             }
-            Class::Sum => self.centered(Part::of_glyph(glyphs::sign(c, em, bold))),
-            _ if !glyphs::has(c) => self.letters(c.encode_utf8(&mut [0; 4]), Cut::default()),
+            Class::Sum => self.centered(Part::of_glyph(glyphs::sign(self.signs, c, em, bold))),
+            _ if !glyphs::has(self.signs, c) => {
+                self.letters(c.encode_utf8(&mut [0; 4]), self.upright())
+            }
             _ => Part {
                 letter: c != '√',
-                ..Part::of_glyph(glyphs::sign(c, em, bold))
+                ..Part::of_glyph(glyphs::sign(self.signs, c, em, bold))
             },
         }
     }
@@ -393,8 +415,8 @@ impl Setting {
     fn node(&self, node: &Node) -> Part {
         match node {
             Node::Symbol(c, class, letters) => self.symbol(*c, *class, *letters),
-            Node::Name { name, .. } => self.letters(name, self.weight(false).into()),
-            Node::Words(words) => self.letters(words, self.weight(false).into()),
+            Node::Name { name, .. } => self.letters(name, self.upright()),
+            Node::Words(words) => self.letters(words, self.upright()),
             Node::Group(nodes) => self.row(nodes),
             Node::Space(ems) => Part {
                 width: ems * self.em(),
@@ -636,7 +658,14 @@ impl Setting {
         let em = self.em();
         // At least as high as a small letter, so that the signs of a formula are alike.
         let (rise, fall) = (of.rise.max(0.56 * em), of.fall.max(0.0));
-        let sign = glyphs::grown('√', rise + fall + gap + thick, em, self.bold, false);
+        let sign = glyphs::grown(
+            self.signs,
+            '√',
+            rise + fall + gap + thick,
+            em,
+            self.bold,
+            false,
+        );
         let b = sign.bounds();
         // What the sign is higher than it has to be goes over and under.
         let spare = (b.h - (rise + fall + gap + thick)).max(0.0);
@@ -686,11 +715,11 @@ impl Setting {
                     '\u{20d7}' | '\u{20d6}' | '\u{20e1}' | '\u{23de}' | '\u{23df}'
                 );
                 let glyph = if wide && stretched {
-                    glyphs::grown(mark, width, em, self.bold, true)
+                    glyphs::grown(self.signs, mark, width, em, self.bold, true)
                 } else if wide {
-                    glyphs::within(mark, width, em, self.bold)
+                    glyphs::within(self.signs, mark, width, em, self.bold)
                 } else {
-                    glyphs::sign(mark, em, self.bold)
+                    glyphs::sign(self.signs, mark, em, self.bold)
                 };
                 let b = glyph.bounds();
                 let x = width / 2.0 + lean - (b.x + b.w / 2.0);
@@ -715,6 +744,7 @@ impl Setting {
 
     fn fence(&self, c: char, high: f64) -> Part {
         self.centered(Part::of_glyph(glyphs::grown(
+            self.signs,
             c,
             high,
             self.em(),
@@ -769,7 +799,7 @@ mod tests {
     use super::*;
 
     fn part(text: &str) -> Part {
-        set(&formula(text).unwrap(), 10.0, false)
+        set(&formula(text).unwrap(), 10.0, Cut::default())
     }
 
     fn width(text: &str) -> f64 {
@@ -812,7 +842,7 @@ mod tests {
 
     #[test]
     fn fractions_and_roots_are_as_high_as_what_is_in_them() {
-        let axis = 10.0 * constant(Constant::AxisHeight);
+        let axis = 10.0 * constant(Kind::Sans, Constant::AxisHeight);
         let f = part(r"\frac{a}{b}");
         assert!(f.rise > 8.0 && f.fall > 2.0, "{f:?}");
         assert!(part(r"\dfrac{a}{b}").rise > f.rise + 1.0);

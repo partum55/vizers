@@ -877,16 +877,8 @@ impl Chart<'_> {
                 .flat_map(|l| ground.seen(&ground.curve(plane, fixed, l.value, ends[1 - fixed])))
                 .collect();
             let path = through(&lines);
-            if let (false, Some(line)) = (
-                path.is_empty(),
-                axis.grid_look[0].stroke(self.style, color, 1.0),
-            ) {
-                let clip = self.edge.clone().map(Clip::Path);
-                out.push(Shape {
-                    clip,
-                    ..Shape::stroked(path, line)
-                });
-            }
+            let clip = self.edge.clone().map(Clip::Path);
+            axis.grid_look[0].draw(out, path, clip, self.style, (color, 1.0));
         }
     }
 }

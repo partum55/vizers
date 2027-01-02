@@ -34,6 +34,8 @@ pub struct Boxes {
     /// The colours of a line around the body, one for all or one for each; empty for none.
     pub edges: Vec<Option<Color>>,
     pub edge_width: Option<f64>,
+    /// The same for each, where one differs.
+    pub edge_widths: Vec<Option<f64>>,
     pub edge_dash: Dash,
     /// Whether the boxes lie.
     pub sideways: bool,
@@ -301,6 +303,7 @@ impl Axes {
             colors,
             edges: Vec::new(),
             edge_width: None,
+            edge_widths: Vec::new(),
             sideways: false,
             filled: true,
             notch: false,
@@ -442,8 +445,8 @@ impl Artist for Boxes {
             let left = side.iter().rev().map(|[d, v]| [at - d, *v]);
             let body = Path::polygon(&row.points(chart, &right.chain(left).collect::<Vec<_>>()));
             let (fill, line_around) = if filled {
-                let edge = edge(&self.edges, i, self.edge_width, self.common.alpha);
-                (Some(area), edge)
+                let width = pick(&self.edge_widths, i).flatten().or(self.edge_width);
+                (Some(area), edge(&self.edges, i, width, self.common.alpha))
             } else {
                 let width = self.edge_width.unwrap_or(line.width);
                 (None, Some(Stroke::solid(line.color, width)))
@@ -479,11 +482,12 @@ impl Artist for Boxes {
                     .color
                     .map_or(line.color, |c| chart.color(Some(c), &self.common));
                 let own = self.own_markers.iter().rev().find(|o| o.0 == i);
-                let marker = own.map(|o| o.1).or(self.marker).unwrap_or_default();
+                let marker = own.map(|o| &o.1).or(self.marker.as_ref());
+                let marker = marker.cloned().unwrap_or_default();
                 let look = if self.markers == MarkerStyle::default() {
-                    chart.marker(marker, size, color)
+                    chart.marker(&marker, size, color)
                 } else {
-                    chart.marker_as(&self.markers, marker, size, color)
+                    chart.marker_as(&self.markers, &marker, size, color)
                 };
                 let shown = s.outliers.iter().filter(|&&v| {
                     let [x, y] = row.turn(at, v);
@@ -518,14 +522,14 @@ impl Artist for Boxes {
                 let color = mean
                     .color
                     .map_or(line.color, |c| chart.color(Some(c), &self.common));
-                let marker = self.mean_marker.unwrap_or(Marker::Diamond);
-                let look = chart.marker_as(&self.mean_markers, marker, size, color);
+                let marker = self.mean_marker.clone().unwrap_or(Marker::Diamond);
+                let look = chart.marker_as(&self.mean_markers, &marker, size, color);
                 let place = row.place(chart, at, s.mean, key);
                 chart.markers(&look, place.into_iter().collect(), marks);
             } else {
                 // White with an edge, so that it is seen on the box and beside it.
                 let mut look = chart.marker(
-                    Marker::Diamond,
+                    &Marker::Diamond,
                     self.mean_size.unwrap_or(0.9 * chart.style.marker_size),
                     area,
                 );

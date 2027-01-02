@@ -5,7 +5,7 @@ from ._data import colors, flat, many, number, numbers, parse_format, values
 from ._marks import pie_words
 from ._settings import rcParams
 from ._state import CollectionState, PatchState
-from ._text import FONT
+from ._text import FONT, _one_name
 
 
 def _bar_errors(given):
@@ -97,9 +97,22 @@ class _Body:
     def set_edgecolor(self, color):
         self._artist._put("one_edge", (self._index, colors(color)[0]))
 
+    set_fc, set_ec = set_facecolor, set_edgecolor
+
+    def set_linewidth(self, width):
+        """That of its edge, which is seen once it has a colour."""
+        self._artist._put("one_edge_width", (self._index, float(width)))
+
+    set_lw = set_linewidth
+
+    def get_facecolor(self):
+        faces = self._artist._get("faces")
+        return faces[self._index if len(faces) > 1 else 0]
+
     def set_alpha(self, alpha):
-        if alpha not in (None, 1):
-            raise NotImplementedError("one of several has no alpha of its own: give alpha to the chart")
+        """How opaque its inside is."""
+        if alpha is not None:
+            self.set_facecolor((*map(float, self.get_facecolor()[:3]), float(alpha)))
 
     def set(self, **given):
         for key, value in given.items():
@@ -748,7 +761,7 @@ class Statistics:
                 "hatch": "hatch",
             },
         )
-        options = take("textprops", textprops or {}, FONT)
+        options = take("textprops", _one_name(textprops or {}), FONT)
         if hatch is not None:
             options["hatches"] = [hatch] if isinstance(hatch, str) else list(hatch)
         options |= {

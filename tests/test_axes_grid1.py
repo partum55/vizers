@@ -15,8 +15,16 @@ from vizers.axes_grid1 import (
     host_subplot,
     make_axes_locatable,
 )
+from vizers.axes_grid1.anchored_artists import (
+    AnchoredAuxTransformBox,
+    AnchoredDirectionArrows,
+    AnchoredDrawingArea,
+    AnchoredSizeBar,
+)
 from vizers.axes_grid1.axes_rgb import RGBAxes
 from vizers.axes_grid1.inset_locator import inset_axes, mark_inset, zoomed_inset_axes
+from vizers.patches import Circle
+from vizers.text import TextPath
 from vizers.transforms import Affine2D
 
 
@@ -156,3 +164,29 @@ def test_parts_of_an_axis():
     host.axis("off")
     with pytest.raises(KeyError):
         host.axis["middle"]
+
+
+def test_things_that_stand_in_a_corner():
+    _fig, ax = plt.subplots()
+    sheet = AnchoredDrawingArea(40, 20, 0, 0, loc="upper right", pad=0)
+    sheet.drawing_area.add_artist(Circle((10, 10), 10))
+    round_ = AnchoredAuxTransformBox(ax.transData, loc="upper left")
+    round_.drawing_area.add_artist(Circle((0, 0), 0.1))
+    bar = AnchoredSizeBar(ax.transData, 0.5, "0.5", loc="lower right", color="red")
+    for one in (sheet, round_, bar):
+        before = svg(ax.figure)
+        ax.add_artist(one)
+        assert svg(ax.figure) != before
+
+
+def test_arrows_say_what_is_right_and_up():
+    """What goes to the left of the zero or under it is as whole as the rest, and so are letters as small as a part of a chart."""
+    _fig, ax = plt.subplots()
+    arrows = ax.add_artist(
+        AnchoredDirectionArrows(ax.transAxes, "right", "up", color="black", angle=130, aspect_ratio=-1)
+    )
+    picture = svg(ax.figure)
+    assert b"clip-path" not in picture
+    small, large = (np.array(path.vertices) for path in (arrows.text_path_x, TextPath((0, 0), "right", size=8)))
+    assert len(small) == len(large)
+    assert (small - small[0]) * 100 == pytest.approx(large - large[0], abs=0.05)

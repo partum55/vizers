@@ -26,6 +26,7 @@ mod histograms;
 mod line;
 mod link;
 mod mesh;
+mod nest;
 mod patch;
 mod patches;
 mod pie;
@@ -69,8 +70,9 @@ pub use histograms::{HistKind, HistLook};
 pub use line::{Every, Line};
 pub use link::{Link, LinkWay};
 pub use mesh::Mesh;
+pub use nest::{Along, Item, Nest, Pack, Seat as NestSeat};
 pub use patch::{DartSizes, Patch};
-pub use patches::{Half, Patches, Pointer};
+pub use patches::{ArrowHalf, Patches, Pointer};
 pub use pie::{Pie, PieLabels, Shadow, Wedge, WedgeWords};
 pub use scale::{Shaded, Shades};
 pub use scatter::Scatter;
@@ -84,10 +86,11 @@ pub use streams::Streams;
 pub use surface::{Sheet, Surface, Wires};
 pub use table::{Table, TableCell, TablePlace};
 pub use text::{Across, Ground, Panel, Spot, Text, Up};
-pub(crate) use text::{Set, find, on_figure, places, set_on_figure};
+pub(crate) use text::{Set, find, on_figure, places, set_in, set_on_figure};
 pub use violins::{Side, ViolinPart, Violins};
 
 use crate::axes::Axes;
+use crate::effects::Effect;
 use crate::error::{Error, Result};
 use crate::geom::{Path, Point, Rect};
 use crate::hatch::Hatch;
@@ -125,6 +128,11 @@ pub trait Artist: Object + Debug + Send + Sync {
 
     /// Draws it. [`Chart::place`] says where the data is, in a flat chart and in space.
     fn draw(&self, chart: &Chart, marks: &mut Marks);
+
+    /// What is drawn of one of its shapes besides or in place of it.
+    fn effects_on(&self, _shape: &Shape) -> &[Effect] {
+        &self.common().effects
+    }
 
     /// Draws a sample of it for a legend into `area`, which is as high as a capital letter.
     fn sample(&self, chart: &Chart, area: Rect, out: &mut Vec<Shape>);
@@ -277,6 +285,10 @@ pub struct Common {
     pub transform: Option<Transform>,
     /// What it is cut off at.
     pub clipping: Clipping,
+    /// The layers that are drawn of everything in it, in place of it alone.
+    pub effects: Vec<Effect>,
+    /// Whether a box of the chart draws it, or a legend, and the chart itself does not: see [`Nest`].
+    pub hosted: bool,
     /// An address that it leads to, in an SVG or a PDF.
     pub link: Option<Arc<str>>,
     /// Lines as if drawn by hand.
@@ -316,11 +328,18 @@ impl Common {
             series: 0,
             transform: None,
             clipping: Clipping::default(),
+            effects: Vec::new(),
+            hosted: false,
             link: None,
             sketch: None,
             id: String::new(),
             sticky: [Vec::new(), Vec::new()],
         }
+    }
+
+    /// Whether the chart draws it.
+    pub fn is_seen(&self) -> bool {
+        self.visible && !self.hosted
     }
 
     /// Takes over all but the place in the order and the series.
@@ -332,7 +351,7 @@ impl Common {
     }
 
     pub fn is_named(&self) -> bool {
-        self.visible && !self.label.is_empty() && !self.label.starts_with('_')
+        self.is_seen() && !self.label.is_empty() && !self.label.starts_with('_')
     }
 }
 

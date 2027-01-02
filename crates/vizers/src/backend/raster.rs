@@ -6,7 +6,7 @@ use tiny_skia::{
 use crate::color::Color;
 use crate::error::{Error, Result};
 use crate::geom::{Path, Point, Step};
-use crate::scene::{Clip, Picture, Scene};
+use crate::scene::{Cap, Clip, Join, Picture, Scene};
 use crate::transform::Affine;
 
 /// Pixels, row by row: red, green, blue and alpha, not multiplied with each other.
@@ -218,16 +218,17 @@ pub fn draw(scene: &Scene, dpi: f64) -> Result<Image> {
                 } else {
                     s.width as f32
                 },
-                line_cap: if s.round {
-                    LineCap::Round
-                } else {
-                    LineCap::Butt
+                line_cap: match s.cap() {
+                    Cap::Butt => LineCap::Butt,
+                    Cap::Round => LineCap::Round,
+                    Cap::Projecting => LineCap::Square,
                 },
-                line_join: if s.round || !s.dash.is_empty() {
-                    LineJoin::Round
-                } else {
-                    LineJoin::Miter
+                line_join: match s.join() {
+                    Join::Miter => LineJoin::Miter,
+                    Join::Round => LineJoin::Round,
+                    Join::Bevel => LineJoin::Bevel,
                 },
+                miter_limit: s.sharpest() as f32,
                 dash: StrokeDash::new(s.dash.iter().map(|d| *d as f32).collect(), 0.0),
                 ..tiny_skia::Stroke::default()
             };

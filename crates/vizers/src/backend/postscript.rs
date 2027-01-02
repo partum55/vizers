@@ -56,10 +56,11 @@ fn pen(stroke: &Stroke, paper: Color, out: &mut String) {
     color(stroke.color, paper, out);
     let _ = writeln!(
         out,
-        "{} setlinewidth {} setlinecap {} setlinejoin",
+        "{} setlinewidth {} setlinecap {} setlinejoin {} setmiterlimit",
         N(stroke.width),
-        u8::from(stroke.round),
-        u8::from(stroke.round || !stroke.dash.is_empty())
+        stroke.cap() as u8,
+        stroke.join() as u8,
+        N(stroke.sharpest())
     );
     let dash: Vec<String> = stroke.dash.iter().map(|d| N(*d).to_string()).collect();
     let _ = writeln!(out, "[{}] 0 setdash", dash.join(" "));

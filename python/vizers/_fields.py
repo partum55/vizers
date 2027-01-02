@@ -89,6 +89,11 @@ class QuadContourSet(ScalarMappable):
         "corner_mask": "corners",
     }
 
+    def set_linestyle(self, ls):
+        self._put("dashes", [ls] if ls is None or isinstance(ls, (str, tuple)) else list(ls))
+
+    set_ls = set_linestyles = set_linestyle
+
     def get_linewidth(self):
         """How wide the lines are, one for each level."""
         widths = self._get("edge_widths")
@@ -103,12 +108,13 @@ class QuadContourSet(ScalarMappable):
 
     def legend_elements(self, variable_name="x", str_format=str):
         """Samples of the bands or of the lines, and words for each, to give to `legend`."""
+        from .patches import Patch  # whose own are made of the classes of charts
+
         core, at = self.figure._core, (self.axes._index, self._index)
         if not self._filled:
             lines = core.contour_lines(*at)
             samples = [Line2D([], [], color=c, linewidth=w, linestyle=d) for _, c, w, d in lines]
             return samples, [f"${variable_name} = {str_format(level)}$" for level, *_ in lines]
-        from .patches import Patch
 
         names, samples = [], []
         for i, (low, high, color) in enumerate(core.contour_bands(*at)):
@@ -184,6 +190,26 @@ class StreamplotSet:
 
     def __init__(self, lines):
         self.lines = self.arrows = lines
+
+
+class LineLabels:
+    """All numbers on the lines of a `contour`."""
+
+    _effects = ()
+
+    def __init__(self, lines):
+        self._lines = lines
+
+    def set(self, *, path_effects):
+        self.set_path_effects(path_effects)
+
+    def set_path_effects(self, path_effects):
+        """What is drawn of them besides or in place of them: see `vizers.patheffects`."""
+        self._effects = list(path_effects or ())
+        self._lines._put("label_effects", self._effects)
+
+    def get_path_effects(self):
+        return list(self._effects)
 
 
 _FORMATS = "a format is '%.1f', '{:.1f}', a dict of words by level, or a function"
@@ -367,10 +393,23 @@ class Fields:
         made._filled, made._hatches = filled, given.get("hatches")
         return made
 
-    def clabel(self, CS, levels=None, *, fontsize=None, fmt=None, inline=True, colors=None, manual=False, **rest):
+    def clabel(
+        self,
+        CS,
+        levels=None,
+        *,
+        fontsize=None,
+        fmt=None,
+        inline=True,
+        colors=None,
+        manual=False,
+        use_clabeltext=False,
+        **rest,
+    ):
         """Writes the numbers on contour lines, where a line is long enough and not too bent.
 
-        `manual` is a list of places: at each, the nearest line gets its number.
+        `manual` is a list of places: at each, the nearest line gets its number. They turn with the lines, as `use_clabeltext` asks
+        for too. Gives a list of one thing that stands for all of them.
         """
         only("clabel", rest)
         if not inline:
@@ -384,6 +423,7 @@ class Fields:
         paints = each if each is not None else [] if one is None else [one]
         words = _words(fmt, shown.tolist())
         CS._put("line_labels", (size, [] if levels is None else shown.tolist(), words, near, paints))
+        return [LineLabels(CS)]
 
     def _vectors(self, args, scattered, gridded):
         """Gives `U, V`, or `X, Y, U, V`, to the core. With the number of what it made come the numbers for the colours."""

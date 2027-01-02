@@ -168,10 +168,7 @@ impl Chart<'_> {
                 let mut path = Path::new();
                 let inside = ticks.iter().filter(|t| wanted && (i == 0 || t.unit > 1e-9));
                 inside.for_each(|t| line(&mut path, t.unit));
-                let stroke = look.stroke(self.style, color, 1.0);
-                if let (false, Some(stroke)) = (path.is_empty(), stroke) {
-                    out.push(Shape::stroked(path, stroke));
-                }
+                look.draw(out, path, None, self.style, (color, 1.0));
             }
         }
     }

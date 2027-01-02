@@ -65,13 +65,6 @@ class Locator(_Helper):
             self.axis._again(self)
 
 
-class AutoLocator(Locator):
-    """Round numbers, as many as have room."""
-
-    def tick_values(self, vmin, vmax):
-        return MaxNLocator(9, steps=[1, 2, 2.5, 5, 10]).tick_values(vmin, vmax)
-
-
 class NullLocator(Locator):
     def _spec(self):
         return ("none",)
@@ -133,6 +126,26 @@ class MaxNLocator(Locator):
         steps = self._STEPS if self._steps is None else self._steps
         steps = sorted({float(v) for v in steps} | {1.0, 10.0})
         return ("round", count, steps, bool(self._integer), prune, int(self._min_n_ticks))
+
+
+class AutoLocator(MaxNLocator):
+    """Round numbers, as many as have room. Once it is told something with `set_params` it is a `MaxNLocator`."""
+
+    _told = False
+
+    def __init__(self):
+        super().__init__("auto", steps=[1, 2, 2.5, 5, 10])
+
+    def set_params(self, **given):
+        self._told = True
+        super().set_params(**given)
+
+    def _spec(self):
+        return super()._spec() if self._told else Locator._spec(self)
+
+    def tick_values(self, vmin, vmax):
+        nbins = self._nbins if self._told else 9
+        return MaxNLocator(nbins, self._steps, self._integer, prune=self._prune).tick_values(vmin, vmax)
 
 
 class LogLocator(Locator):

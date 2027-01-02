@@ -385,7 +385,7 @@ class Axes3D:
         `LineCollection` across `zdir`, at `zs` along it, which is one for all or one for each."""
         if not autolim:
             raise NotImplementedError("vizers always shows all of a collection: set the limits yourself")
-        if getattr(col, "_width", 3) == 2 and col.axes is None:
+        if getattr(col, "_width", 3) == 2 and col._index is None:
             stood(col, zs, zdir)
         return super().add_collection(col)
 

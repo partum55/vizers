@@ -146,7 +146,9 @@ class Cell:
     set_color = set_facecolor
 
     def set_text_props(self, **given):
-        for key, value in take("a cell", given, FONT | {"ha": "align", "horizontalalignment": "align"}).items():
+        for key, value in take(
+            "a cell", _one_name(given), FONT | {"ha": "align", "horizontalalignment": "align"}
+        ).items():
             self._put(key, value)
 
 
@@ -332,7 +334,7 @@ class Marking:
             raise TypeError("bar_label takes what bar, barh or hist gave")
         if label_type not in ("edge", "center"):
             raise ValueError("label_type is 'edge' or 'center'")
-        options = take("bar_label", given, FONT | {"rotation": "turn"})
+        options = take("bar_label", _one_name(given), FONT | {"rotation": "turn"})
         options["on_bars"] = label_type == "center"
         core, at = container.figure._core, (container.axes._index, container._index)
         words = None if labels is None else [None if v is None else str(v) for v in labels]
@@ -435,7 +437,7 @@ class Marking:
     ):
         """An arrow beside the chart that says how long one of size `U` is. The chart makes room for it."""
         only("quiverkey", rest)
-        options = take("fontproperties", fontproperties or {}, FONT)
+        options = take("fontproperties", _one_name({"font": fontproperties}), FONT)
         options |= {"at": (float(X), float(Y)), "of": coordinates, "angle": float(angle), "side": labelpos}
         if labelsep is not None:
             options["gap"] = 72.0 * float(labelsep)

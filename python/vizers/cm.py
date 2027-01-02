@@ -49,7 +49,7 @@ class ScalarMappable:
         found = (self.cmap or get_cmap("viridis"))(norm(x))
         if alpha is None:
             return found
-        return (*found[:3], alpha) if isinstance(found, tuple) else [(*c[:3], alpha) for c in found]
+        return (*found[:3], alpha) if isinstance(found, tuple) else [(*map(float, c[:3]), alpha) for c in found]
 
 
 def __getattr__(name):

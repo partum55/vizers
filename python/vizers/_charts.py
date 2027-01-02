@@ -35,8 +35,8 @@ _modules = [
     _text,
     _marks,
     _layout,
-    _projected,
     _ground,
+    _projected,
     _state,
     _globe,
 ]

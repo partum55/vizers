@@ -2,6 +2,7 @@
 
 import bisect
 import math
+from collections.abc import Mapping
 
 import numers as nm
 
@@ -16,6 +17,8 @@ def to_rgba(c, alpha=None):
 
     if isinstance(c, tuple) and len(c) == 2 and isinstance(c[0], (str, tuple, list)):  # a colour with its alpha
         c, alpha = c[0], c[1] if alpha is None else alpha
+    if alpha is not None and not 0 <= alpha <= 1:
+        raise ValueError(f"alpha is from 0 to 1, and not {alpha}")
     if isinstance(c, (int, float)):
         raise TypeError(f"{c!r} is not a colour; a grey is a string, such as '0.5'")
     found = _vizers.color_in(c if isinstance(c, str) else tuple(map(float, c)), _settings.rcParams._core)
@@ -30,6 +33,28 @@ def to_rgb(c):
 def to_hex(c, keep_alpha=False):
     """A colour as `"#2a78d6"`, or as `"#2a78d680"` with its alpha."""
     return "#" + "".join(f"{round(v * 255):02x}" for v in to_rgba(c)[: 4 if keep_alpha else 3])
+
+
+def _mapped(cmap, x, alpha=None, bytes=False):
+    """What calling a map gives."""
+    data = None
+    if hasattr(x, "mask") and hasattr(x, "filled"):
+        x = values(x)  # what is hidden is a gap
+    if isinstance(x, (bool, int)):
+        rows = cmap.colors_of([float(x)], True)
+    elif isinstance(x, float) or not many(x):
+        rows = cmap.colors_of([float(x)], getattr(getattr(x, "dtype", None), "kind", "f") in "iu")
+    else:
+        found = nm.asarray(x)
+        data = values(found)
+        whole = getattr(found.dtype, "kind", "f") in "iub"
+        rows = nm.frombuffer(cmap.bytes_of(numbers(data), whole), dtype=nm.float64).reshape((*data.shape, 4)).copy()
+    if data is None:
+        row = rows[0] if alpha is None else (*rows[0][:3], float(alpha))
+        return tuple(round(v * 255) for v in row) if bytes else row
+    if alpha is not None:
+        rows[..., 3] = nm.broadcast_to(nm.asarray(alpha, dtype=nm.float64), data.shape)
+    return (rows * 255).round().astype(nm.uint8) if bytes else rows
 
 
 def to_rgba_array(c, alpha=None):
@@ -166,28 +191,47 @@ TABLEAU_COLORS = {
     for name in ("blue", "orange", "green", "red", "purple", "brown", "pink", "gray", "olive", "cyan")
 }
 CSS4_COLORS = {name: rgb for name, rgb in _NAMES.items() if len(name) > 1 and ":" not in name}
+XKCD_COLORS = {name: rgb for name, rgb in _NAMES.items() if name.startswith("xkcd:")}
 
 
-class _Sequences:
-    """Colours for kinds and not for numbers, by the name of their map: `color_sequences["tab10"]`."""
+class _Sequences(Mapping):
+    """Colours for kinds and not for numbers, by their names: `color_sequences["tab10"]`."""
 
-    _names = tuple(
-        n for n in _vizers.COLORMAPS if n[0].isupper() and n[-1] in "1238t" or n.startswith(("tab", "okabe"))
-    )
+    # Most are maps too; the last three are the cycles of styles.
+    _maps = ("tab10", "tab20", "tab20b", "tab20c", "Pastel1", "Pastel2", "Paired", "Accent", "okabe_ito", "Dark2")
+    _maps += ("Set1", "Set2", "Set3")
+    _styles = ("petroff6", "petroff8", "petroff10")
+
+    def __init__(self):
+        self._own = {}
 
     def __getitem__(self, name):
-        if name not in self._names:
-            raise KeyError(name)
-        return [c[:3] for c in Colormap.named(name).colors]
+        if name in self._own:
+            return list(self._own[name])
+        if name in self._maps:
+            return [c[:3] for c in Colormap.named(name).colors]
+        if name in self._styles:
+            settings = _vizers.Settings()
+            settings.use_style(name)
+            return [to_rgb(c) for c in settings.get("axes.prop_cycle")["color"]]
+        raise KeyError(name)
 
     def __iter__(self):
-        return iter(self._names)
+        return iter((*self._maps, *self._styles, *self._own))
 
     def __len__(self):
-        return len(self._names)
+        return len(self._maps) + len(self._styles) + len(self._own)
 
-    def __contains__(self, name):
-        return name in self._names
+    def register(self, name, color_list):
+        """Gives a name to a list of colours."""
+        if name in (*self._maps, *self._styles):
+            raise ValueError(f"{name!r} is a list of colours already")
+        self._own[name] = [to_rgba(c) if isinstance(c, str) else tuple(c) for c in color_list]
+
+    def unregister(self, name):
+        if name in (*self._maps, *self._styles):
+            raise ValueError(f"{name!r} is built in")
+        self._own.pop(name, None)
 
 
 color_sequences = _Sequences()
@@ -205,18 +249,36 @@ class ListedColormap(Colormap):
 
 
 class LinearSegmentedColormap(Colormap):
-    """A map that blends from each colour to the next."""
+    """A map that blends from each colour to the next.
 
-    def __new__(cls, *_, **__):
-        raise NotImplementedError("vizers makes these maps with LinearSegmentedColormap.from_list(name, colors)")
+    `segmentdata` has "red", "green", "blue" and, if there is one, "alpha": rows of a place from 0 to 1, what the part comes to
+    there, and what it goes on from; or a function of the place.
+    """
+
+    def __new__(cls, name, segmentdata, N=256, gamma=1.0, *, bad=None, under=None, over=None):
+        def turns(key):
+            part = segmentdata.get(key, ((0, 1, 1), (1, 1, 1))) if key == "alpha" else segmentdata[key]
+            if callable(part):
+                places = [(i / (N - 1)) ** gamma for i in range(N)]
+                return [(t, v, v) for t, v in zip(places, map(float, numbers(part(numbers(places)))))]
+            return [tuple(float(v) for v in row) for row in part]
+
+        found = Colormap.by_parts(name, tuple(map(turns, ("red", "green", "blue", "alpha"))), int(N), float(gamma))
+        return found.with_extremes(bad=bad, under=under, over=over)
 
     @staticmethod
-    def from_list(name, colors, N=256):
+    def from_list(name, colors, N=256, gamma=1.0, *, bad=None, under=None, over=None):
         """`colors` are colours that are evenly apart, or pairs of a place from 0 to 1 and a colour."""
         colors = list(colors)
         if not colors or isinstance(colors[0], str) or len(colors[0]) != 2:
             colors = [(i / max(len(colors) - 1, 1), c) for i, c in enumerate(colors)]
-        return Colormap.through(name, colors, N)
+        if gamma != 1:
+            places, parts = zip(*((float(t), to_rgba(c)) for t, c in colors))
+            rows = [[(t, p[i], p[i]) for t, p in zip(places, parts)] for i in range(4)]
+            found = Colormap.by_parts(name, tuple(rows), N, float(gamma))
+        else:
+            found = Colormap.through(name, colors, N)
+        return found.with_extremes(bad=bad, under=under, over=over)
 
 
 class _Colormaps:
@@ -229,10 +291,21 @@ class _Colormaps:
             raise KeyError(str(e)) from None
 
     def __iter__(self):
-        return (name + end for name in _vizers.COLORMAPS for end in ("", "_r"))
+        yield from (name + end for name in _vizers.COLORMAPS for end in ("", "_r"))
+        yield from _vizers.registered_colormaps()
 
     def __len__(self):
-        return 2 * len(_vizers.COLORMAPS)
+        return 2 * len(_vizers.COLORMAPS) + len(_vizers.registered_colormaps())
+
+    def register(self, cmap, *, name=None, force=False):
+        """Makes the name of a map lead to it, in `cmap="..."` and in the settings too."""
+        get_cmap(cmap).register(name or cmap.name, force)
+
+    def unregister(self, name):
+        _vizers.unregister_colormap(name)
+
+    def get_cmap(self, cmap):
+        return get_cmap(cmap)
 
     def __contains__(self, name):
         return name in iter(self)

@@ -61,11 +61,10 @@ def _ids(figures):
 def open_windows(figures):
     """Opens a window for each figure, or shows what it is by now in the one that it has."""
     for number, figure in _ids(figures).items():
-        figure._events.drawn()
+        core = figure._ready()
         moves = figure._animation
         if moves is None:
-            figure._ready()
-            _vizers.show_figure(number, _name(figure), figure._core)
+            _vizers.show_figure(number, _name(figure), core)
         elif number not in _open:
             _vizers.show_frames(number, _name(figure), moves._timed(), moves._repeat, moves._playing)
         _vizers.listen_to_window(number, figure._events.wants_window())

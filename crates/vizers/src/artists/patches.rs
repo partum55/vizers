@@ -171,7 +171,7 @@ pub struct Pointer {
     /// The widths of the shaft and of the head, and the length of the head, in units of the axes.
     pub sizes: Option<[f64; 3]>,
     /// Only one half of an arrow with sizes: that at its left or at its right, as matplotlib has them where up is up.
-    pub half: Option<Half>,
+    pub half: Option<ArrowHalf>,
     /// Whether the head is a part of the length, and does not go on beyond it.
     pub head_inside: bool,
     pub common: Common,
@@ -181,7 +181,7 @@ common_setters!(Pointer);
 
 /// A side of an arrow. The left one is under an arrow that goes to the right, as in matplotlib.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Half {
+pub enum ArrowHalf {
     Left,
     Right,
 }
@@ -205,7 +205,7 @@ impl Pointer {
         if let (Some(half), Some([shaft, wide, head])) = (self.half, sizes) {
             let long = (b.x - a.x).hypot(b.y - a.y).max(1e-9);
             let (ux, uy) = ((b.x - a.x) / long, (b.y - a.y) / long);
-            let side = if half == Half::Left { 0.5 } else { -0.5 };
+            let side = if half == ArrowHalf::Left { 0.5 } else { -0.5 };
             let at = |back: f64, out: f64| {
                 let out = out * side;
                 Point::new(b.x - back * ux - out * uy, b.y - back * uy + out * ux)

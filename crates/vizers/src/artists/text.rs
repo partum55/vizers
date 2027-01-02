@@ -6,6 +6,7 @@ use super::{Artist, Common, Scope, common_setters, ink_on};
 use crate::arrow::Arrow;
 use crate::axes::Axes;
 use crate::color::{Color, Paint};
+use crate::effects::{self, Effect};
 use crate::error::{Error, Result};
 use crate::figure::Figure;
 use crate::font::Font;
@@ -192,6 +193,8 @@ pub struct Panel {
     pub width: f64,
     pub dash: Dash,
     pub alpha: f64,
+    /// What is drawn of it besides or in place of it.
+    pub effects: Vec<Effect>,
 }
 
 impl Default for Panel {
@@ -203,6 +206,7 @@ impl Default for Panel {
             width: 1.0,
             dash: Dash::Solid,
             alpha: 1.0,
+            effects: Vec::new(),
         }
     }
 }
@@ -405,6 +409,20 @@ impl Set {
         around(&self.hull)
     }
 
+    /// How wide its words are, and how far they go over the line that they stand on and under it. Words without long letters
+    /// take as much room as others, so that they line up.
+    pub(super) fn reach(&self, text: &Text, style: &Style) -> [f64; 3] {
+        let r = around(&self.own);
+        if self.turn != 0.0 {
+            return [r.w, -r.y, r.bottom()];
+        }
+        let size = text.font.points(style.text_size, style);
+        let cut = text.font.cut(Weight::Regular, style);
+        let usual = text::line("lp", size, cut);
+        let (rise, fall) = (self.line.rise, self.line.fall);
+        [self.line.width, rise.max(usual.rise), fall.max(usual.fall)]
+    }
+
     /// The box around the words alone.
     pub fn inner(&self) -> Rect {
         around(&self.own)
@@ -438,7 +456,7 @@ impl Text {
             Across::Right => 1.0,
         };
         let size = self.font.points(style.text_size, style);
-        let cut = self.font.cut(Weight::Regular);
+        let cut = self.font.cut(Weight::Regular, style);
         let line = text::block(&self.words, size, cut, self.lines.unwrap_or(part));
         let (rise, fall) = (line.rise, line.fall + UNDER * size);
         let (sin, cos) = turn.to_radians().sin_cos();
@@ -482,6 +500,24 @@ impl Text {
         }
     }
 
+    /// The words with the left end of their line at the origin of the page.
+    pub(super) fn set_alone(&self, style: &Style) -> Set {
+        let across = self.across.unwrap_or(Across::Left);
+        let mut set = self.set_at(
+            style,
+            Point::default(),
+            None,
+            across,
+            Up::Baseline,
+            self.turn,
+        );
+        let back = -around(&set.own).x;
+        set.at = set.at.moved(back, 0.0);
+        set.own = set.own.map(|p| p.moved(back, 0.0));
+        set.hull = set.hull.map(|p| p.moved(back, 0.0));
+        set
+    }
+
     fn find(
         &self,
         style: &Style,
@@ -508,7 +544,12 @@ impl Text {
         }
         let size = self.font.points(style.text_size, style);
         let free = free(at, across, turn, grounds.page) - 2.0 * self.pad(size);
-        let lines = wrap(&self.words, size, self.font.cut(Weight::Regular), free);
+        let lines = wrap(
+            &self.words,
+            size,
+            self.font.cut(Weight::Regular, style),
+            free,
+        );
         let lines: Vec<&str> = lines.iter().map(|l| l.text.as_str()).collect();
         let broken = Self {
             words: lines.join("\n"),
@@ -570,7 +611,8 @@ impl Text {
     }
 
     /// It at its place in a chart, so many points under it.
-    pub(crate) fn standing(&self, chart: &Chart, r: Rect, down: f64) -> Vec<Shape> {
+    pub(crate) fn standing(&self, on: &Chart, down: f64) -> Vec<Shape> {
+        let r = on.rect;
         let grounds = Grounds {
             data: &|_| None,
             through: &|_, p| p,
@@ -578,11 +620,11 @@ impl Text {
             page: r,
             dpi: 72.0,
         };
-        let set = self.set(chart.style, &grounds);
-        set.map_or(Vec::new(), |set| self.shapes(&set, chart))
+        let set = self.set(on.style, &grounds);
+        set.map_or(Vec::new(), |set| self.shapes(&set, on))
     }
 
-    fn shapes(&self, set: &Set, chart: &Chart) -> Vec<Shape> {
+    pub(crate) fn shapes(&self, set: &Set, chart: &Chart) -> Vec<Shape> {
         let style = chart.style;
         let alpha = self.common.alpha;
         let size = self.font.points(style.text_size, style);
@@ -606,20 +648,27 @@ impl Text {
             };
             let hull = Path::polygon(&set.hull);
             let from = (!self.words.is_empty()).then_some(&hull);
+            let drawn = out.len();
             out.extend(arrow.shapes(start, about, from, style.muted, chart));
+            effects::over(&mut out, drawn, &arrow.effects);
         }
         let mut ink = style.ink;
         if let Some(panel) = &self.panel {
             let panel = panel.shape(&set.line, set.at, set.turn, size, alpha, style);
             ink = ink_on(panel.fill.unwrap_or(style.paper), style);
+            let drawn = out.len();
+            let effects = self.panel.as_ref().map_or(&[][..], |p| &p.effects);
             out.push(panel);
+            effects::over(&mut out, drawn, effects);
         }
         let color = self.font.paint(ink, style).fade(alpha);
+        let drawn = out.len();
         out.extend(
             set.line
                 .shape(color)
                 .map(|s| s.moved(1.0, set.turn, set.at)),
         );
+        effects::over(&mut out, drawn, &self.font.effects);
         out
     }
 }
@@ -642,6 +691,11 @@ impl Panel {
             line.width,
             line.rise + line.fall + UNDER * size,
         );
+        self.outline(inner, size, alpha, style).moved(1.0, turn, at)
+    }
+
+    /// Around something that takes this room.
+    pub(super) fn outline(&self, inner: Rect, size: f64, alpha: f64, style: &Style) -> Shape {
         let path = self.frame.outline(inner, size, true);
         let color = |paint: Option<Paint>, usual: Color| match paint {
             Some(Paint::Fixed(color)) => color,
@@ -657,7 +711,6 @@ impl Panel {
             }),
             ..Shape::filled(path, color(self.fill, style.paper).fade(opaque))
         }
-        .moved(1.0, turn, at)
     }
 }
 
@@ -686,6 +739,20 @@ impl Figure {
         self.texts.push(Text::new(words, place));
         self.texts.last_mut().expect("it was just added")
     }
+}
+
+/// Words that something else than the chart itself draws, at the place that they have by themselves.
+pub(crate) fn set_in(text: &Text, chart: &Chart) -> Option<Set> {
+    let boxes = |of: usize, i: usize| chart.box_of(of, i);
+    let data = |v: [f64; 3]| chart.place(v, 0.0).map(|p| p.0);
+    let grounds = Grounds {
+        data: &data,
+        through: &|way, p| chart.route(way, &boxes).apply(p),
+        chart: chart.rect,
+        page: chart.page,
+        dpi: chart.dpi(),
+    };
+    text.set(chart.style, &grounds)
 }
 
 /// Words that are on the figure and in no chart, at their place. `page` is the figure as a chart.
@@ -734,8 +801,15 @@ fn mistaken(b: &Rect, own: Point, points: &[Point], clear: f64) -> f64 {
     (1.0 - nearest / (off(b, own) + clear)).max(0.0)
 }
 
-/// Where a place is on the page of a chart, when something else than words goes there.
-pub(crate) fn find(chart: &Chart, way: Option<&Transform>, spot: &Spot) -> Option<Point> {
+/// Where a place is on the page of a chart, when something else than words goes there. `about` is what it may be told from, and
+/// `letters` how large those are that it may be told in.
+pub(crate) fn find(
+    chart: &Chart,
+    way: Option<&Transform>,
+    spot: &Spot,
+    about: Option<Point>,
+    letters: f64,
+) -> Option<Point> {
     let boxes = |of: usize, i: usize| chart.box_of(of, i);
     let grounds = Grounds {
         data: &|v| chart.place(v, 0.0).map(|p| p.0),
@@ -744,7 +818,7 @@ pub(crate) fn find(chart: &Chart, way: Option<&Transform>, spot: &Spot) -> Optio
         page: chart.page,
         dpi: chart.dpi(),
     };
-    grounds.find(way, chart.style.text_size, spot, None)
+    grounds.find(way, letters, spot, about)
 }
 
 /// Gives all words of a chart their places: first to those that have one, and then to the others where nothing is in the
@@ -767,7 +841,7 @@ pub(crate) fn places(chart: &Chart, artists: &[Box<dyn Artist>]) -> Vec<Option<S
         dpi: chart.dpi(),
     };
     let style = chart.style;
-    let text = |i: usize| artists[i].get::<Text>().filter(|t| t.common.visible);
+    let text = |i: usize| artists[i].get::<Text>().filter(|t| t.common.is_seen());
     // What is about a point of the data goes with it beyond the limits.
     let seen = |t: &Text| {
         let Some(about) = &t.about else { return true };
@@ -794,7 +868,7 @@ pub(crate) fn places(chart: &Chart, artists: &[Box<dyn Artist>]) -> Vec<Option<S
         return out.into_inner();
     }
     let (mut in_the_way, mut points) = (Vec::new(), Vec::new());
-    for artist in artists.iter().filter(|a| a.common().visible) {
+    for artist in artists.iter().filter(|a| a.common().is_seen()) {
         artist.obstacles(chart, &mut in_the_way);
         artist.points(chart, &mut points);
     }
