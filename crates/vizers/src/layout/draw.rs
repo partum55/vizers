@@ -55,7 +55,7 @@ fn within(figure: &Figure) -> Rect {
 
 /// Where all charts are. One with an aspect, which may not need all the width that it has, goes to the right if words in it
 /// would begin before the page does.
-fn lay_out(pages: &[Page], style: &Style) -> Vec<Laid> {
+pub(super) fn lay_out(pages: &[Page], style: &Style) -> Vec<Laid> {
     let Some((first, _)) = pages.first() else {
         return Vec::new();
     };

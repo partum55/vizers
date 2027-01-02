@@ -7,7 +7,6 @@ animation.ffmpeg_args:
 animation.ffmpeg_path: ffmpeg
 animation.frame_format: png
 animation.writer: ffmpeg
-axes.autolimit_mode: data
 axes.axisbelow: line
 axes.formatter.limits: -5, 6
 axes.formatter.min_exponent: 0
