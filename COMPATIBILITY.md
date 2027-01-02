@@ -28,13 +28,45 @@ What is not there raises an error that says so. vizers never ignores an argument
 Of the 428 examples in matplotlib's gallery that run without a window, 195 run with vizers when only the imports are changed. What
 the others want is under [What is not there yet](#what-is-not-there-yet).
 
-Data are lists and arrays of numers, NumPy, pandas and polars, as the [README](README.md#what-it-draws) lists them. Names make an axis of
+Data are lists and arrays of numers, NumPy, pandas and polars, as the [README](README.md#what-it-draws) lists them. What pandas asks of
+a library for `df.plot` is under [pandas and polars](#pandas-and-polars). Names make an axis of
 names. `data=` takes the names of columns in all functions that have it in matplotlib, and for the same arguments; the
 legend has the name of the column.
 
 What a mask hides is a gap in all charts, and is left out of counts and statistics. matplotlib does so in most, but counts hidden
 values in `hist` of several data sets, `hist2d`, `violinplot` and spectra, and draws them in `stairs`, `fill` and `bar3d`. Where a
 gap has no meaning, as in `pie`, `ecdf` and `stackplot`, it is an error.
+
+## pandas and polars
+
+`pd.options.plotting.backend = "vizers"`, or `df.plot(backend="vizers")` for one chart. Tests compare the numbers that are drawn with
+those of pandas on matplotlib.
+
+| pandas | vizers |
+| --- | --- |
+| `df.plot`, `series.plot` | `line`, `bar`, `barh`, `hist`, `box`, `kde`, `area`, `pie`, `scatter`, `hexbin` |
+| their arguments | `x`, `y`, `ax`, `subplots` with groups of columns, `layout`, `sharex`, `sharey`, `secondary_y`, `stacked`, `logx`, `logy`, `loglog`, `xerr`, `yerr`, `table`, `title`, `legend`, `colormap`, `style` and the rest |
+| `df.hist`, `series.hist` | with `by`, `layout`, `bins`, `legend` |
+| `df.boxplot`, `df.groupby(...).boxplot` | with `by`, `column`, `layout`, `return_type` |
+| `pandas.plotting.scatter_matrix` and its like | not there: pandas draws them with matplotlib whatever the backend is |
+
+What differs in them:
+
+- `style=` may be the name of a style of vizers, such as `"dark"`, as well as formats of lines.
+- Several columns in one `hist` are see-through, so that none hides another.
+- Names below bars are not turned unless they need it or `rot` is given.
+- A pie has its names on the wedges, and a legend only without them.
+- Dates below bars are as short as they can be: `2026-01` for months.
+- `weights` of `kde` are refused.
+
+polars draws `df.plot` with Altair, and vizers leaves that as it is. Its own way is `df.vizers`, for polars and pandas: see the
+[README](README.md#tables-of-polars-and-pandas). What differs there:
+
+- Lines go along `x` from left to right, in whatever order the rows are. Groups of names stand by the alphabet, unless the column
+  has an order of its own, such as a `pl.Enum` or an ordered categorical.
+- Two rows for one bar are an error that asks to add them up first: vizers does not choose between a sum and a mean.
+- A time zone is that of the first column with one, in Python. In Rust it is UTC unless the axis has a `zone`.
+- There are no grids of small charts by a column, and no sizes of points by a column. `ax=` puts a chart where you say.
 
 ## Counting, and rows of marks
 

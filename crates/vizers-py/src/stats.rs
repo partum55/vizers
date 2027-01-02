@@ -47,6 +47,31 @@ fn many(value: &Bound<'_, PyAny>) -> PyResult<Vec<Vec<f64>>> {
     Ok(rows.into_iter().map(|r| r.0).collect())
 }
 
+/// The name of a rule, one factor, or a factor for each.
+fn bandwidths(value: &Bound<'_, PyAny>) -> PyResult<Vec<Bandwidth>> {
+    Ok(match value.extract::<String>().as_deref() {
+        Ok("scott") => vec![Bandwidth::Scott],
+        Ok("silverman") => vec![Bandwidth::Silverman],
+        Ok(other) => {
+            return Err(PyValueError::new_err(format!(
+                "bw_method is 'scott', 'silverman' or a number, not {other:?}"
+            )));
+        }
+        Err(_) => match value.extract::<Vec<f64>>() {
+            Ok(each) => each.into_iter().map(Bandwidth::Factor).collect(),
+            Err(_) => vec![Bandwidth::Factor(value.extract()?)],
+        },
+    })
+}
+
+/// How dense `data` is at each of `at`.
+#[pyfunction]
+pub fn density(data: Floats, at: Floats, bandwidth: &Bound<'_, PyAny>) -> PyResult<Vec<f64>> {
+    let bandwidth = bandwidths(bandwidth)?[0];
+    let found = vizers::density(&data.0, &at.0, bandwidth).map_err(wrong)?;
+    found.ok_or_else(|| PyValueError::new_err("values that are all one have no density"))
+}
+
 fn line_look(look: &mut LineLook, key: &str, value: &Bound<'_, PyAny>) -> PyResult<bool> {
     match key {
         "color" => look.color = Some(value.extract::<Painted>()?.0),
@@ -168,19 +193,7 @@ pub fn violins(
         "widths" => drop_ref(a.widths(value.extract::<Floats>()?.0).map_err(wrong)?),
         "line_color" => a.line_color = Some(value.extract::<Painted>()?.0),
         "bandwidth" => {
-            let bandwidth = match value.extract::<String>().as_deref() {
-                Ok("scott") => vec![Bandwidth::Scott],
-                Ok("silverman") => vec![Bandwidth::Silverman],
-                Ok(other) => {
-                    return Err(PyValueError::new_err(format!(
-                        "bw_method is 'scott', 'silverman' or a number, not {other:?}"
-                    )));
-                }
-                Err(_) => match value.extract::<Vec<f64>>() {
-                    Ok(each) => each.into_iter().map(Bandwidth::Factor).collect(),
-                    Err(_) => vec![Bandwidth::Factor(value.extract()?)],
-                },
-            };
+            let bandwidth = bandwidths(value)?;
             a.bandwidths(bandwidth).map_err(wrong)?;
         }
         "one_line" => {

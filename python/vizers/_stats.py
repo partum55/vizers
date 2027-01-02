@@ -1,7 +1,7 @@
 """Statistical charts with matplotlib's names."""
 
 from ._artist import _ALIASES, Artist, BarContainer, Line2D, only, take
-from ._data import colors, flat, many, number, numbers, parse_format, values
+from ._data import by_arrow, collected, colors, flat, many, number, numbers, parse_format, values
 from ._marks import pie_words
 from ._settings import rcParams
 from ._state import CollectionState, PatchState
@@ -17,7 +17,10 @@ def _bar_errors(given):
 
 
 def _table(data):
-    """A table of pandas as an array. An array of numers can become one of NumPy too, but NumPy may not be there."""
+    """A table of pandas or polars as an array. An array of numers can become one of NumPy too, but NumPy may not be there."""
+    data = collected(data)
+    if by_arrow(data):
+        return values(data)
     return data.to_numpy() if hasattr(data, "to_numpy") and not hasattr(data, "dtype") else data
 
 

@@ -27,6 +27,9 @@ classifiers = [
 [project.urls]
 Repository = "https://github.com/partum55/vizers"
 
+[project.entry-points.pandas_plotting_backends]
+vizers = "vizers._pandas"
+
 [tool.maturin]
 manifest-path = "crates/vizers-py/Cargo.toml"
 python-source = "python"
@@ -36,7 +39,7 @@ module-name = "vizers._vizers"
 testpaths = ["tests"]
 
 [dependency-groups]
-dev = ["av", "matplotlib==3.11.*", "pillow", "pytest", "ruff>=0.17.8"]
+dev = ["av", "matplotlib==3.11.*", "pandas", "pillow", "polars", "pytest", "ruff>=0.17.8", "scipy"]
 
 [tool.ruff]
 line-length = 120

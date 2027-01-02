@@ -12,6 +12,7 @@ mod color;
 #[rustfmt::skip]
 mod color_names;
 mod colormap;
+mod columns;
 mod contour;
 mod data;
 mod easing;
@@ -60,6 +61,7 @@ pub use backend::{About, FileFormat, Format, Image, Pixels, pdf};
 pub use calendar::{Calendar, Date, Words, Zone};
 pub use color::{Color, Paint};
 pub use colormap::Colormap;
+pub use columns::{Charts, Columns, TableChart, TableKind, Tabular, Values};
 pub use contour::{Curve, Field, Grid};
 pub use data::{Bins, Data, Histogram, bin_edges, histogram};
 pub use easing::Easing;
@@ -81,7 +83,7 @@ pub use space::{Camera, Disc, Placed, Polar, Space, View};
 pub use stat::{
     Bandwidth, Baseline, BinRule, BoxStats, Counting, Cumulative, Detrend, HexBins, Histogram2,
     Histograms, Lags, Lattice, Mode, Spectra, Spectral, Steps, Streaming, ViolinStats, Whiskers,
-    box_stats, coherence, correlate, cross_spectrum, hex_bins, histogram2, histograms,
+    box_stats, coherence, correlate, cross_spectrum, density, hex_bins, histogram2, histograms,
     shares_up_to, spectra, stream_lines, violin_stats,
 };
 pub use style::{Border, Dash, Fonts, LegendLook, LineFormat, Look, Marker, Style, Turn};

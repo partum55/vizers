@@ -6,9 +6,10 @@
 use std::f64::consts::PI;
 
 use vizers::{
-    Animation, Axes, Baseline, Bins, Camera, Color, Colormap, Dash, Date, Easing, Every, Figure,
-    Levels, LineLabels, Marker, Matrix, Norm, Output, Paint, Patch, Pie, Result, Rhythm, Scale,
-    Shaded, Share, Side, Steps, Style, Ticks, Transition, Unit, Warp, Words, Writing,
+    Animation, Axes, Baseline, Bins, Camera, Color, Colormap, Columns, Dash, Date, Easing, Every,
+    Figure, Levels, LineLabels, Marker, Matrix, Norm, Output, Paint, Patch, Pie, Result, Rhythm,
+    Scale, Shaded, Share, Side, Steps, Style, Tabular, Ticks, Transition, Unit, Values, Warp,
+    Words, Writing,
 };
 
 type Chart = fn() -> Result<Figure>;
@@ -341,6 +342,66 @@ const CHARTS: &[(&str, Chart)] = &[
         let ax = figure.add_subplot(1, 2, 2)?;
         ax.plot_wireframe(&at, &at, &z, 21)?.at_most(10, 5);
         figure.set_equal_box(1)?;
+        Ok(figure)
+    }),
+    ("tables", || {
+        let (n, cities) = (24, ["Львів", "Київ", "Одеса"]);
+        let of = |i: usize| cities[i * 5 % 3];
+        let table = Columns::new([
+            (
+                "день",
+                (0..n)
+                    .map(|i| Date::from_days(20_454.0 + (i * 7 % n) as f64))
+                    .collect::<Vec<_>>()
+                    .into(),
+            ),
+            ("місто", (0..n).map(of).collect::<Vec<_>>().into()),
+            (
+                "місяць",
+                (0..n)
+                    .map(|i| ["січ", "лют", "бер"][i / 8])
+                    .collect::<Vec<_>>()
+                    .into(),
+            ),
+            ("ціна", chance(n, 3.0).into()),
+            ("попит", chance(n, 8.0).into()),
+            (
+                "свято",
+                (0..n)
+                    .map(|i| u8::from(i % 4 == 0))
+                    .collect::<Vec<_>>()
+                    .into(),
+            ),
+        ])?
+        .yes_or_no("свято");
+        let sums = Columns::new([
+            ("місто", ["Львів", "Київ", "Львів", "Одеса"].into()),
+            ("рік", [2025, 2025, 2026, 2026].into()),
+            ("продажі", [3.0, 5.0, -2.0, 4.0].into()),
+        ])?
+        .ordered("місто", ["Київ", "Львів", "Одеса"]);
+        let (table, sums) = (table.vizers(), sums.vizers());
+        let mut figure = Figure::subplots(3, 4);
+        let charts = [
+            table.line("день", "ціна")?.by("місто")?,
+            table.line(None, ["ціна", "попит"])?,
+            table.scatter("ціна", "попит")?.by("свято")?,
+            table.scatter("ціна", "попит")?.by("ціна")?,
+            table.area("день", "ціна")?.by("місто")?,
+            table.area("день", Values::Numeric)?.stacked(false),
+            sums.bar("місто", "продажі")?.by("рік")?.title("Продажі"),
+            sums.barh("місто", "продажі")?.by("рік")?.stacked(true),
+            table.hist("ціна")?.by("місто")?.bins(Bins::Count(5)),
+            table.boxplot("місяць", "ціна")?.by("свято")?,
+            table.violinplot(None, "ціна")?.by("місто")?,
+            table
+                .hist("місто")?
+                .by("місяць")?
+                .color_of("лют", Paint::parse("black")?),
+        ];
+        for (i, chart) in charts.iter().enumerate() {
+            chart.draw(figure.ax(i))?;
+        }
         Ok(figure)
     }),
 ];

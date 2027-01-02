@@ -1,6 +1,9 @@
 use crate::calendar::{Calendar, Date};
 use crate::stat::BinRule;
 
+#[cfg(feature = "polars")]
+mod polars;
+
 /// The values of an axis: numbers, names that stand at 0, 1, 2, ..., or dates.
 ///
 /// Made from vectors, slices and arrays of numbers, text or [`Date`]s, and with the feature `numers` from a `numers::Array`.

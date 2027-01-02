@@ -56,8 +56,10 @@ def _ZERO(days, tz):
 
 
 def zone(tz):
-    """A time zone by its name or as it is."""
-    return zoneinfo.ZoneInfo(tz) if isinstance(tz, str) else tz
+    """A time zone by its name, by its hours such as "+02:00", or as it is."""
+    if not isinstance(tz, str):
+        return tz
+    return dt.datetime.strptime(tz, "%z").tzinfo if tz[:1] in ("+", "-") else zoneinfo.ZoneInfo(tz)
 
 
 class Dates:

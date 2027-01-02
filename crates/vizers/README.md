@@ -24,7 +24,9 @@ Moving charts are made by `Animation` and `Transition`, and saved as `.gif`, `.m
 
 Write a file with `figure.save("chart.pdf")?`: the ending says whether it is PDF, SVG, PNG, EPS, JPEG, TIFF or WebP. With the
 feature `window`, `figure.show()?` opens one to zoom in, and to turn charts in space. `Settings` has matplotlib's `rcParams`, and
-reads styles from files. The
+reads styles from files. A table is a chart
+in one line: `table.vizers().line("month", "sold")?.by("city")?.save("chart.png")?`, for `Columns` of your own and, with the feature
+`polars`, for a `DataFrame`. The
 [repository](https://github.com/partum55/vizers) has the Python package, the styles and what works so far.
 
 The built-in font is [Inter](https://github.com/rsms/inter), under the

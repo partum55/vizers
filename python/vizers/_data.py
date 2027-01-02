@@ -12,13 +12,17 @@ def values(data):
     if isinstance(data, _moments.Dates):
         return data
     if isinstance(data, str):
-        raise TypeError("data is a sequence of numbers or of names, not one string")
+        raise TypeError(f"data is a sequence of numbers or of names, not one string: {data!r} is no column of `data=`")
     if type(getattr(data, "dtype", None)).__name__ == "PeriodDtype":  # of pandas
         data = getattr(data, "dt", data).to_timestamp()
     if is_masked(data):
         return _without_hidden(data)
-    if hasattr(data, "dtype") and not hasattr(data.dtype, "kind") and hasattr(data, "to_list"):  # a column of polars
-        data = data.to_numpy() if data.dtype.is_numeric() and not data.has_nulls() else data.to_list()
+    data = collected(data)
+    if by_arrow(data):
+        found = _from_arrow(data)
+        if found is not None:
+            return found
+        data = _as_list(data)
     if not hasattr(data, "dtype"):
         if _moments.is_date(data) or _moments.is_length(data) or not hasattr(data, "__len__"):
             data = list(data) if hasattr(data, "__iter__") else [data]
@@ -28,7 +32,7 @@ def values(data):
             data = list(data)
             if data and all(isinstance(v, str) for v in data):
                 return data
-            found = _listed(data)
+            found = _some_names(data) or _listed(data)
             if found is not None:
                 return found
             gaps = [kind for kind in {type(v) for v in data} if kind is type(None) or kind.__name__ == "MaskedConstant"]
@@ -39,7 +43,7 @@ def values(data):
         items = data.tolist()
         if all(isinstance(v, str) for v in items):
             return items
-        found = _listed(items)
+        found = _some_names(items) or _listed(items)
         if found is not None:
             return found
         data = [math.nan if v is None else float(v) for v in items]
@@ -50,6 +54,57 @@ def values(data):
     elif kind == "c":
         raise TypeError("complex numbers have no place on an axis")
     return nm.ascontiguousarray(nm.asarray(data, dtype=nm.float64))
+
+
+def collected(data):
+    """A lazy table of polars with its values: a chart needs them, so its query runs here. Anything else is as it is."""
+    return data.collect() if hasattr(data, "collect_schema") and hasattr(data, "collect") else data
+
+
+def by_arrow(data):
+    """Whether this is a column or a table that gives its memory as Arrow has it: of polars, pyarrow and others.
+
+    Those of pandas do too, but only through pyarrow, and they are arrays of NumPy anyway.
+    """
+    return hasattr(data, "__arrow_c_stream__") and not type(data).__module__.startswith("pandas")
+
+
+def _from_arrow(data):
+    """What such a column holds, without a library between. `None` if that is not numbers, dates or names."""
+    found = _vizers.read_arrow(data.__arrow_c_stream__())
+    if isinstance(found, bytes):
+        return nm.frombuffer(found, dtype=nm.float64)
+    if isinstance(found, list):
+        return _some_names(found) or nm.full(len(found), math.nan)
+    if found is None:
+        return None
+    if len(found) == 3:
+        numbers_, rows, columns = found
+        return nm.frombuffer(numbers_, dtype=nm.float64).reshape(rows, columns)
+    days, tz = found
+    return _moments.Dates(nm.frombuffer(days, dtype=nm.float64), _moments.zone(tz))
+
+
+def _as_list(data):
+    """A column of something else, such as of lists."""
+    for name in ("to_list", "to_pylist"):
+        if hasattr(data, name) and not hasattr(data, "columns"):
+            return getattr(data, name)()
+    raise TypeError("a whole table here has to be all numbers: give the columns that are, or the name of each")
+
+
+def _is_missing(value):
+    """`None`, a NaN, or the NA of pandas, which answers no question with yes or no."""
+    return value is None or isinstance(value, float) and math.isnan(value) or type(value).__name__ == "NAType"
+
+
+def _some_names(items):
+    """Names, of which some may be missing: these are empty. `None` if there are none at all."""
+    if not any(isinstance(v, str) for v in items):
+        return None
+    if all(isinstance(v, str) or _is_missing(v) for v in items):
+        return [v if isinstance(v, str) else "" for v in items]
+    return None
 
 
 def is_masked(data):

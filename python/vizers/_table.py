@@ -1,6 +1,7 @@
 """`data=`: charts that take the names of the columns of a table in place of the columns.
 
-A table is anything with columns by name: a DataFrame of pandas or polars, a dict, an array with named fields.
+A table is anything with columns by name: a DataFrame of pandas or polars, a dict, an array with named fields. Of polars it may be
+lazy, and the columns expressions.
 """
 
 import functools
@@ -73,8 +74,39 @@ CHARTS_3D = {
 }
 
 
+def _is_expression(value):
+    return type(value).__module__.startswith("polars") and hasattr(value, "meta")
+
+
+class _Asked:
+    """The columns of a table of polars that one chart asks for, by name or as expressions, from one query."""
+
+    def __init__(self, table, given):
+        names = set(table.collect_schema().names())
+        by_name = list(dict.fromkeys(v for v in given if isinstance(v, str) and v in names))
+        made = [v for v in given if _is_expression(v)]
+        found = table.select(*by_name, *(v.alias(f"{i} of vizers") for i, v in enumerate(made)))
+        found = found.collect() if hasattr(found, "collect") else found
+        self._found = {name: found[name] for name in by_name}
+        for i, v in enumerate(made):
+            self._found[id(v)] = found[f"{i} of vizers"].alias(v.meta.output_name())
+
+    def __getitem__(self, value):
+        return self._found[value if isinstance(value, str) else id(value)]
+
+
+def _asked(data, given):
+    """The table, or what the chart needs of it if that takes a query."""
+    given = [v for one in given for v in (one if isinstance(one, tuple) else [one])]
+    is_polars = type(data).__module__.startswith("polars") and hasattr(data, "collect_schema")
+    lazy = is_polars and hasattr(data, "collect")
+    return _Asked(data, given) if lazy or is_polars and any(map(_is_expression, given)) else data
+
+
 def column(data, value):
     """The column with this name, or the value itself if the table has none."""
+    if _is_expression(value) and isinstance(data, _Asked):
+        return data[value]
     if not isinstance(value, str):
         return value
     try:
@@ -91,6 +123,7 @@ def _label(values, name):
 
 def of_lines(data, args, given):
     """The arguments of `plot` and `fill`, which are columns and formats in one row."""
+    data = _asked(data, args)
     found = [column(data, v) for v in args]
     if len(args) > 3:
         raise ValueError("with data= there is one line in a call: x, y and a format")
@@ -139,6 +172,7 @@ def _named(function, names, labelled):
         bound = signature.bind(self, *args, **given)
         all_given = bound.arguments
         asked = all_given.get(labelled)
+        data = _asked(data, [*all_given.values(), *(v for key in rest for v in all_given.get(key, {}).values())])
         for key, value in all_given.items():
             if key in rows:
                 if names is _ALL:

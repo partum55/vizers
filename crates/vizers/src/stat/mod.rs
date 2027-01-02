@@ -23,7 +23,7 @@ pub use spectrum::{
 };
 pub use stack::{Baseline, stack};
 pub use stream::{Lattice, Streaming, stream_lines};
-pub use violin::{Bandwidth, ViolinStats, violin_stats};
+pub use violin::{Bandwidth, ViolinStats, density, violin_stats};
 
 /// The finite values of `data`, in order.
 pub fn finite(data: &[f64]) -> Vec<f64> {
