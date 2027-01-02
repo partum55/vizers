@@ -71,6 +71,22 @@ pub struct Line {
 common_setters!(Line);
 
 impl Line {
+    /// Takes the look of another line, its name and what its numbers mean, and keeps its own points and its place in the order.
+    pub fn look_like(&mut self, other: &Self) {
+        let other = other.clone();
+        let mut common = std::mem::replace(&mut self.common, Common::plain(0.0));
+        common.like(&other.common);
+        *self = Self {
+            x: std::mem::take(&mut self.x),
+            y: std::mem::take(&mut self.y),
+            z: self.z.take(),
+            common,
+            ..other
+        };
+    }
+}
+
+impl Line {
     pub fn color(&mut self, color: impl Into<Paint>) -> &mut Self {
         self.color = Some(color.into());
         self

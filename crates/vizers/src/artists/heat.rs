@@ -65,6 +65,29 @@ impl Heat {
         &self.z
     }
 
+    /// Where the cells of an image begin and end along `x` and along `y`, if they all have one size. The first of `y` is that of
+    /// the first row.
+    pub fn extent(&self) -> Option<[[f64; 2]; 2]> {
+        match self.cells {
+            Cells::Even(x, y) => Some([x, y]),
+            _ => None,
+        }
+    }
+
+    /// Puts an image to another place: see [`extent`](Self::extent).
+    pub fn set_extent(&mut self, [x, y]: [[f64; 2]; 2]) -> Result<()> {
+        if !matches!(self.cells, Cells::Even(..)) {
+            return Err(Error::value("these cells have edges of their own"));
+        }
+        if x.iter().chain(&y).any(|v| !v.is_finite()) || x[0] == x[1] || y[0] == y[1] {
+            return Err(Error::value(
+                "an extent is two different numbers along each axis",
+            ));
+        }
+        self.cells = Cells::Even(x, y);
+        Ok(())
+    }
+
     /// Other numbers in the same cells. Limits that were not given follow them.
     pub fn set_data(&mut self, z: impl Into<Matrix>) -> Result<()> {
         let z = z.into();

@@ -24,6 +24,7 @@ mod heat;
 mod hexes;
 mod histograms;
 mod line;
+mod link;
 mod mesh;
 mod patch;
 mod patches;
@@ -31,6 +32,7 @@ mod pie;
 mod scale;
 mod scatter;
 mod segments;
+mod shapes;
 mod signals;
 mod stairs;
 mod stems;
@@ -64,13 +66,15 @@ pub use heat::Heat;
 pub use hexes::{Hexes, Reduce};
 pub use histograms::{HistKind, HistLook};
 pub use line::{Every, Line};
+pub use link::{Link, LinkWay};
 pub use mesh::Mesh;
-pub use patch::Patch;
+pub use patch::{DartSizes, Patch};
 pub use patches::{Patches, Pointer};
 pub use pie::{Pie, PieLabels, Shadow, Wedge, WedgeWords};
 pub use scale::{Shaded, Shades};
 pub use scatter::Scatter;
 pub use segments::Segments;
+pub use shapes::{ShapeUnit, Shapes};
 pub use signals::Reading;
 pub use stairs::Stairs;
 pub use stems::Stems;
@@ -78,8 +82,8 @@ pub use strands::Strands;
 pub use streams::Streams;
 pub use surface::{Sheet, Surface, Wires};
 pub use table::{Table, TableCell, TablePlace};
-pub use text::{Across, Ground, Panel, PanelShape, Spot, Text, Up};
-pub(crate) use text::{Set, on_figure, places, set_on_figure};
+pub use text::{Across, Ground, Panel, Spot, Text, Up};
+pub(crate) use text::{Set, find, on_figure, places, set_on_figure};
 pub use violins::{Side, ViolinPart, Violins};
 
 use crate::axes::Axes;
@@ -271,6 +275,10 @@ pub struct Common {
     pub transform: Option<Transform>,
     /// What it is cut off at.
     pub clipping: Clipping,
+    /// Its name in an SVG, for a script or a style sheet that looks for it there. Empty for none.
+    pub id: String,
+    /// Numbers of `x` and of `y` that no room is left beyond, if it ends there, as bars stand on the axis.
+    pub sticky: [Vec<f64>; 2],
 }
 
 /// What an artist is cut off at.
@@ -302,7 +310,17 @@ impl Common {
             series: 0,
             transform: None,
             clipping: Clipping::default(),
+            id: String::new(),
+            sticky: [Vec::new(), Vec::new()],
         }
+    }
+
+    /// Takes over all but the place in the order and the series.
+    fn like(&mut self, other: &Self) {
+        *self = Self {
+            zorder: self.zorder,
+            ..other.clone()
+        };
     }
 
     pub fn is_named(&self) -> bool {
@@ -438,6 +456,12 @@ macro_rules! common_setters {
             /// What its numbers mean, in place of those of the data: `line.transform(Transform::axes())`.
             pub fn transform(&mut self, transform: $crate::Transform) -> &mut Self {
                 self.common.transform = Some(transform);
+                self
+            }
+
+            /// Its name in an SVG.
+            pub fn id(&mut self, id: impl Into<String>) -> &mut Self {
+                self.common.id = id.into();
                 self
             }
 

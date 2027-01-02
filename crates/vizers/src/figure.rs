@@ -373,9 +373,21 @@ impl Figure {
 
     /// Gives a unit the same length along all three axes of a chart in space, as they are now.
     pub fn set_equal_box(&mut self, i: usize) -> Result<&mut Self> {
-        let sides = self.ends().get(i).copied().unwrap_or([(0.0, 1.0); 3]);
-        self.ax(i)
-            .set_box_aspect(sides.map(|(a, b)| (b - a).abs()))?;
+        self.set_equal_axes(i, [true; 3])
+    }
+
+    /// The same for some of the axes: the box is as long along the others as it is beside these when nothing was set.
+    pub fn set_equal_axes(&mut self, i: usize, which: [bool; 3]) -> Result<&mut Self> {
+        let ends = self.ends().get(i).copied().unwrap_or([(0.0, 1.0); 3]);
+        let long = ends.map(|(a, b)| (b - a).abs());
+        let usual = crate::space::Camera::default().sides;
+        let across = |sides: [f64; 3]| {
+            let all = (0..3).filter(|k| which[*k]).map(|k| sides[k] * sides[k]);
+            all.sum::<f64>().sqrt()
+        };
+        let scale = across(long) / across(usual);
+        let side = |k: usize| if which[k] { long[k] } else { usual[k] * scale };
+        self.ax(i).set_box_aspect([0, 1, 2].map(side))?;
         Ok(self)
     }
 
@@ -498,7 +510,7 @@ impl Figure {
         &self.axes[self.base(i)]
     }
 
-    /// Gives chart `i` the limits of chart `of` too, along `x` (0) or `y` (1).
+    /// Gives chart `i` the limits of chart `of` too, along `x` (0), `y` (1) or `z` (2).
     pub fn share(&mut self, i: usize, of: usize, axis: usize) {
         if i >= self.axes.len() || of >= self.axes.len() {
             return;
@@ -570,6 +582,12 @@ impl Figure {
     /// The same for words that are written on the figure itself.
     pub fn box_of_text(&self, text: usize) -> Option<Rect> {
         self.ask(|whole| whole.box_of_text(text)).flatten()
+    }
+
+    /// The box around the number that an axis of a flat chart has at a value: 0 is `x` and 1 is `y`.
+    pub fn box_of_number(&self, chart: usize, axis: usize, value: f64) -> Option<Rect> {
+        let number = |whole: &layout::Whole| whole.box_of_number(chart, axis, value);
+        self.ask(number).flatten()
     }
 
     fn ask<T>(&self, question: impl FnOnce(&layout::Whole) -> T) -> Option<T> {

@@ -49,6 +49,16 @@ class AxesImage(ScalarMappable):
 
     set_array = set_data
 
+    def get_extent(self):
+        """Where it is among the data: its left, right, lower and upper edge, as `imshow` takes it."""
+        (left, right), (first, last) = self._get("extent")
+        return [left, right, last, first] if self._down else [left, right, first, last]
+
+    def set_extent(self, extent):
+        """Puts it between other edges: left, right, lower and upper."""
+        left, right, low, high = (float(v) for v in extent)
+        self._put("extent", ((left, right), (high, low) if self._down else (low, high)))
+
 
 class QuadMesh(ScalarMappable):
     """The cells of a `pcolormesh`."""
@@ -170,10 +180,15 @@ class Fields:
     def imshow(
         self, X, cmap=None, norm=None, *, aspect=None, origin=None, extent=None, filternorm=True, resample=None, **given
     ):
-        """A matrix as a picture, or a picture of given colours: `(rows, columns, 3 or 4)`.
+        """A matrix as a picture, or a picture of given colours: `(rows, columns, 3 or 4)`. `clim` is `vmin` and `vmax` in one.
 
         `values=True` writes the numbers into the cells if they fit, which the style `minimal` does by itself.
         """
+        if given.get("clim") is not None:
+            if norm is not None or {"vmin", "vmax"} & given.keys():
+                raise ValueError("imshow takes clim, or vmin and vmax, or a norm")
+            given["vmin"], given["vmax"] = given["clim"]
+        given.pop("clim", None)
         look = take("imshow", given | {"cmap": cmap, "norm": norm}, AxesImage._keys)
         if origin not in (None, "upper", "lower"):
             raise ValueError("the origin is 'upper' or 'lower'")
@@ -191,7 +206,9 @@ class Fields:
             index = self.figure._core.image(self._index, *matrix(data), *place)
         if aspect is not None:
             self.set_aspect(aspect)
-        return self._add(AxesImage, index, look)
+        image = self._add(AxesImage, index, look)
+        image._down = place[1]
+        return image
 
     def matshow(self, Z, **given):
         """`imshow` with the first row on top."""

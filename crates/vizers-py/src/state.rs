@@ -5,8 +5,8 @@ use pyo3::IntoPyObjectExt;
 use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
 use vizers::{
-    Area, Artist, Axes, Bars, Color, Dash, Every, Faces, Guide, Line, Marker, Paint, Patch,
-    Patches, Path, Point, Scatter, Steps, Strands, Style, Turn, Wedge,
+    Area, Artist, Axes, Bars, Color, DartSizes, Dash, Every, Faces, Guide, Line, Marker, Paint,
+    Patch, Patches, Path, Point, Scatter, Steps, Strands, Style, Turn, Wedge,
 };
 
 use crate::artists::{drop_ref, marker};
@@ -78,6 +78,31 @@ fn filling(ax: &Axes, style: &Style, artist: &(dyn Artist + 'static)) -> Option<
             faces: Vec::new(),
             edges: (0..n).map(|i| a.color_of(i, style, &look)).collect(),
             widths: widths.to_vec(),
+        });
+    }
+    if let Some(a) = artist.get::<vizers::Shapes>() {
+        // As many as were given: one for all, or some that are taken in turn.
+        let given = [a.colors.len(), a.edges.len(), a.edge_widths.len()];
+        let n = match vizers::Shaded::numbers(a) {
+            Some(numbers) => numbers.len(),
+            None => given.into_iter().max().unwrap_or(0).max(1),
+        };
+        let looks: Vec<_> = (0..n).map(|i| a.look(i, style, &look)).collect();
+        let edges = looks.iter().filter_map(|l| l.1);
+        return Some(Filling {
+            faces: looks.iter().map(|l| l.0).filter(|_| a.filled).collect(),
+            edges: edges.clone().map(|e| e.0).collect(),
+            widths: edges.map(|e| e.1).collect(),
+        });
+    }
+    if let Some(a) = artist.get::<vizers::Link>() {
+        let line = a.arrow.color.map_or(style.ink, |c| real(c, false));
+        let filled = matches!(a.arrow.body, vizers::Body::Dart(_));
+        let edge = if filled { a.arrow.edge } else { a.arrow.color };
+        return Some(Filling {
+            faces: vec![a.arrow.fill.map_or(line, |c| real(c, false))],
+            edges: vec![edge.map_or(line, |c| real(c, false))],
+            widths: vec![a.arrow.width.unwrap_or(0.55 * style.line_width)],
         });
     }
     let (faces, (edges, widths)) = if let Some(a) = artist.get::<Scatter>() {
@@ -266,6 +291,22 @@ pub fn outline(value: &Bound<'_, PyAny>) -> PyResult<Patch> {
         ("regular", &[x, y, corners, r, turn]) => {
             Patch::regular([x, y], corners as usize, r).turned(turn, [x, y])
         }
+        ("ring", &[x, y, a, b, width, turn]) => {
+            Patch::ring([x, y], [a, b], width).turned(turn, [x, y])
+        }
+        ("dart", &[x, y, dx, dy, shaft, head, long, half, back, inside, at_zero]) => {
+            let flag = |v: f64| v != 0.0;
+            let sizes = DartSizes {
+                shaft,
+                head,
+                long,
+                swept: back,
+                half: [None, Some(true), Some(false)][half.rem_euclid(3.0) as usize],
+                head_inside: flag(inside),
+                head_at_start: flag(at_zero),
+            };
+            Patch::dart([x, y], [dx, dy], sizes)
+        }
         ("polygon", _) => Patch::polygon(pairs()),
         ("line", _) => {
             let mut path = Path::new();
@@ -314,6 +355,7 @@ impl Figure {
             "alpha" => return common.alpha.into_bound_py_any(py),
             "zorder" => return common.zorder.into_bound_py_any(py),
             "visible" => return common.visible.into_bound_py_any(py),
+            "id" => return common.id.as_str().into_bound_py_any(py),
             _ => {}
         }
         if let Some(a) = artist.get::<Line>()
@@ -337,6 +379,19 @@ impl Figure {
         {
             let usual = ax.look(style, a.common.series).marker;
             return a.marker.unwrap_or(usual).name().into_bound_py_any(py);
+        }
+        if let Some(a) = artist.get::<Wedge>()
+            && key == "sector"
+        {
+            let [x, y] = a.center;
+            let (start, end) = (a.start.to_degrees(), a.end.to_degrees());
+            let sector = (x, y, a.radius, start, end, a.hole * a.radius);
+            return sector.into_bound_py_any(py);
+        }
+        if let Some(a) = artist.get::<vizers::Heat>()
+            && key == "extent"
+        {
+            return a.extent().into_bound_py_any(py);
         }
         if let Some(a) = artist.get::<Bars>()
             && key == "sides"
@@ -384,10 +439,14 @@ impl Figure {
             "zorder" => ax.zorder.into_bound_py_any(py),
             "grid_over" => ax.grid_over.into_bound_py_any(py),
             "face" => {
-                let face = ax.face.or(self.0.style.face);
+                let style = self.0.style.face.filter(|_| ax.view == vizers::View::Flat);
+                let face = ax.face.or(style);
                 let face = face.map_or([0; 4], |c| [c.r, c.g, c.b, c.a]);
                 face.map(|v| f64::from(v) / 255.0).into_bound_py_any(py)
             }
+            "see_through" => ax.see_through.into_bound_py_any(py),
+            "still" => ax.still.into_bound_py_any(py),
+            "forwards" => ax.forwards.into_bound_py_any(py),
             "has_data" => ax.has_data().into_bound_py_any(py),
             _ => Err(PyValueError::new_err(format!("an axes has no {key:?}"))),
         }

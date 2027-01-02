@@ -18,6 +18,7 @@ mod easing;
 mod error;
 mod figure;
 mod font;
+
 mod geom;
 mod grid;
 mod hatch;
@@ -35,6 +36,7 @@ mod settings;
 mod space;
 mod stat;
 mod style;
+mod surround;
 mod text;
 mod ticks;
 mod transform;
@@ -45,16 +47,16 @@ mod window;
 mod written;
 
 pub use animation::{Animation, Film, Frame, Transition, frames};
-pub use arrow::{Arrow, Body, Tip, Way};
+pub use arrow::{Arrow, Body, Dart, Tip, Way};
 pub use artists::{
     Across, Area, ArrowHead, ArrowKey, ArrowUnit, Arrows, Artist, BarLabels, BarOf, BarPlace,
-    Barbs, Bars, Bars3, Blend, BoxPart, Boxes, Clipping, ColorBar, Colors, Common, Contours, Edge,
-    Endless, ErrorBars, Events, Every, Faces, Ground, Guide, Heat, Hexes, HistKind, HistLook,
-    KeyGround, KeySide, Length, Levels, Line, LineLabels, LineLook, Mesh, Object, Panel,
-    PanelShape, Patch, Patches, Pie, PieLabels, Pivot, Pointer, Reading, Reduce, Region, Scatter,
-    Scope, Segments, Shaded, Shades, Shadow, SharedBar, Sheet, Side, Sides, Spot, Stairs, Stand,
-    Stems, Strands, Streams, Surface, Table, TableCell, TablePlace, Text, Toward, Up, ViolinPart,
-    Violins, Wedge, WedgeWords, Wires, grid_places,
+    Barbs, Bars, Bars3, Blend, BoxPart, Boxes, Clipping, ColorBar, Colors, Common, Contours,
+    DartSizes, Edge, Endless, ErrorBars, Events, Every, Faces, Ground, Guide, Heat, Hexes,
+    HistKind, HistLook, KeyGround, KeySide, Length, Levels, Line, LineLabels, LineLook, Link,
+    LinkWay, Mesh, Object, Panel, Patch, Patches, Pie, PieLabels, Pivot, Pointer, Reading, Reduce,
+    Region, Scatter, Scope, Segments, Shaded, Shades, Shadow, ShapeUnit, Shapes, SharedBar, Sheet,
+    Side, Sides, Spot, Stairs, Stand, Stems, Strands, Streams, Surface, Table, TableCell,
+    TablePlace, Text, Toward, Up, ViolinPart, Violins, Wedge, WedgeWords, Wires, grid_places,
 };
 pub use axes::{Align, Axes, Cell, Corner, EdgeAt, Inset, Places, Site, Spine};
 pub use axis::{Axis, AxisSide, End, Mark, TickMarks, TickWay};
@@ -87,6 +89,7 @@ pub use stat::{
     shares_up_to, spectra, stream_lines, violin_stats,
 };
 pub use style::{Border, Dash, Fonts, LegendLook, LineFormat, Look, Marker, Style, Turn};
+pub use surround::{Outline, Surround, SurroundShape};
 pub use text::{Cut, Glyph, Letters, Spelled, Weight, check as check_words};
 pub use ticks::dates::{Rhythm, Unit};
 pub use ticks::find::{Finder, Round, Ticks};
