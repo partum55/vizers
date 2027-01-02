@@ -45,6 +45,33 @@ pub fn places(figure: &Figure, limits: &[Limits], style: &Style) -> Vec<Rect> {
     laid.map_or(Vec::new(), |laid| laid.charts.iter().map(|c| c.0).collect())
 }
 
+/// Where the colour bar of artist `i` in a chart is.
+pub fn bar_place(
+    figure: &Figure,
+    limits: &[Limits],
+    style: &Style,
+    chart: usize,
+    i: usize,
+) -> Option<Rect> {
+    let laid = arrange(&[(figure, limits)], style, within(figure)).pop()?;
+    let (rect, m) = laid.charts.get(chart)?;
+    let (_, area) = bar_rooms(*rect, m).into_iter().find(|b| b.0 == i)?;
+    let colors = figure.axes.get(chart)?.colors_of(i, style)?;
+    Some(colors.own()?.body(area))
+}
+
+/// The room of each bar that belongs to an artist of a chart, by the number of the artist, one further out than the other.
+fn bar_rooms(rect: Rect, m: &Measure) -> Vec<(usize, Rect)> {
+    let mut used = m.within;
+    let rooms = m.bars.iter().map(|&(i, side, room)| {
+        let used = &mut used[side.index()];
+        let area = strip(rect, side, *used, room);
+        *used += room + SIDE_GAP;
+        (i, area)
+    });
+    rooms.collect()
+}
+
 /// What stands along an axis of a chart.
 pub fn marks(
     figure: &Figure,
@@ -355,7 +382,7 @@ fn spread(wanted: &[f64], gap: f64, lo: f64, hi: f64) -> Vec<f64> {
 /// A chart that has its place on the page: what an artist draws with.
 pub struct Chart<'a> {
     pub(crate) ax: &'a Axes,
-    figure: &'a Figure,
+    pub(crate) figure: &'a Figure,
     /// Of this chart in the figure.
     number: usize,
     pub limits: &'a Limits,
@@ -602,18 +629,13 @@ impl Chart<'_> {
         shown.any(|a| a.covers())
     }
 
-    /// The bars that belong to artists of this chart, one further out than the other.
+    /// The bars that belong to artists of this chart.
     fn color_bars(&self, out: &mut Vec<Shape>) {
-        let mut used = self.m.within;
-        for &(i, side, room) in &self.m.bars {
-            let Some(colors) = self.ax.colors_of(i, self.style) else {
-                continue;
-            };
-            let used = &mut used[side.index()];
-            if let Some(bar) = colors.own() {
-                colors.beside(bar, self, strip(self.rect, side, *used, room), out);
+        for (i, area) in bar_rooms(self.rect, self.m) {
+            let colors = self.ax.colors_of(i, self.style);
+            if let Some((colors, bar)) = colors.as_ref().and_then(|c| Some((c, c.own()?))) {
+                colors.beside(bar, self, area, out);
             }
-            *used += room + SIDE_GAP;
         }
     }
 

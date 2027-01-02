@@ -126,7 +126,7 @@ fn unit(name: &str) -> PyResult<Unit> {
     })
 }
 
-fn ticks(value: &Bound<'_, PyAny>) -> PyResult<Ticks> {
+pub fn ticks(value: &Bound<'_, PyAny>) -> PyResult<Ticks> {
     if value.is_callable() {
         let f = callable(value)?;
         return Ok(Ticks::Custom(Finder::new(move |lo, hi| {
@@ -270,7 +270,7 @@ fn marks(marks: &mut TickMarks, key: &str, value: &Bound<'_, PyAny>) -> PyResult
     Ok(true)
 }
 
-fn font(font: &mut Font, key: &str, value: &Bound<'_, PyAny>) -> PyResult<bool> {
+pub fn font(font: &mut Font, key: &str, value: &Bound<'_, PyAny>) -> PyResult<bool> {
     match key {
         "color" => font.color = Some(value.extract::<Painted>()?.0),
         "size" => {

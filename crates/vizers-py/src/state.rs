@@ -5,8 +5,8 @@ use pyo3::IntoPyObjectExt;
 use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
 use vizers::{
-    Area, Artist, Axes, Bars, Color, Dash, Every, Faces, Guide, Line, Marker, Paint, Patch,
-    Patches, Path, Point, Scatter, Steps, Strands, Style, Turn, Wedge,
+    Area, Artist, Axes, Bars, Color, Contours, Dash, Every, Faces, Guide, Line, Marker, Paint,
+    Patch, Patches, Path, Point, Scatter, Steps, Strands, Style, Turn, Wedge,
 };
 
 use crate::artists::{drop_ref, marker};
@@ -64,6 +64,12 @@ fn filling(ax: &Axes, style: &Style, artist: &(dyn Artist + 'static)) -> Option<
             faces: (0..n).map(|i| a.color_of(i, style, &look)).collect(),
             edges: a.edges.iter().map(|e| e.fade(common.alpha)).collect(),
             widths: vec![a.edge_width],
+        });
+    }
+    if let Some(a) = artist.get::<Contours>() {
+        return Some(Filling {
+            widths: a.widths_in(style),
+            ..Filling::default()
         });
     }
     if let Some(a) = artist.get::<Strands>() {

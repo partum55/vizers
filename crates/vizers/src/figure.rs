@@ -542,6 +542,11 @@ impl Figure {
         layout::places(self, &self.limits(&self.style), &self.style)
     }
 
+    /// Where the colour bar beside chart `chart` is that belongs to its artist `i`, in points.
+    pub fn bar_place(&self, chart: usize, i: usize) -> Option<Rect> {
+        layout::bar_place(self, &self.limits(&self.style), &self.style, chart, i)
+    }
+
     /// The figure as shapes, as a file with this has it.
     pub fn render(&self, output: &Output) -> Scene {
         let style = output.style.as_ref().unwrap_or(&self.style);

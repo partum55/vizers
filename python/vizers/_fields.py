@@ -2,9 +2,11 @@
 
 from ._artist import _SHADES, ScalarMappable, only, take
 from ._colorbar import Colorbar, colorbar, extend_parts
+from ._data import colors as all_colors
 from ._data import many, numbers, values
 from .colors import Colormap
 from .image import Images, bytes_of, rows_of_numbers
+from .ticker import Locator, LogLocator, _spec
 
 
 def matrix(data, name="the matrix"):
@@ -67,11 +69,23 @@ class QuadContourSet(ScalarMappable):
         "extend": "beyond",
         "colors": "color",
         "linewidth": "widths",
-        "linestyles": "dashes",
+        "linestyle": "dashes",
         "negative_linestyles": "negative_dash",
         "hatches": "hatch",
         "corner_mask": "corners",
     }
+
+    def get_linewidth(self):
+        """How wide the lines are, one for each level."""
+        widths = self._get("widths")
+        return numbers([widths[i % len(widths)] for i in range(len(self.levels))])
+
+    get_linewidths = get_linewidth
+
+    def set_linewidth(self, lw):
+        self._put("widths", numbers(lw if many(lw) else [lw]))
+
+    set_linewidths = set_linewidth
 
     @property
     def levels(self):
@@ -257,8 +271,13 @@ class Fields:
             given = given | {"levels": args.pop()}
         if len(args) not in (1, 3):
             raise TypeError(f"{name} takes Z, or X, Y and Z, and then the levels")
+        other = args[0] if isinstance(args[0], QuadContourSet) else None
+        if other is not None and (len(args) == 3 or other.figure._core is not self.figure._core):
+            raise TypeError(f"{name} takes contours of the same figure, and then the levels")
 
         def make():
+            if other is not None:
+                return self.figure._core.contours_of(self._index, other.axes._index, other._index, filled)
             rows, cols, z = matrix(args[-1], "Z")
             if len(args) == 3:
                 x, y = args[:2]
@@ -274,9 +293,11 @@ class Fields:
 
     def _contour_set(self, name, make, filled, given):
         """What `make` adds to the core, with the look that was asked for."""
+        given = dict(given)
+        locator = given.pop("locator", None)
         keys = QuadContourSet._keys
         if filled:
-            keys = {k: v for k, v in keys.items() if k not in ("linewidth", "linestyles", "negative_linestyles")}
+            keys = {k: v for k, v in keys.items() if k not in ("linewidth", "linestyle", "negative_linestyles")}
         else:
             keys = {k: v for k, v in keys.items() if k != "hatches"}
         look = take(name, given, keys)
@@ -284,6 +305,10 @@ class Fields:
             raise ValueError("give colours or a colour map, not both")
         if "levels" in look and not isinstance(look["levels"], int):
             look["levels"] = numbers(look["levels"])
+        if locator is not None and "levels" not in look:
+            if isinstance(locator, LogLocator):
+                look.setdefault("norm", "log")
+            look["marks"] = _spec(locator, Locator)
         if "beyond" in look:
             look["beyond"] = extend_parts(look["beyond"])
         if "widths" in look:
@@ -292,14 +317,23 @@ class Fields:
             look["dashes"] = [look["dashes"]]
         return self._add(QuadContourSet, make(), look)
 
-    def clabel(self, CS, levels=None, *, fontsize=None, fmt=None, inline=True, **rest):
-        """Writes the numbers on contour lines, where a line is long enough and not too bent."""
+    def clabel(self, CS, levels=None, *, fontsize=None, fmt=None, inline=True, colors=None, manual=False, **rest):
+        """Writes the numbers on contour lines, where a line is long enough and not too bent.
+
+        `manual` is a list of places: at each, the nearest line gets its number.
+        """
         only("clabel", rest)
         if not inline:
             raise NotImplementedError("vizers always breaks the line under its number")
+        if manual is True:
+            raise NotImplementedError("vizers takes no clicks: give the places as manual=[(x, y), ...]")
         shown = CS.levels if levels is None else numbers(levels)
         size = None if fontsize is None else float(fontsize)
-        CS._put("line_labels", (size, [] if levels is None else shown.tolist(), _words(fmt, shown.tolist())))
+        near = [self._point(*place) for place in manual or []]
+        one, each = all_colors(colors)
+        paints = each if each is not None else [] if one is None else [one]
+        words = _words(fmt, shown.tolist())
+        CS._put("line_labels", (size, [] if levels is None else shown.tolist(), words, near, paints))
 
     def _vectors(self, args, scattered, gridded):
         """Gives `U, V`, or `X, Y, U, V`, to the core. With the number of what it made come the numbers for the colours."""
