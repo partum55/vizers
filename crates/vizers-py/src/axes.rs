@@ -5,10 +5,11 @@ use std::sync::Mutex;
 
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
+use pyo3::types::PyDict;
 use vizers::{
-    Axis, AxisSide, Beyond, Calendar, Date, EdgeAt, Finder, Font, FontSize, GridLook, Paint, Polar,
-    Rhythm, Round, Scale, Spine, TickMarks, TickWay, Ticks, Unit, View, Warp, Words, Writer,
-    Writing, Zone,
+    Axis, AxisSide, Beyond, Calendar, Date, EdgeAt, Finder, Font, FontSize, GridLook, Often, Paint,
+    Polar, Rhythm, Round, Rule, Scale, Spine, TickMarks, TickWay, Ticks, Unit, View, Warp, Words,
+    Writer, Writing, Zone,
 };
 
 use crate::Figure;
@@ -127,6 +128,52 @@ fn unit(name: &str) -> PyResult<Unit> {
     })
 }
 
+fn often(name: &str) -> PyResult<Often> {
+    Ok(match name {
+        "year" => Often::Yearly,
+        "month" => Often::Monthly,
+        "week" => Often::Weekly,
+        "day" => Often::Daily,
+        "hour" => Often::Hourly,
+        "minute" => Often::Minutely,
+        "second" => Often::Secondly,
+        _ => return Err(PyValueError::new_err(format!("nothing is every {name:?}"))),
+    })
+}
+
+/// A rule comes as its step and a dict of what it chooses.
+fn rule(value: &Bound<'_, PyAny>) -> PyResult<Rule> {
+    let mut rule = Rule {
+        often: often(&part::<String>(value, 1)?)?,
+        ..Rule::default()
+    };
+    for (key, v) in value.get_item(2)?.cast::<PyDict>()? {
+        match key.extract::<String>()?.as_str() {
+            "every" => rule.every = v.extract()?,
+            "months" => rule.months = v.extract()?,
+            "month_days" => rule.month_days = v.extract()?,
+            "year_days" => rule.year_days = v.extract()?,
+            "weeks" => rule.weeks = v.extract()?,
+            "weekdays" => rule.weekdays = v.extract()?,
+            "easter" => rule.easter = v.extract()?,
+            "hours" => rule.hours = v.extract()?,
+            "minutes" => rule.minutes = v.extract()?,
+            "seconds" => rule.seconds = v.extract()?,
+            "places" => rule.places = v.extract()?,
+            "week_start" => rule.week_start = v.extract()?,
+            "from" => rule.from = v.extract()?,
+            "until" => rule.until = v.extract()?,
+            "count" => rule.count = v.extract()?,
+            key => {
+                return Err(PyValueError::new_err(format!(
+                    "rules of dates have no {key:?}"
+                )));
+            }
+        }
+    }
+    Ok(rule)
+}
+
 pub fn ticks(value: &Bound<'_, PyAny>) -> PyResult<Ticks> {
     if value.is_callable() {
         let f = callable(value)?;
@@ -167,6 +214,7 @@ pub fn ticks(value: &Bound<'_, PyAny>) -> PyResult<Ticks> {
             parts: part::<Floats>(&all, 2)?.0,
             most: part(&all, 3)?,
         },
+        "rule" => Ticks::Rule(Box::new(rule(&all)?)),
         "dates" => Ticks::Dates(Rhythm {
             only: part(&all, 3)?,
             weekdays: part(&all, 4)?,

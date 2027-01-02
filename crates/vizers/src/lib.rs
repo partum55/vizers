@@ -90,6 +90,7 @@ pub use style::{Border, Dash, Fonts, LegendLook, LineFormat, Look, Marker, Style
 pub use text::{Cut, Glyph, Letters, Spelled, Weight, check as check_words};
 pub use ticks::dates::{Rhythm, Unit};
 pub use ticks::find::{Finder, Round, Ticks};
+pub use ticks::rule::{Often, Rule};
 pub use ticks::write::{Writer, Writing};
 pub use ticks::{labels as tick_labels, round_ticks};
 pub use transform::{Affine, BoxOf, Live, Route, Seat, Stage, Transform, Warp2};
