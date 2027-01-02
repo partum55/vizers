@@ -7,7 +7,7 @@ use crate::geom::{Path, Point, Rect};
 use crate::hatch::Hatch;
 use crate::layout::{Chart, Extent, MarkerStyle, Marks};
 use crate::scene::{Shape, Stroke};
-use crate::stat::{BoxStats, Whiskers, box_stats, median_again};
+use crate::stat::{BoxRule, BoxStats, Whiskers};
 use crate::style::{Dash, Marker};
 
 /// Box plots, one for each group of values: a box over the middle half with a line at the median, whiskers, and points for
@@ -16,11 +16,7 @@ use crate::style::{Dash, Marker};
 pub struct Boxes {
     /// Empty where the statistics were given.
     groups: Vec<Vec<f64>>,
-    whiskers: Whiskers,
-    /// Whether the whiskers go to the ends of a group whose quartiles are equal.
-    whole_if_flat: bool,
-    /// How many times samples are drawn again to find the notches.
-    drawn_again: usize,
+    rule: BoxRule,
     medians: Vec<Option<f64>>,
     notches: Vec<Option<(f64, f64)>>,
     /// What is drawn for each group; `None` for one without values.
@@ -122,19 +118,19 @@ impl Boxes {
     }
 
     pub fn whiskers(&mut self, whiskers: Whiskers) -> Result<&mut Self> {
-        self.whiskers = whiskers;
+        self.rule.whiskers = whiskers;
         self.count_again()
     }
 
     /// Lets whiskers go to the ends of a group whose quartiles are equal.
     pub fn whole_if_flat(&mut self) -> Result<&mut Self> {
-        self.whole_if_flat = true;
+        self.rule.whole_if_flat = true;
         self.count_again()
     }
 
     /// Finds the notches from the medians of samples that are drawn again so many times.
     pub fn draw_again(&mut self, times: usize) -> Result<&mut Self> {
-        self.drawn_again = times;
+        self.rule.drawn_again = times;
         self.count_again()
     }
 
@@ -155,11 +151,7 @@ impl Boxes {
     fn count_again(&mut self) -> Result<&mut Self> {
         for (i, group) in self.groups.iter().enumerate() {
             if !group.is_empty() {
-                let mut found = box_stats(group, self.whiskers)?;
-                if self.whole_if_flat && found.as_ref().is_some_and(|s| s.q1 == s.q3) {
-                    found = box_stats(group, Whiskers::Percentiles(0.0, 100.0))?;
-                }
-                self.stats[i] = found;
+                self.stats[i] = self.rule.stats(group)?;
             }
             let Some(s) = &mut self.stats[i] else {
                 continue;
@@ -167,8 +159,7 @@ impl Boxes {
             if let Some(median) = self.medians.get(i).copied().flatten() {
                 s.median = median;
             }
-            let own = self.notches.get(i).copied().flatten();
-            if let Some(ends) = own.or_else(|| median_again(group, self.drawn_again)) {
+            if let Some(ends) = self.notches.get(i).copied().flatten() {
                 (s.notch_low, s.notch_high) = ends;
             }
         }
@@ -263,8 +254,7 @@ impl Boxes {
 impl Axes {
     /// A box plot of each group. What is not finite is left out.
     pub fn boxplot(&mut self, groups: Vec<Vec<f64>>) -> Result<&mut Boxes> {
-        let whiskers = Whiskers::default();
-        let stats = groups.iter().map(|g| box_stats(g, whiskers));
+        let stats = groups.iter().map(|g| BoxRule::default().stats(g));
         let stats = stats.collect::<Result<_>>()?;
         Ok(self.add_boxes(groups, stats))
     }
@@ -276,13 +266,11 @@ impl Axes {
     }
 
     fn add_boxes(&mut self, groups: Vec<Vec<f64>>, stats: Vec<Option<BoxStats>>) -> &mut Boxes {
-        let whiskers = Whiskers::default();
         let common = self.common(2.0);
         let (width, colors, line_width, median_color, median_width) = Default::default();
         let (whisker_look, cap_look, mean_look, mean_markers) = Default::default();
         self.add(Boxes {
-            whole_if_flat: false,
-            drawn_again: 0,
+            rule: BoxRule::default(),
             medians: Vec::new(),
             notches: Vec::new(),
             own: Vec::new(),
@@ -290,7 +278,6 @@ impl Axes {
             names: Vec::new(),
             ticks: true,
             groups,
-            whiskers,
             stats,
             width,
             colors,

@@ -79,9 +79,9 @@ pub use scene::{Clip, Picture, Scene, Shape, Stroke};
 pub use settings::Settings;
 pub use space::{Camera, Disc, Placed, Polar, Space, View};
 pub use stat::{
-    Bandwidth, Baseline, BinRule, BoxStats, Counting, Cumulative, Detrend, HexBins, Histogram2,
-    Histograms, Lags, Lattice, Mode, Spectra, Spectral, Steps, Streaming, ViolinStats, Whiskers,
-    box_stats, coherence, correlate, cross_spectrum, hex_bins, histogram2, histograms,
+    Bandwidth, Baseline, BinRule, BoxRule, BoxStats, Counting, Cumulative, Detrend, HexBins,
+    Histogram2, Histograms, Lags, Lattice, Mode, Spectra, Spectral, Steps, Streaming, ViolinStats,
+    Whiskers, box_stats, coherence, correlate, cross_spectrum, hex_bins, histogram2, histograms,
     shares_up_to, spectra, stream_lines, violin_stats,
 };
 pub use style::{Border, Dash, Fonts, LegendLook, LineFormat, Look, Marker, Style, Turn};

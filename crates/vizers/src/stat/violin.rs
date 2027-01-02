@@ -22,6 +22,8 @@ pub struct ViolinStats {
     pub at: Vec<f64>,
     /// The density there, scaled so that the widest place is 1.
     pub width: Vec<f64>,
+    /// The density at the widest place.
+    pub peak: f64,
     pub mean: f64,
     pub median: f64,
     pub q1: f64,
@@ -29,6 +31,13 @@ pub struct ViolinStats {
     pub min: f64,
     pub max: f64,
     pub quantiles: Vec<f64>,
+}
+
+impl ViolinStats {
+    /// The density as it is: under it is an area of 1. Values that are all equal have none, and 1 stands for it.
+    pub fn density(&self) -> Vec<f64> {
+        self.width.iter().map(|w| w * self.peak).collect()
+    }
 }
 
 /// The density of `data` at each of `at`, or `None` when the data has no spread to take a width from.
@@ -93,6 +102,7 @@ pub fn violin_stats(
         quantiles: quantiles.iter().map(|&q| quantile(&sorted, q)).collect(),
         at,
         width,
+        peak: widest,
     }))
 }
 
