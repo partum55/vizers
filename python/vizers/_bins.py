@@ -387,6 +387,7 @@ class Bins:
         labels=None,
         orientation="vertical",
         colors=None,
+        bottom=None,
         **given,
     ):
         """Bars of several series side by side: lists of heights, a dict of them by name, or a table with a column for each."""
@@ -413,6 +414,8 @@ class Bins:
                 one["label"] = labels[i]
             if colors is not None:
                 one["color"] = list(colors)[i % len(colors)]
+            if bottom is not None:
+                one["bottom"] = numbers(bottom)
             made.append(self._add_one(BarContainer, first + i, one))
         self.figure._core.settle(self._index)
         if tick_labels is not None:

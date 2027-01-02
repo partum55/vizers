@@ -47,12 +47,12 @@ pub use arrow::{Arrow, Body, Tip, Way};
 pub use artists::{
     Across, Area, ArrowHead, ArrowKey, ArrowUnit, Arrows, Artist, BarLabels, BarOf, BarPlace,
     Barbs, Bars, Bars3, Blend, BoxPart, Boxes, ColorBar, Colors, Common, Contours, Edge, Endless,
-    ErrorBars, Events, Every, Faces, Ground, Guide, Heat, Hexes, HistKind, HistLook, KeyGround,
-    KeySide, Length, Levels, Line, LineLabels, LineLook, Mesh, Object, Panel, PanelShape, Patch,
-    Patches, Pie, PieLabels, Pivot, Pointer, Reading, Reduce, Scatter, Scope, Segments, Shaded,
-    Shades, Shadow, SharedBar, Sheet, Side, Sides, Spot, Stairs, Stand, Stems, Strands, Streams,
-    Surface, Table, TableCell, TablePlace, Text, Toward, Up, ViolinPart, Violins, Wedge,
-    WedgeWords, Wires, grid_places,
+    ErrorBars, Events, Every, Faces, Ground, Guide, Half, Heat, Hexes, HistKind, HistLook,
+    KeyGround, KeySide, Length, Levels, Line, LineLabels, LineLook, Mesh, Object, Panel,
+    PanelShape, Patch, Patches, Pie, PieLabels, Pivot, Pointer, Reading, Reduce, Scatter, Scope,
+    Segments, Shaded, Shades, Shadow, SharedBar, Sheet, Side, Sides, Spot, Stairs, Stand, Stems,
+    Strands, Streams, Surface, Table, TableCell, TablePlace, Text, Toward, Up, ViolinPart, Violins,
+    Wedge, WedgeWords, Wires, grid_places,
 };
 pub use axes::{Align, Axes, Cell, Corner, EdgeAt, Inset, Places, Site, Spine, Title, TitleLook};
 pub use axis::{Axis, AxisSide, End, GridLook, Mark, TickMarks, TickWay};

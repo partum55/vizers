@@ -39,6 +39,8 @@ pub struct Bars {
     pub edges: Vec<(Color, f64)>,
     /// Of the lines around the bars.
     pub dash: Dash,
+    /// Whether nothing is inside, and the colour is that of the line around them.
+    pub hollow: bool,
     /// One for all bars, or one for each.
     pub hatches: Vec<Option<Hatch>>,
     pub labels: Vec<BarLabels>,
@@ -91,14 +93,17 @@ impl Bars {
     /// The colour of a bar, the line around it, and the pattern on it.
     fn look(&self, i: usize, chart: &Chart) -> (Color, Option<Stroke>, Option<&Hatch>) {
         let color = chart.area_color(pick(&self.colors, i), &self.common);
+        let own = self.hollow.then_some((color, 1.2));
         let edge = pick(&self.edges, i)
             .or(self.edge)
+            .or(own)
             .filter(|e| e.1 > 0.0 && e.0.a > 0);
         let edge = edge.map(|(color, width)| Stroke {
             dash: self.dash.lengths(width),
             ..Stroke::solid(color.fade(self.common.alpha), width)
         });
         let edge = edge.filter(|_| self.dash != Dash::None);
+        let color = if self.hollow { color.fade(0.0) } else { color };
         (color, edge, pick_hatch(&self.hatches, i))
     }
 
@@ -246,6 +251,7 @@ impl Axes {
             room: None,
             edges,
             dash,
+            hollow: false,
             hatches,
             labels,
             beyond: Vec::new(),

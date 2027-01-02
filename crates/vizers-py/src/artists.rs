@@ -112,6 +112,7 @@ fn scatter(
         "marker" => a.marker = Some(marker(value)?),
         "edge" => a.edge = Some(fixed(value)?),
         "edge_width" => a.edge_width = Some(size(value)?),
+        "edges" => drop_ref(a.edges(edges(value)?).map_err(wrong)?),
         "data" => {
             let (x, y): (Floats, Floats) = value.extract()?;
             a.set_data(x.0, y.0).map_err(wrong)?;
@@ -119,6 +120,24 @@ fn scatter(
         _ => return Ok(false),
     }
     Ok(true)
+}
+
+/// Colours and widths of lines around things: one of each for all, or one for each.
+fn edges(value: &Bound<'_, PyAny>) -> PyResult<Vec<(vizers::Color, f64)>> {
+    let (colors, widths): (Vec<Painted>, Floats) = value.extract()?;
+    let n = colors.len().max(widths.0.len());
+    let of = |i: usize, len: usize| if len == 1 { 0 } else { i };
+    let mut edges = Vec::new();
+    for i in 0..n {
+        let color = colors.get(of(i, colors.len())).map(|c| c.0);
+        let width = widths.0.get(of(i, widths.0.len()));
+        let (Some(vizers::Paint::Fixed(color)), Some(width)) = (color, width) else {
+            let message = "edges take a colour and a width for each, or one";
+            return Err(pyo3::exceptions::PyValueError::new_err(message));
+        };
+        edges.push((color, *width));
+    }
+    Ok(edges)
 }
 
 fn bars(
@@ -143,22 +162,8 @@ fn bars(
         "heights" => a.set_heights(value.extract::<Floats>()?.0).map_err(wrong)?,
         "edge" => marks::set_edge(&mut a.edge, value)?,
         "edge_width" => marks::set_edge_width(&mut a.edge, value)?,
-        "edges" => {
-            let (colors, widths): (Vec<Painted>, Floats) = value.extract()?;
-            let n = colors.len().max(widths.0.len());
-            let of = |i: usize, len: usize| if len == 1 { 0 } else { i };
-            let mut edges = Vec::new();
-            for i in 0..n {
-                let color = colors.get(of(i, colors.len())).map(|c| c.0);
-                let width = widths.0.get(of(i, widths.0.len()));
-                let (Some(vizers::Paint::Fixed(color)), Some(width)) = (color, width) else {
-                    let message = "the edges of bars take a colour and a width for each, or one";
-                    return Err(pyo3::exceptions::PyValueError::new_err(message));
-                };
-                edges.push((color, *width));
-            }
-            a.edges(edges).map_err(wrong)?;
-        }
+        "edges" => drop_ref(a.edges(edges(value)?).map_err(wrong)?),
+        "hollow" => a.hollow = value.extract()?,
         "dash" => a.dash = dash(value)?,
         _ => return Ok(false),
     }

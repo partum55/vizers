@@ -453,6 +453,11 @@ impl Figure {
             .collect())
     }
 
+    /// Where names stand on an axis. Those that are new to it come after the others.
+    fn name_places(&mut self, ax: usize, axis: usize, names: Vec<String>) -> PyResult<Vec<f64>> {
+        Ok(self.axis(ax, axis)?.place(names.into()))
+    }
+
     /// The name of the scale of an axis, and whether it has dates.
     fn axis_kind(&mut self, ax: usize, axis: usize) -> PyResult<(&'static str, bool)> {
         let axis = self.axis(ax, axis)?;

@@ -66,7 +66,7 @@ pub use histograms::{HistKind, HistLook};
 pub use line::{Every, Line};
 pub use mesh::Mesh;
 pub use patch::Patch;
-pub use patches::{Patches, Pointer};
+pub use patches::{Half, Patches, Pointer};
 pub use pie::{Pie, PieLabels, Shadow, Wedge, WedgeWords};
 pub use scale::{Shaded, Shades};
 pub use scatter::Scatter;

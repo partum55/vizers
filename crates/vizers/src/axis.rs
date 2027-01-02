@@ -212,7 +212,7 @@ impl Axis {
     }
 
     /// Where data is on it, with names put on it. Dates make it an axis of dates.
-    pub(crate) fn place(&mut self, data: Data) -> Vec<f64> {
+    pub fn place(&mut self, data: Data) -> Vec<f64> {
         match data {
             Data::Numbers(v) => v,
             Data::Names(names) => names.iter().map(|n| self.place_of(n)).collect(),

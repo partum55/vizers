@@ -62,6 +62,13 @@ class ArtistState:
         return findobj(self, match, include_self)
 
 
+def _round(end):
+    """Whether lines end and turn round."""
+    if end not in ("round", "butt", "miter"):
+        raise NotImplementedError(f"vizers has lines that end 'round' or 'butt', not {end!r}")
+    return end == "round"
+
+
 @_alias(
     get_c="get_color", get_ds="get_drawstyle", get_ls="get_linestyle", get_lw="get_linewidth", get_ms="get_markersize",
     get_mec="get_markeredgecolor", get_mew="get_markeredgewidth", get_mfc="get_markerfacecolor",
@@ -109,8 +116,20 @@ class LineState:
 
     def set_dashes(self, seq):
         """Lengths of dashes and gaps in turn, per width of the line. None is a whole line."""
-        seq = [float(v) for v in seq]
-        self._put("dash", seq or "-")
+        self.set(dashes=seq)
+
+    def set_dash_capstyle(self, s):
+        """How dashes end. It counts for a line that has some, as `set_solid_capstyle` does for one that has none."""
+        self._end("dashed", s)
+
+    def set_solid_capstyle(self, s):
+        self._end("solid", s)
+
+    set_dash_joinstyle, set_solid_joinstyle = set_dash_capstyle, set_solid_capstyle
+
+    def _end(self, kind, end):
+        if (self._get("dash") in ("-", "solid")) == (kind == "solid"):
+            self._put("round", _round(end))
 
     def get_marker(self):
         return self._get("marker")
@@ -143,13 +162,16 @@ class LineState:
         return self._get("every")
 
     def set_markevery(self, every):
-        """Markers at every so many points, at `(first, every)`, or at the points with these numbers."""
+        """Markers at every so many points, at `(first, every)`, at a slice of them, or at the points with these numbers.
+
+        `0.1` and `(0.05, 0.1)` put them as far from each other on the page, in parts of the diagonal of the chart.
+        """
         if isinstance(every, slice):
-            if every.stop is not None:
-                raise NotImplementedError("vizers takes markevery=slice(first, None, every)")
-            every = (every.start or 0, every.step or 1)
-        elif isinstance(every, float) or many(every) and any(isinstance(v, float) for v in every):
-            raise NotImplementedError("vizers counts points for markevery: whole numbers, not parts of the chart")
+            every = (every.start, every.stop, every.step or 1)
+        elif isinstance(every, float):
+            every = (0.0, every)
+        elif isinstance(every, tuple) and len(every) == 2 and isinstance(every[1], float):
+            every = (float(every[0]), every[1])
         elif many(every):
             pair = isinstance(every, tuple) and len(every) == 2
             marked = [type(v).__name__ in ("bool", "bool_") for v in every]
