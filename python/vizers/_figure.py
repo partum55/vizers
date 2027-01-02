@@ -21,9 +21,15 @@ class Axes(*_charts.MIXINS):
 
     def __init__(self, figure, index):
         self.figure, self._index = figure, index
-        self.spines = Spines(self)
+        self._begin()
+
+    def _begin(self):
+        """What a chart has before anything is in it."""
         self._artists, self._legend = [], None
+        self._set_lim_and_transforms()
+        self.spines = Spines(self, tuple(self._gen_axes_spines()))
         self._start_axes()
+        self._take_projection()
 
     def _set(self, key, value):
         self.figure._core.set_axes(self._index, key, value)
@@ -198,7 +204,9 @@ class Axes(*_charts.MIXINS):
 
     def clear(self):
         self.figure._core.clear_axes(self._index)
-        self.__init__(self.figure, self._index)
+        for name in ("_shown", "_named"):
+            self.__dict__.pop(name, None)
+        self._begin()
 
     cla = clear
 

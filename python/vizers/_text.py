@@ -342,6 +342,25 @@ def _sample(artist):
     return core, 0, 0
 
 
+_AS_SAMPLE = {
+    "linecolor": ("color", "facecolor"),
+    "markerfacecolor": ("markerfacecolor", "facecolor", "color"),
+    "markeredgecolor": ("markeredgecolor", "edgecolor", "color"),
+}
+_AS_SAMPLE |= {"mfc": _AS_SAMPLE["markerfacecolor"], "mec": _AS_SAMPLE["markeredgecolor"]}
+
+
+def _own_colors(color, artists):
+    """A colour for each name of a legend: those of a list, or what its sample has."""
+    if not isinstance(color, str):
+        return list(color)
+    found = []
+    for artist in artists:
+        getters = [getattr(artist, f"get_{name}", None) for name in _AS_SAMPLE[color]]
+        found.append(next(get() for get in getters if get is not None))
+    return found
+
+
 def _set_legend(figure, index, artists, args, given):
     """`legend()`, `legend(labels)`, `legend(handles)` and `legend(handles, labels)`, of a chart or of a figure."""
     asked = (figure, index, artists, args, dict(given))
@@ -362,6 +381,13 @@ def _set_legend(figure, index, artists, args, given):
         names = [h.get_label() for h in handles] if labels is None else [str(v) for v in labels]
         named = [(h, n) for h, n in zip(handles, names) if n and (labels is not None or not n.startswith("_"))]
         handles = [(n, *_sample(h)) for h, n in named]
+    color, colors = given.get("labelcolor"), None
+    several = isinstance(color, (list, tuple)) and not any(isinstance(c, (int, float)) for c in color)
+    if several or isinstance(color, str) and color in _AS_SAMPLE:
+        named = (
+            [(a, a._label) for a in artists if a._label and not a._label.startswith("_")] if handles is None else named
+        )
+        colors = _own_colors(given.pop("labelcolor"), [artist for artist, _ in named])
     loc = given.pop("loc", None)
     if loc is None and "bbox_to_anchor" not in given and index is not None:
         loc = rcParams["legend.loc"]
@@ -379,6 +405,8 @@ def _set_legend(figure, index, artists, args, given):
     given.pop("fancybox", None)  # the corners of its frame are the style's
     given = {k: v for k, v in given.items() if k not in _USUAL or v != _USUAL[k]}
     options = take("legend", given, _LEGEND) | take("prop", prop, FONT)
+    if colors is not None:
+        options["colors"] = colors
     if side in ("left", "right", "upper", "lower"):
         options["outside"] = side
     if zorder is not None:

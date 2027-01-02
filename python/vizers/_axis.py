@@ -370,6 +370,21 @@ class Spine:
         self._put("at", (kind, number(at)))
         self._put("shown", True)
 
+    @classmethod
+    def linear_spine(cls, axes, spine_type, **_):
+        """The straight one at a side of a chart."""
+        if spine_type not in _SIDES:
+            raise ValueError(f"a side is one of {', '.join(map(repr, _SIDES))}, and not {spine_type!r}")
+        return cls(axes, [spine_type])
+
+    @classmethod
+    def circular_spine(cls, axes, center, radius, **_):
+        """The one around a round chart. It follows the edge of the chart, which `_gen_axes_patch` says."""
+        return cls(axes, ["polar"])
+
+    def register_axis(self, axis):
+        """Says which axis this line belongs to, which vizers knows by its side."""
+
     def set_bounds(self, low=None, high=None):
         """Where the line begins and ends, as values of its axis. Without a number an end is where the axis ends."""
         if high is None and low is not None and many(low):
@@ -397,7 +412,7 @@ class Spine:
             setter(value)
 
 
-_POLAR_SPINES = {"polar": 3}
+_POLAR_SPINES = {"polar": 3, "geo": 3}
 
 
 class Spines:
@@ -442,6 +457,9 @@ class Scaled:
     """The methods of `Axes` for its axes."""
 
     def _start_axes(self):
+        self._init_axis()
+
+    def _init_axis(self):
         self.xaxis, self.yaxis = XAxis(self), YAxis(self)
 
     def _kind_of(self, i):
@@ -1027,9 +1045,9 @@ class PolarAxes:
 
     name = "polar"
 
-    def __init__(self, figure, index):
-        figure._core.polar(index)
-        super().__init__(figure, index)
+    def _begin(self):
+        self.figure._core.polar(self._index)
+        super()._begin()
         self.spines = Spines(self, ("polar", "start", "end", "inner"))
 
     def _polar(self, key, value):

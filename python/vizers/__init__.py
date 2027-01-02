@@ -4,6 +4,9 @@ from . import (
     animation,
     art3d,
     axes,
+    axes_grid1,
+    axis,
+    axisartist,
     cbook,
     cm,
     collections,
@@ -17,7 +20,9 @@ from . import (
     mplot3d,
     patches,
     path,
+    projections,
     pyplot,
+    spines,
     style,
     ticker,
     transforms,
@@ -43,5 +48,5 @@ from .colors import color_sequences, colormaps
 from .pyplot import switch_backend as use
 
 __all__ = [
-    "Axes", "Cycler", "Figure", "RcParams", "__version__", "animation", "art3d", "axes", "cbook", "cm", "collections", "color_sequences", "colormaps", "colors", "cycler", "dates", "figure", "get_backend", "get_data_path", "gridspec", "image", "layout_engine", "lines", "mplot3d", "patches", "path", "pyplot", "rc", "rcParams", "rcParamsDefault", "rc_context", "rc_file", "rc_params_from_file", "rcdefaults", "style", "ticker", "transforms", "tri", "use",
+    "Axes", "Cycler", "Figure", "RcParams", "__version__", "animation", "art3d", "axes", "axes_grid1", "axis", "axisartist", "cbook", "cm", "collections", "color_sequences", "colormaps", "colors", "cycler", "dates", "figure", "get_backend", "get_data_path", "gridspec", "image", "layout_engine", "lines", "mplot3d", "patches", "path", "projections", "pyplot", "rc", "rcParams", "rcParamsDefault", "rc_context", "rc_file", "rc_params_from_file", "rcdefaults", "spines", "style", "ticker", "transforms", "tri", "use",
 ]  # fmt: skip

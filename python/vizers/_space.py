@@ -34,8 +34,8 @@ class Axes3D:
     decides between things at one place.
     """
 
-    def __init__(self, figure, index):
-        super().__init__(figure, index)
+    def _begin(self):
+        super()._begin()
         self.zaxis = Axis(self, 2)
         self.view_init()
 

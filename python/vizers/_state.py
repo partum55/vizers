@@ -406,9 +406,14 @@ def _own(name, doc):
     """A transform that belongs to a chart."""
 
     def get(self):
-        return Transform._of(getattr(_vizers.Transform, name)(self._index), self.figure._root)
+        own = self.__dict__.get("_ways", {}).get(name)
+        return Transform._of(getattr(_vizers.Transform, name)(self._index), self.figure._root) if own is None else own
 
-    return property(get, doc=doc)
+    def put(self, transform):
+        # For the class of a projection, which makes them in `_set_lim_and_transforms`.
+        self.__dict__.setdefault("_ways", {})[name] = transform
+
+    return property(get, put, doc=doc)
 
 
 class AxesState:

@@ -403,22 +403,43 @@ class Layout:
             raise ValueError(f"a grid of {rows} by {columns} has places 1 to {rows * columns}")
         return GridSpec(rows, columns, figure=self)[first - 1 : last]
 
-    def add_subplot(self, *args, projection=None, polar=False, sharex=None, sharey=None, label=None, **rest):
+    def add_subplot(
+        self, *args, projection=None, polar=False, axes_class=None, sharex=None, sharey=None, label=None, **rest
+    ):
         """A chart: `add_subplot(2, 3, 1)`, `add_subplot(231)`, `add_subplot(2, 3, (1, 2))` for one over two cells, or
-        `add_subplot(gs[0, :])`. With `projection="3d"` it is a chart in space. All else is set as by `ax.set(...)`."""
+        `add_subplot(gs[0, :])`. With `projection="3d"` it is a chart in space, and with `axes_class` one of this class. All
+        else is set as by `ax.set(...)`."""
+        if len(args) == 1 and hasattr(args[0], "_artists"):
+            return self._known(args[0])
         spec = self._place(args)
         index = self._core.add_cell(spec._cell, spec._grid._panel_in(self))
-        return self._new_axes(index, "polar" if polar else projection, sharex, sharey, label, rest, spec)
+        return self._new_axes(index, "polar" if polar else projection, sharex, sharey, label, rest, spec, axes_class)
 
-    def add_axes(self, rect, projection=None, polar=False, sharex=None, sharey=None, label=None, **rest):
+    def _known(self, ax):
+        """A chart that is there already: toolkits of matplotlib make it first and add it then."""
+        if ax not in self._root._charts:
+            raise NotImplementedError("vizers can't move a chart from one figure to another, or put one back")
+        return ax
+
+    def add_axes(
+        self, rect, projection=None, polar=False, axes_class=None, sharex=None, sharey=None, label=None, **rest
+    ):
         """A chart exactly at `[left, bottom, width, height]`, in parts of the figure. What is written around it lies beyond."""
+        if hasattr(rect, "_artists"):
+            return self._known(rect)
         if not many(rect) and not hasattr(rect, "bounds"):
             raise TypeError("a place is [left, bottom, width, height], in parts of the figure")
         index = self._core.add_at(_over(rect), self._panel)
-        return self._new_axes(index, "polar" if polar else projection, sharex, sharey, label, rest)
+        kind = "polar" if polar else projection
+        return self._new_axes(index, kind, sharex, sharey, label, rest, axes_class=axes_class)
 
-    def _new_axes(self, index, projection, sharex, sharey, label, rest, spec=None):
-        axes = self._kind(projection)(self, index)
+    def _new_axes(self, index, projection, sharex, sharey, label, rest, spec=None, axes_class=None):
+        if axes_class is not None and projection is not None:
+            raise ValueError("a chart has a projection or a class of its own, and not both")
+        kind = axes_class or self._kind(projection)
+        if not hasattr(kind, "_own"):
+            raise TypeError(f"axes_class is a class of vizers.axes.Axes, and not {kind!r}")
+        axes = kind(self, index, **{name: rest.pop(name) for name in kind._own if name in rest})
         axes._spec, axes._called = spec, "" if label is None else str(label)
         self._root._charts.append(axes)
         for axis, of in enumerate((sharex, sharey)):
@@ -610,6 +631,7 @@ class Placed:
     """Where a chart is, and the charts that lie over it."""
 
     _spec, _called = None, ""
+    _own = ()  # arguments of its own that a class of charts is made with
 
     def get_subplotspec(self):
         return self._spec
@@ -630,6 +652,16 @@ class Placed:
         """Takes the chart out of its grid, to `[left, bottom, width, height]` in parts of the figure."""
         self.figure._core.move_axes(self._index, _over(pos))
         self._spec = None
+
+    def set_axes_locator(self, locator):
+        """Puts the chart into cells of a divider of `vizers.axes_grid1`."""
+        if not hasattr(locator, "_put"):
+            raise NotImplementedError("vizers takes the locators of vizers.axes_grid1, and no functions of your own")
+        locator._put(self)
+        self._locator = locator
+
+    def get_axes_locator(self):
+        return getattr(self, "_locator", None)
 
     def label_outer(self, remove_inner_ticks=False):
         """Leaves the labels to the charts at the edges of the grid."""

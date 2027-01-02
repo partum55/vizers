@@ -372,5 +372,10 @@ def colorbar(
     else:
         place["artist"] = (mappable.axes._index, mappable._index)
     index = figure._core.add_bar(**place)
+    if cax is not None:
+        # Its numbers are at the side of the bar, until the chart is told otherwise.
+        near = side in ("left", "bottom")
+        shown = cax.__dict__.setdefault("_shown", [[True, False, True, False] for _ in range(3)])
+        shown[_SIDES[side] == "vertical"][:] = [near, not near] * 2
     mappable._bar = Colorbar(mappable, lambda parts: figure._core.set_bar(index, parts), side, cax, look)
     return mappable._bar
