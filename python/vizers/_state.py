@@ -658,9 +658,19 @@ def setp(obj, *args, **kwargs):
             setters[name](value)
 
 
+def _words_of(o):
+    """The words that a chart or a legend has of itself."""
+    if hasattr(o, "get_texts") and hasattr(o, "handler_map"):
+        return [*o.legend_handles, *o.get_texts(), o.get_title()]
+    if not hasattr(o, "_artists") or not hasattr(o, "get_xlabel"):
+        return []
+    words = [*o.get_xticklabels()[:1], *o.get_yticklabels()[:1], *o._own_words()]
+    return words if o._legend is None or o._legend in o._artists else [*words, o._legend]
+
+
 def findobj(o, match=None, include_self=True):
     """What is in a figure or a chart: all, those of a class, or those that a function says yes to."""
-    inside = [*getattr(o, "axes", ())] if hasattr(o, "add_subplot") else getattr(o, "_artists", [])
+    inside = [*getattr(o, "axes", ())] if hasattr(o, "add_subplot") else [*getattr(o, "_artists", []), *_words_of(o)]
     found = [f for thing in inside for f in findobj(thing, match)]
     fits = (
         match is None

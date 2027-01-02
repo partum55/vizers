@@ -92,12 +92,57 @@ class Ellipse(Patch):
     def __init__(self, xy, width, height, *, angle=0, **given):
         self._begin("ellipse", (*xy, width, height, angle), given)
 
+    def _part(i):
+        def get(self):
+            return self._shape[1][i]
+
+        def change(self, value):
+            place = list(self._shape[1])
+            place[i] = float(value)
+            self._put_outline("ellipse", place)
+
+        return property(get, change)
+
+    width, height, angle = _part(2), _part(3), _part(4)
+    get_width, set_width = (lambda self: self.width), (lambda self, width: setattr(self, "width", width))
+    get_height, set_height = (lambda self: self.height), (lambda self, height: setattr(self, "height", height))
+    get_angle, set_angle = (lambda self: self.angle), (lambda self, angle: setattr(self, "angle", angle))
+
+    def get_center(self):
+        """Where its middle is."""
+        return tuple(self._shape[1][:2])
+
+    def set_center(self, xy):
+        self._put_outline("ellipse", (*xy, *self._shape[1][2:]))
+
+    center = property(get_center, set_center)
+
+    def _ends(self, x, y):
+        turn = math.radians(self.angle)
+        dx, dy = x * math.cos(turn) - y * math.sin(turn), x * math.sin(turn) + y * math.cos(turn)
+        at, up = self.center
+        return [(at + dx, up + dy), (at - dx, up - dy)]
+
+    def get_vertices(self):
+        """The ends of its longer axis: first the one that is at the right or at the top before it is turned."""
+        return self._ends(self.width / 2, 0) if self.width >= self.height else self._ends(0, self.height / 2)
+
+    def get_co_vertices(self):
+        """The ends of its shorter axis."""
+        return self._ends(0, self.height / 2) if self.width >= self.height else self._ends(self.width / 2, 0)
+
 
 class Circle(Ellipse):
     """Round where a unit is as long both ways, as `ax.set_aspect("equal")` makes it."""
 
     def __init__(self, xy, radius=5, **given):
         super().__init__(xy, 2 * radius, 2 * radius, **given)
+
+    def set_radius(self, radius):
+        self._put_outline("ellipse", (*self.center, 2 * radius, 2 * radius, self.angle))
+
+    radius = property(lambda self: self.width / 2, set_radius)
+    get_radius = lambda self: self.radius
 
 
 class Arc(Patch):

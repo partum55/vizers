@@ -17,7 +17,7 @@ use skrifa::{FontRef, GlyphId, MetadataProvider};
 
 use crate::color::Color;
 use crate::error::Result;
-use crate::geom::{Path, Point, Step};
+use crate::geom::{Path, Point, Rect, Step};
 use crate::scene::Shape;
 use glyphs::Kind;
 use parse::Piece;
@@ -347,25 +347,58 @@ fn join(all: &mut Shaped, (path, width, spelled): Shaped) {
     all.1 += width;
 }
 
-/// Words with each letter in the first font that has it. What none has comes from the signs of formulas, if it is there.
+/// What none of the fonts has: a sign of formulas, or nothing at all.
+const SIGN: usize = usize::MAX;
+const NONE: usize = usize::MAX - 1;
+
+/// What is drawn in place of a letter that no font has: an empty box.
+fn unknown(size: f64) -> (Path, f64) {
+    let side = |x: f64, y: f64, w: f64, h: f64| {
+        Path::rect(Rect::new(x * size, -y * size, w * size, h * size))
+    };
+    let mut path = side(0.08, 0.72, 0.44, 0.05);
+    for more in [
+        side(0.08, 0.05, 0.44, 0.05),
+        side(0.08, 0.67, 0.05, 0.62),
+        side(0.47, 0.67, 0.05, 0.62),
+    ] {
+        path.extend(more);
+    }
+    (path, 0.6 * size)
+}
+
+/// Words with each letter in the first font that has it. What none has comes from the signs of formulas, if it is there, or from
+/// a font of the computer.
 fn spell_run(text: &str, size: f64, cut: Cut) -> Shaped {
     let of_run = |(path, width, letters): (Path, f64, Option<Letters>)| {
         let letters = letters.into_iter().collect();
         let rest = Path::new();
         (path, width, Spelled { letters, rest })
     };
-    let faces = cut.family.faces(cut.weight, cut.italic);
+    let mut faces = cut.family.faces(cut.weight, cut.italic);
     if text.chars().all(|c| faces[0].has(c)) {
         return of_run(shape_run(text, size, faces[0]));
     }
-    // The number of the font; one beyond them for the signs of formulas.
-    let font = |c: char| -> usize {
-        let found = faces.iter().position(|f| f.has(c));
-        found.unwrap_or(if glyphs::has(Kind::Sans, c) {
-            faces.len()
-        } else {
-            0
-        })
+    // The number of the font.
+    let mut font = |c: char| -> usize {
+        if let Some(i) = faces.iter().position(|f| f.has(c)) {
+            return i;
+        }
+        // What is not seen anyway, such as what asks for a letter in colour.
+        if c.is_whitespace()
+            || c.is_control()
+            || matches!(c, '\u{200b}'..='\u{200f}' | '\u{fe00}'..='\u{fe0f}')
+        {
+            return 0;
+        }
+        if glyphs::has(Kind::Sans, c) {
+            return SIGN;
+        }
+        let Some(face) = Face::lent(c, cut.weight.is_bold()) else {
+            return NONE;
+        };
+        faces.push(face);
+        faces.len() - 1
     };
     let mut all = Shaped::default();
     let chars: Vec<(char, usize)> = text.chars().map(|c| (c, font(c))).collect();
@@ -375,13 +408,18 @@ fn spell_run(text: &str, size: f64, cut: Cut) -> Shaped {
             join(&mut all, of_run(shape_run(&words, size, face)));
             continue;
         }
-        for (c, _) in run {
-            let glyph = glyphs::sign(Kind::Sans, *c, size, cut.weight.is_bold());
-            let spelled = Spelled {
-                letters: unseen(c.encode_utf8(&mut [0; 4]), glyph.width, size, cut),
-                rest: glyph.path.clone(),
+        for (c, from) in run {
+            let (path, width) = if *from == SIGN {
+                let glyph = glyphs::sign(Kind::Sans, *c, size, cut.weight.is_bold());
+                (glyph.path, glyph.width)
+            } else {
+                unknown(size)
             };
-            join(&mut all, (glyph.path, glyph.width, spelled));
+            let spelled = Spelled {
+                letters: unseen(c.encode_utf8(&mut [0; 4]), width, size, cut),
+                rest: path.clone(),
+            };
+            join(&mut all, (path, width, spelled));
         }
     }
     all

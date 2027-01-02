@@ -199,7 +199,9 @@ class Line2D(LineState, Artist):
             get = getattr(other, f"get_{name}", None) or getattr(other, f"get_{of}", None)
             if get is not None:
                 found = get()
-                if hasattr(found, "tolist") and name != "linestyle":
+                if name == "linestyle" and isinstance(found, list):  # of a collection
+                    found = "-" if found[0][1] is None else found[0]
+                elif hasattr(found, "tolist"):
                     found = found.tolist()
                     found = found[0] if found else None
                 if found is not None:

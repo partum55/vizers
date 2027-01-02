@@ -5,6 +5,7 @@
 //! for another font by its name gets that of the computer.
 
 use std::cmp::Ordering;
+use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
 use std::path::{Path as File, PathBuf};
@@ -79,6 +80,26 @@ impl Face {
 
     pub fn has(&self, c: char) -> bool {
         self.glyph(c).is_some()
+    }
+
+    /// A font of the computer for a letter that the fonts of some words lack, or `None` if it has none that draws it.
+    pub(super) fn lent(c: char, bold: bool) -> Option<&'static Self> {
+        static LENT: Mutex<BTreeMap<(char, bool), Option<&'static Face>>> =
+            Mutex::new(BTreeMap::new());
+        let mut lent = LENT.lock().unwrap_or_else(|e| e.into_inner());
+        *lent.entry((c, bold)).or_insert_with(|| {
+            let mut fonts = system::with(c);
+            if let Some(first) = fonts.first().map(|f| f.about.family.clone()) {
+                // The bold cut of the same font, if there is one.
+                fonts.sort_by_key(|f| (f.about.family != first, f.about.weight.is_bold() != bold));
+            }
+            fonts.iter().find_map(|font| {
+                let face = Self::open(&Source::from(font).at).ok()?;
+                // Some have pictures of letters alone, which are not for charts.
+                let drawn = face.outline(face.glyph(c)?.to_u32());
+                (!drawn.is_empty()).then_some(face)
+            })
+        })
     }
 
     /// The font at a place. One that was read before is taken again.

@@ -142,6 +142,26 @@ class StreamplotSet:
         self.lines = self.arrows = lines
 
 
+class LineLabels:
+    """All numbers on the lines of a `contour`."""
+
+    _effects = ()
+
+    def __init__(self, lines):
+        self._lines = lines
+
+    def set(self, *, path_effects):
+        self.set_path_effects(path_effects)
+
+    def set_path_effects(self, path_effects):
+        """What is drawn of them besides or in place of them: see `vizers.patheffects`."""
+        self._effects = list(path_effects or ())
+        self._lines._put("label_effects", self._effects)
+
+    def get_path_effects(self):
+        return list(self._effects)
+
+
 _FORMATS = "a format is '%.1f', '{:.1f}', a dict of words by level, or a function"
 
 
@@ -297,14 +317,16 @@ class Fields:
             look["dashes"] = [look["dashes"]]
         return self._add(QuadContourSet, make(), look)
 
-    def clabel(self, CS, levels=None, *, fontsize=None, fmt=None, inline=True, **rest):
-        """Writes the numbers on contour lines, where a line is long enough and not too bent."""
+    def clabel(self, CS, levels=None, *, fontsize=None, fmt=None, inline=True, use_clabeltext=False, **rest):
+        """Writes the numbers on contour lines, where a line is long enough and not too bent. They turn with the lines, as
+        `use_clabeltext` asks for too. Gives a list of one thing that stands for all of them."""
         only("clabel", rest)
         if not inline:
             raise NotImplementedError("vizers always breaks the line under its number")
         shown = CS.levels if levels is None else numbers(levels)
         size = None if fontsize is None else float(fontsize)
         CS._put("line_labels", (size, [] if levels is None else shown.tolist(), _words(fmt, shown.tolist())))
+        return [LineLabels(CS)]
 
     def _vectors(self, args, scattered, gridded):
         """Gives `U, V`, or `X, Y, U, V`, to the core. With the number of what it made come the numbers for the colours."""

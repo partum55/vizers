@@ -6,6 +6,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+use skrifa::raw::tables::cmap::Cmap;
 use skrifa::raw::tables::name::Name;
 use skrifa::raw::tables::os2::{Os2, SelectionFlags};
 use skrifa::raw::types::NameId;
@@ -113,6 +114,41 @@ pub fn fonts() -> &'static [Listed] {
     })
 }
 
+/// The fonts of the computer that have a letter: first those that are made for signs, then others without serifs.
+pub fn with(c: char) -> Vec<Listed> {
+    const SIGNS: [&str; 8] = [
+        "Segoe UI Symbol",
+        "Apple Symbols",
+        "DejaVu Sans",
+        "Noto Sans Symbols",
+        "Noto Sans Symbols2",
+        "Noto Sans Symbols 2",
+        "Noto Sans CJK SC",
+        "Arial Unicode MS",
+    ];
+    let mut found: Vec<&Listed> = fonts()
+        .iter()
+        .filter(|f| !f.about.italic && has(f, c).unwrap_or(false))
+        .collect();
+    found.sort_by_key(|f| {
+        let family = f.about.family.as_str();
+        let place = SIGNS.iter().position(|name| *name == family);
+        // Fonts of dots, which have a letter for everything, go last.
+        let dots = family.starts_with("Unifont") || family.contains("LastResort");
+        (dots, place.unwrap_or(SIGNS.len()), f.about.serifs)
+    });
+    found.into_iter().cloned().collect()
+}
+
+/// Whether a font has a letter. Only its table of letters is read.
+fn has(font: &Listed, c: char) -> Option<bool> {
+    let mut file = File::open(&font.file).ok()?;
+    let start = starts(&mut file).get(font.index as usize).copied()?;
+    let table = table(&mut file, start, b"cmap")?;
+    let letters = Cmap::read(table.as_slice().into()).ok()?;
+    Some(letters.map_codepoint(c).is_some())
+}
+
 fn folders() -> Vec<PathBuf> {
     let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
     let home = || var("HOME").unwrap_or_default();
@@ -162,39 +198,45 @@ fn listed(path: &Path) -> Vec<Listed> {
     let Ok(mut file) = File::open(path) else {
         return Vec::new();
     };
-    let starts = match part(&mut file, 0, 12) {
+    let fonts = starts(&mut file)
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, start)| {
+            let about = named(&mut file, start)?;
+            Some(Listed {
+                about,
+                file: path.into(),
+                index: i as u32,
+            })
+        });
+    fonts.collect()
+}
+
+/// Where the fonts of a file begin.
+fn starts(file: &mut File) -> Vec<u32> {
+    match part(file, 0, 12) {
         Some(head) if head.starts_with(b"ttcf") => {
             let count = long(&head, 8).min(64);
-            let table = part(&mut file, 12, 4 * count as usize).unwrap_or_default();
+            let table = part(file, 12, 4 * count as usize).unwrap_or_default();
             (0..table.len() / 4).map(|i| long(&table, 4 * i)).collect()
         }
         Some(_) => vec![0],
         None => Vec::new(),
-    };
-    let fonts = starts.into_iter().enumerate().filter_map(|(i, start)| {
-        let about = named(&mut file, start)?;
-        Some(Listed {
-            about,
-            file: path.into(),
-            index: i as u32,
-        })
-    });
-    fonts.collect()
+    }
 }
 
-fn named(file: &mut File, start: u32) -> Option<About> {
+/// A table of a font that begins there.
+fn table(file: &mut File, start: u32, tag: &[u8]) -> Option<Vec<u8>> {
     let head = part(file, start.into(), 12)?;
     let count = usize::from(u16::from_be_bytes([head[4], head[5]]));
     let list = part(file, u64::from(start) + 12, 16 * count)?;
-    let mut table = |tag: &[u8]| {
-        let row = list
-            .as_chunks::<16>()
-            .0
-            .iter()
-            .find(|row| row.starts_with(tag))?;
-        part(file, long(row, 8).into(), long(row, 12) as usize)
-    };
-    let (names, os2) = (table(b"name")?, table(b"OS/2"));
+    let (rows, _) = list.as_chunks::<16>();
+    let row = rows.iter().find(|row| row.starts_with(tag))?;
+    part(file, long(row, 8).into(), long(row, 12) as usize)
+}
+
+fn named(file: &mut File, start: u32) -> Option<About> {
+    let (names, os2) = (table(file, start, b"name")?, table(file, start, b"OS/2"));
     let os2 = os2.as_deref().and_then(|t| Os2::read(t.into()).ok());
     told(&Name::read(names.as_slice().into()).ok()?, os2.as_ref())
 }
@@ -205,7 +247,7 @@ fn long(data: &[u8], at: usize) -> u32 {
 }
 
 fn part(file: &mut File, start: u64, length: usize) -> Option<Vec<u8>> {
-    // A table of names is never this large, and a broken file may say anything.
+    // A table of names or of letters is never this large, and a broken file may say anything.
     if length > 4 << 20 {
         return None;
     }

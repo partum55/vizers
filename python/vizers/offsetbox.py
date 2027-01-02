@@ -8,7 +8,7 @@ from ._artist import Artist, _setter, take
 from ._data import numbers
 from ._fields import AxesImage
 from ._settings import rcParams
-from ._text import Text, _arrow_look, _ground, _one_name, points_of
+from ._text import Text, _arrow_look, _ground, _one_name, _spot, points_of
 from .image import bytes_of, rows_of_numbers
 from .transforms import Bbox, BboxBase, IdentityTransform, TransformedBbox
 
@@ -424,8 +424,8 @@ class AnnotationBbox(_Seated):
 
     def _make(self, axes):
         self._dressed(axes, 0.0)
-        about = (*axes._point(*self.xy), 0.0, *_ground(self.xycoords, axes))
-        at = (*axes._point(*self.xybox), 0.0, *_ground(self.boxcoords, axes))
+        about = _spot(axes, self.xy, self.xycoords)
+        at = _spot(axes, self.xybox, self.boxcoords)
         return axes.figure._core.nest_at(axes._index, self._children[0]._tree(axes), at, self._box_alignment, about)
 
 

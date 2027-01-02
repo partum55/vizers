@@ -8,7 +8,7 @@ from ._artist import Artist, BarContainer, Line2D, PathCollection, ScalarMappabl
 from ._axis import Spines
 from ._data import flat, numbers, parse_format, values
 from ._settings import rcParams
-from ._state import _DRAWN
+from ._state import _DRAWN, findobj
 from ._stats import _bar_errors
 
 
@@ -461,6 +461,10 @@ class Figure(*_charts.FIGURE_MIXINS):
     def _repr_png_(self):
         # Notebooks are light or dark, so the figure brings its own slide.
         return self._ready().file("png", background="paper")
+
+    def findobj(self, match=None, include_self=True):
+        """What is in it: all, those of a class, or those that a function says yes to."""
+        return findobj(self, match, include_self)
 
     def _ready(self):
         """Has artists with a `draw` of their own say what they draw. Gives the core, which draws the rest."""

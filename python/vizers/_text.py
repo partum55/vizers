@@ -1,13 +1,14 @@
 """What is written in a chart and on a figure: titles, names of axes, legends, text and annotations."""
 
-import copy
+import math
 import warnings
 from types import SimpleNamespace
 
 from . import _vizers
-from ._artist import Artist, Line2D, _setter, take
+from ._artist import Artist, Line2D, _setter, only, take
 from ._settings import rcParams
 from ._state import PLACING, Moved
+from .patheffects import Normal, SimplePatchShadow
 from .transforms import Bbox, BboxBase, Transform, TransformedBbox, as_transform
 
 # What can be asked of letters, by the names of the core.
@@ -316,11 +317,10 @@ class Annotation(Text):
             self._asked = self._asked | {"arrowprops": arrowprops}
 
     def _make(self, axes):
-        ground = _ground(self._grounds[0], axes)
-        place = (*axes._point(*self._about), 0.0, *ground)
+        place = _spot(axes, self._about, self._grounds[0])
         at = None
         if not self._beside:
-            at = (*axes._point(*self._at), 0.0, *_ground(self._grounds[1], axes))
+            at = _spot(axes, self._at, self._grounds[1])
         elif {"across", "up"} & self._waiting.keys() and "arrow" not in self._waiting:
             at = place  # asked to stand on the point itself
         return axes.figure._core.text(axes._index, self._text, place, at, True)
@@ -432,7 +432,7 @@ _LEGEND = {
 
 
 # What is so by itself: to ask for it is no mistake.
-_USUAL = {"shadow": False, "numpoints": 1, "scatterpoints": 1, "markerscale": 1, "mode": None, "draggable": False}
+_USUAL = {"numpoints": 1, "scatterpoints": 1, "markerscale": 1, "mode": None, "draggable": False}
 
 
 class _Frame:
@@ -453,6 +453,12 @@ class _Frame:
 
     def set_alpha(self, alpha):
         self._legend._again(framealpha=alpha)
+
+    def set_path_effects(self, path_effects):
+        self._legend._again(path_effects=list(path_effects or ()))
+
+    def set_boxstyle(self, boxstyle=None, **how):
+        raise NotImplementedError("the corners of a legend are those of the style")
 
 
 class Legend:
@@ -621,10 +627,18 @@ def _set_legend(figure, index, artists, args, given, legend=None):
         loc = loc.removeprefix("outside ")  # a legend of the figure always has room of its own
     given.pop("bbox_transform", None) if given.get("bbox_to_anchor") is None else None
     prop = given.pop("prop", None) or {}
+    shadow = given.pop("shadow", None)
     given.pop("fancybox", None)  # the corners of its frame are the style's
     given = {k: v for k, v in given.items() if k not in _USUAL or v != _USUAL[k]}
     prop = _one_name(prop if isinstance(prop, dict) else {"font": prop})
     options = take("legend", given, _LEGEND) | take("prop", prop, FONT)
+    if shadow:
+        how = {} if shadow is True else dict(shadow)
+        color = how.pop("color", how.pop("facecolor", how.pop("fc", "black")))
+        offset = float(how.pop("ox", 2)), float(how.pop("oy", -2))
+        drop = SimplePatchShadow(offset, color, float(how.pop("alpha", 0.25)))
+        only("the shadow of a legend", how)
+        options["effects"] = [drop, Normal(), *options.get("effects", ())]
     if "anchor" in options:
         options["anchor"] = [float(v) for v in options["anchor"]]
         loc = "upper left" if loc in (None, "best", 0) else loc
@@ -682,6 +696,16 @@ def _ground(coordinates, axes=None):
     return way, way
 
 
+def _spot(axes, xy, coordinates):
+    """A place for the core: its numbers, and what they mean."""
+    if coordinates == "polar":  # an angle and a distance about the zero of the data
+        angle, far = map(float, xy)
+        if hasattr(axes, "set_rmax"):
+            return angle, far, 0.0, "data", "data"
+        xy, coordinates = (far * math.cos(angle), far * math.sin(angle)), "data"
+    return *axes._point(*xy), 0.0, *_ground(coordinates, axes)
+
+
 class Writing:
     """The methods of `Axes` that write something."""
 
@@ -694,6 +718,11 @@ class Writing:
         name.set_text(words)
         name.set(**_one_name(fontdict or {}) | _one_name(given))
         return name
+
+    def _own_words(self):
+        """The title and the names of the axes, those that there are."""
+        found = [Words(self.figure, which, self._index) for which in ("title", "xlabel", "ylabel")]
+        return [words for words in found if words.get_text()]
 
     def set_title(self, label, fontdict=None, loc=None, pad=None, **given):
         """The title, above the chart: at its left, unless `loc` or the style says another side."""
