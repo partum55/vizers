@@ -19,6 +19,7 @@ use crate::axes::{Align, Axes, Site};
 use crate::axis::Mark;
 use crate::backend::Image;
 use crate::color::{Color, Paint};
+use crate::effects;
 use crate::figure::{Figure, Pasted};
 use crate::geom::{Path, Point, Rect, Step};
 use crate::hatch::Hatch;
@@ -358,19 +359,25 @@ fn draw_head(head: &Head, figure: &Figure, charts: &[Chart], style: &Style, out:
     }
     let words = head.words(figure, style);
     let color = words.title_font.paint(style.ink, style);
+    let drawn = out.len();
     write_lines(out, &head.title, outer, outer.y, words.title_align, color);
+    effects::over(out, drawn, &words.title_font.effects);
     if let Some(label) = &head.labels[0] {
         let at = Point::new(
             inner.x + inner.w / 2.0,
             head.under - 0.25 * size - label.fall,
         );
         let color = words.label_fonts[0].paint(style.muted, style);
+        let drawn = out.len();
         write(out, label, at, 0.5, color);
+        effects::over(out, drawn, &words.label_fonts[0].effects);
     }
     if let Some(label) = &head.labels[1] {
         let at = Point::new(head.beside + label.rise, inner.y + inner.h / 2.0);
         let color = words.label_fonts[1].paint(style.muted, style);
+        let drawn = out.len();
         write_turned(out, label, at, 0.5, color, 90.0);
+        effects::over(out, drawn, &words.label_fonts[1].effects);
     }
     let first = figure
         .axes
@@ -583,19 +590,24 @@ pub struct MarkerLook {
     pub path: Path,
     pub fill: Option<Color>,
     pub stroke: Option<Stroke>,
+    /// The other half of one that has two, and what is in it.
+    pub other: Option<(Path, Option<Color>)>,
 }
 
 impl MarkerLook {
-    /// It at these places.
-    pub fn at(&self, places: Vec<Point>) -> Shape {
-        let Self { path, fill, stroke } = self.clone();
-        Shape {
-            path,
-            at: places,
+    /// It at these places: one shape, or one for each half.
+    pub fn at(&self, places: Vec<Point>) -> Vec<Shape> {
+        let of = |path: &Path, fill: Option<Color>| Shape {
+            path: path.clone(),
+            at: places.clone(),
             fill,
-            stroke: stroke.filter(|s| s.width > 0.0),
+            stroke: self.stroke.clone().filter(|s| s.width > 0.0),
             ..Shape::default()
-        }
+        };
+        let other = self.other.as_ref().map(|(path, fill)| of(path, *fill));
+        std::iter::once(of(&self.path, self.fill))
+            .chain(other)
+            .collect()
     }
 }
 
@@ -717,8 +729,22 @@ impl Chart<'_> {
         self.whole.box_of(Some(chart), artist)
     }
 
-    /// An artist through its transform, and cut to what it was told to end at.
+    /// An artist through its transform, cut to what it was told to end at, and with its effects.
     fn draw_one(&self, artist: &dyn Artist, marks: &mut Marks) {
+        let before = marks.flat.len();
+        self.draw_cut(artist, marks);
+        let plain = |(_, shape): &(f64, Shape)| artist.effects_on(shape).is_empty();
+        if !marks.flat[before..].iter().all(plain) {
+            let own = marks.flat.split_off(before);
+            let all = own.into_iter().flat_map(|(key, shape)| {
+                let layers = effects::layers(artist.effects_on(&shape), shape);
+                layers.into_iter().map(move |layer| (key, layer))
+            });
+            marks.flat.extend(all);
+        }
+    }
+
+    fn draw_cut(&self, artist: &dyn Artist, marks: &mut Marks) {
         let (common, boxes) = (artist.common(), |of, i| self.box_of(of, i));
         let before = marks.flat.len();
         match self
@@ -868,6 +894,18 @@ impl Chart<'_> {
         Some(path)
     }
 
+    /// The look of the grid lines of an axis, where the style has them in this colour and so many times as wide.
+    pub(super) fn grid_line(&self, axis: usize, color: Color, times: f64) -> Option<Stroke> {
+        let pen = &self.ax.axis(axis).grid_pen;
+        let dash = pen.dash.as_ref().unwrap_or(&self.style.grid_dash);
+        let width = pen.width.unwrap_or(times * self.style.grid_width);
+        let line = Stroke {
+            dash: dash.lengths(width),
+            ..Stroke::solid(pen.paint(color), width)
+        };
+        (width > 0.0 && *dash != Dash::None).then_some(line)
+    }
+
     fn grid(&self, out: &mut Vec<Shape>) {
         let r = self.rect;
         // Lines across help to read heights. Lines up are for points, where both coordinates matter.
@@ -891,14 +929,13 @@ impl Chart<'_> {
             // A style without a grid still has a colour for one that is asked for.
             let forced = axis.grid == Some(true) || axis.minor_grid;
             let faint = forced.then(|| self.style.muted.fade(0.2));
-            let Some(color) = self.style.grid.or(faint) else {
+            let Some(color) = self.style.grid.or(faint).or(axis.grid_pen.color) else {
                 continue;
             };
             let rows = [
                 (&self.m.minor[i], axis.minor_grid, 0.5),
                 (&self.m.ticks[i], wanted[i], 1.0),
             ];
-            let dash = &self.style.grid_dash;
             for (ticks, wanted, width) in rows {
                 let mut path = Path::new();
                 for t in ticks.iter().filter(|_| wanted) {
@@ -910,14 +947,10 @@ impl Chart<'_> {
                         Path::segment(Point::new(r.x, y), Point::new(r.right(), y))
                     });
                 }
-                let width = width * self.style.grid_width;
-                if !path.is_empty() && width > 0.0 && *dash != Dash::None {
-                    let line = Stroke {
-                        dash: dash.lengths(width),
-                        ..Stroke::solid(color, width)
-                    };
-                    out.push(Shape::stroked(path, line));
-                }
+                let drawn = out.len();
+                let line = self.grid_line(i, color, width);
+                out.extend(line.filter(|_| !path.is_empty()).map(|l| Shape::stroked(path, l)));
+                effects::over(out, drawn, &axis.grid_effects);
             }
         }
     }
@@ -1059,23 +1092,26 @@ impl Chart<'_> {
     }
 
     /// A marker with a thin edge in the colour of the slide, which parts it from its neighbours.
-    pub fn marker(&self, marker: Marker, size: f64, color: Color) -> MarkerLook {
+    pub fn marker(&self, marker: &Marker, size: f64, color: Color) -> MarkerLook {
         let path = marker.path(size);
         if marker.is_lines() {
             return MarkerLook {
                 path,
                 fill: None,
-                stroke: Some(Stroke::solid(color, 1.6)),
+                stroke: Some(marker.stroke(color, 1.6)),
+                other: None,
             };
         }
-        let halo = Stroke::solid(
-            self.behind().fade(f64::from(color.a) / 255.0),
-            self.style.halo,
-        );
+        let behind = self.behind().fade(f64::from(color.a) / 255.0);
+        let (words, other) = match marker {
+            Marker::Own(sign) => (sign.is_words(), sign.other(size)),
+            _ => (false, None),
+        };
         MarkerLook {
             path,
             fill: Some(color),
-            stroke: Some(halo),
+            stroke: (!words).then(|| marker.stroke(behind, self.style.halo)),
+            other: other.map(|path| (path, None)),
         }
     }
 
@@ -1083,7 +1119,7 @@ impl Chart<'_> {
     pub fn marker_as(
         &self,
         as_asked: &MarkerStyle,
-        marker: Marker,
+        marker: &Marker,
         size: f64,
         color: Color,
     ) -> MarkerLook {
@@ -1099,7 +1135,7 @@ impl Chart<'_> {
         let width = as_asked.edge_width;
         if marker.is_lines() {
             let color = as_asked.edge.map_or(color, paint);
-            look.stroke = Some(Stroke::solid(color, width.unwrap_or(1.6)));
+            look.stroke = Some(marker.stroke(color, width.unwrap_or(1.6)));
             return look;
         }
         if let Some(fill) = as_asked.fill {
@@ -1112,7 +1148,7 @@ impl Chart<'_> {
         let hidden = look.fill.is_none_or(|c| c.a == 0) || as_asked.fill.is_some();
         if as_asked.edge.is_some() || width.is_some() || hidden {
             let color = as_asked.edge.map_or(color, paint);
-            look.stroke = Some(Stroke::solid(color, width.unwrap_or(1.2)));
+            look.stroke = Some(marker.stroke(color, width.unwrap_or(1.2)));
         }
         look
     }
@@ -1122,7 +1158,9 @@ impl Chart<'_> {
         if !self.space.is_flat() {
             places.into_iter().for_each(|p| marks.marker(p, look));
         } else if let Some(&(_, key)) = places.first() {
-            marks.push(key, look.at(places.into_iter().map(|p| p.0).collect()));
+            for shape in look.at(places.into_iter().map(|p| p.0).collect()) {
+                marks.push(key, shape);
+            }
         }
     }
 
@@ -1178,13 +1216,12 @@ impl Chart<'_> {
             _ => {}
         }
 
-        let color = self
-            .ax
-            .title_font
-            .over(&style.fonts.title)
-            .paint(style.ink, style);
+        let font = self.ax.title_font.over(&style.fonts.title);
+        let color = font.paint(style.ink, style);
         let align = self.ax.title_align.unwrap_or(style.title_align);
+        let drawn = out.len();
         write_lines(out, &m.title, r, m.title_top, align, color);
+        effects::over(out, drawn, &font.effects);
         let all = &self.figure.axes;
         if let (Some(block), Some(legend)) = (
             &m.legend,

@@ -3,6 +3,7 @@
 use crate::artists::Artist;
 use crate::axes::Corner;
 use crate::color::Color;
+use crate::effects::Effect;
 use crate::font::Font;
 
 /// The names of the series.
@@ -13,6 +14,8 @@ pub struct Legend {
     /// Where that corner of the legend goes, in parts of the chart: across and up from its left lower corner. Beyond 0 and 1
     /// it is outside, and has room made for it.
     pub anchor: Option<[f64; 2]>,
+    /// What is drawn of its frame besides or in place of it.
+    pub effects: Vec<Effect>,
     /// In how many columns the names stand; by itself one inside a chart, and as many as fit above it.
     pub columns: Option<usize>,
     /// What is named, and how. `None` is everything that has a name.

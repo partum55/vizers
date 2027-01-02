@@ -1,6 +1,7 @@
 //! Arrows from one point of the page to another: how they bend, and what is at their ends.
 
 use crate::color::{Color, Paint};
+use crate::effects::Effect;
 use crate::error::{Error, Result};
 use crate::geom::{Path, Point, Rect, Step};
 use crate::scene::{Shape, Stroke};
@@ -24,6 +25,8 @@ pub struct Arrow {
     pub alpha: f64,
     /// What the lengths of the heads are parts of, in points; `None` is the size of the text.
     pub size: Option<f64>,
+    /// What is drawn of it besides or in place of it.
+    pub effects: Vec<Effect>,
 }
 
 /// What an arrow is drawn as.
@@ -81,6 +84,7 @@ impl Default for Arrow {
             dash: Dash::Solid,
             alpha: 1.0,
             size: None,
+            effects: Vec::new(),
         }
     }
 }

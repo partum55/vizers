@@ -390,10 +390,10 @@ impl Artist for Violins {
             if let Some(line) = stroke(ViolinPart::Mean, cut, 1.4).filter(|_| self.mean)
                 && let Some((p, _)) = row.place(chart, at, s.mean, key)
             {
-                let mut look = chart.marker(Marker::Diamond, 0.9 * chart.style.marker_size, area);
+                let mut look = chart.marker(&Marker::Diamond, 0.9 * chart.style.marker_size, area);
                 look.fill = Some(area);
                 look.stroke = Some(line);
-                push(look.at(vec![Point::new(p.x, p.y)]));
+                look.at(vec![Point::new(p.x, p.y)]).into_iter().for_each(&mut push);
             }
         }
     }

@@ -3,6 +3,7 @@
 use super::draw::{Chart, write};
 use crate::artists::{Artist, ink_on};
 use crate::axes::{Align, Axes};
+use crate::effects;
 use crate::figure::Figure;
 use crate::geom::{Path, Point, Rect};
 use crate::legend::{Legend, Sample, Spacing};
@@ -253,6 +254,7 @@ impl Block {
                 .opacity
                 .or(usual.opacity)
                 .unwrap_or(if own.is_some() { 1.0 } else { 0.85 });
+            let drawn = out.len();
             out.push(Shape {
                 stroke: edge.map(|c| Stroke {
                     round: true,
@@ -263,6 +265,7 @@ impl Block {
                     fill.fade(opacity),
                 )
             });
+            effects::over(out, drawn, &legend.effects);
         }
         if let Some((line, from)) = &self.title {
             let color = legend
@@ -284,7 +287,9 @@ impl Block {
             let middle = p.y - entry.line.middle();
             if let Some(artist) = artist(&entry.sample, chart.ax, all) {
                 let area = Rect::new(p.x, middle - high / 2.0, entry.handle, high);
+                let drawn = out.len();
                 artist.sample(chart, area, out);
+                effects::over(out, drawn, &artist.common().effects);
             }
             let color = legend.font.over(&style.fonts.legend).paint(ink, style);
             let from = Point::new(p.x + entry.handle + self.beside, p.y);

@@ -142,6 +142,13 @@ class ArtistState(Moved):
 
     zorder = property(get_zorder, lambda self, zorder: self.set_zorder(zorder))
 
+    def get_path_effects(self):
+        """What is drawn of it besides or in place of it: see `vizers.patheffects`."""
+        return list(getattr(self, "_effects", ()))
+
+    def set_path_effects(self, path_effects):
+        self.set(path_effects=list(path_effects or ()))
+
     def remove(self):
         """Takes it out of its chart, for good."""
         self._get("visible")  # says so if it is in none
@@ -183,8 +190,11 @@ class LineState:
         "o": "circle", ".": "point", ",": "point", "s": "square", "D": "diamond", "d": "thin diamond", "^": "triangle up",
         "v": "triangle down", "<": "triangle left", ">": "triangle right", "p": "pentagon", "h": "hexagon", "H": "flat hexagon",
         "8": "octagon", "*": "star", "P": "wide plus", "X": "wide x", "+": "plus", "x": "x", "|": "upright line", "_": "line",
-        "1": "tri down", "2": "tri up", "3": "tri left", "4": "tri right", "None": "nothing",
+        "1": "tri down", "2": "tri up", "3": "tri left", "4": "tri right", 0: "tickleft", 1: "tickright", 2: "tickup",
+        3: "tickdown", 4: "caretleft", 5: "caretright", 6: "caretup", 7: "caretdown", 8: "caretleftbase", 9: "caretrightbase",
+        10: "caretupbase", 11: "caretdownbase", "None": "nothing",
     }  # fmt: skip
+    fillStyles = ("full", "left", "right", "bottom", "top", "none")
     filled_markers = (".", "o", "v", "^", "<", ">", "8", "s", "p", "*", "h", "H", "D", "d", "P", "X")
 
     def get_color(self):
@@ -212,7 +222,41 @@ class LineState:
         self._put("dash", seq or "-")
 
     def get_marker(self):
-        return self._get("marker")
+        found = self._get("marker")
+        return self._marker if found == "own" else found
+
+    def get_fillstyle(self):
+        """Which half of its markers is in their colour, or "full" or "none"."""
+        return getattr(self, "_fillstyle", None) or "full"
+
+    def set_fillstyle(self, fs):
+        self.set(fillstyle=fs)
+
+    def get_markerfacecoloralt(self):
+        """The colour of the other half of markers that have two."""
+        return getattr(self, "_other", "none")
+
+    def set_markerfacecoloralt(self, fc):
+        self.set(markerfacecoloralt=fc)
+
+    get_mfcalt, set_mfcalt = get_markerfacecoloralt, set_markerfacecoloralt
+
+    def _end(self, kind, usual):
+        return self.__dict__.get("_ends", {}).get(kind, usual)
+
+    def get_solid_capstyle(self):
+        """How the line ends while it is solid."""
+        return self._end("solid_cap", "round")
+
+    def get_solid_joinstyle(self):
+        return self._end("solid_join", "round")
+
+    def get_dash_capstyle(self):
+        """How its dashes end."""
+        return self._end("dashed_cap", "butt")
+
+    def get_dash_joinstyle(self):
+        return self._end("dashed_join", "round")
 
     def get_markersize(self):
         return self._get("size")

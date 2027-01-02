@@ -480,7 +480,7 @@ impl Artist for Boxes {
                 let color = out
                     .color
                     .map_or(line.color, |c| chart.color(Some(c), &self.common));
-                let look = chart.marker(self.marker.unwrap_or_default(), size, color);
+                let look = chart.marker(&self.marker.clone().unwrap_or_default(), size, color);
                 let shown = s.outliers.iter().filter(|&&v| {
                     let [x, y] = row.turn(at, v);
                     chart.shown(x, y)
@@ -514,14 +514,14 @@ impl Artist for Boxes {
                 let color = mean
                     .color
                     .map_or(line.color, |c| chart.color(Some(c), &self.common));
-                let marker = self.mean_marker.unwrap_or(Marker::Diamond);
-                let look = chart.marker_as(&self.mean_markers, marker, size, color);
+                let marker = self.mean_marker.clone().unwrap_or(Marker::Diamond);
+                let look = chart.marker_as(&self.mean_markers, &marker, size, color);
                 let place = row.place(chart, at, s.mean, key);
                 chart.markers(&look, place.into_iter().collect(), marks);
             } else {
                 // White with an edge, so that it is seen on the box and beside it.
                 let mut look = chart.marker(
-                    Marker::Diamond,
+                    &Marker::Diamond,
                     self.mean_size.unwrap_or(0.9 * chart.style.marker_size),
                     area,
                 );

@@ -4,6 +4,7 @@ use crate::axes::Axes;
 use crate::color::{Color, Paint};
 use crate::contour::{Curve, Field, Grid, log_levels, round_levels};
 use crate::data::Data;
+use crate::effects::Effect;
 use crate::error::{Error, Result};
 use crate::geom::{Path, Point, Rect};
 use crate::hatch::Hatch;
@@ -89,6 +90,8 @@ pub struct LineLabels {
     pub levels: Vec<f64>,
     /// Words in place of the numbers, one for each of the levels that have labels.
     pub words: Vec<String>,
+    /// What is drawn of them besides or in place of them.
+    pub effects: Vec<Effect>,
 }
 
 common_setters!(Contours);
@@ -831,6 +834,14 @@ impl Shaded for Contours {
 impl Artist for Contours {
     fn common(&self) -> &Common {
         &self.common
+    }
+
+    /// The numbers on the lines have their own.
+    fn effects_on(&self, shape: &Shape) -> &[Effect] {
+        match &self.labels {
+            Some(labels) if shape.text.is_some() => &labels.effects,
+            _ => &self.common.effects,
+        }
     }
 
     fn common_mut(&mut self) -> &mut Common {

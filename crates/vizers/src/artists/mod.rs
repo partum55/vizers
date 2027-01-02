@@ -83,6 +83,7 @@ pub(crate) use text::{Set, on_figure, places, set_on_figure};
 pub use violins::{Side, ViolinPart, Violins};
 
 use crate::axes::Axes;
+use crate::effects::Effect;
 use crate::error::{Error, Result};
 use crate::geom::{Path, Point, Rect};
 use crate::hatch::Hatch;
@@ -119,6 +120,11 @@ pub trait Artist: Object + Debug + Send + Sync {
 
     /// Draws it. [`Chart::place`] says where the data is, in a flat chart and in space.
     fn draw(&self, chart: &Chart, marks: &mut Marks);
+
+    /// What is drawn of one of its shapes besides or in place of it.
+    fn effects_on(&self, _shape: &Shape) -> &[Effect] {
+        &self.common().effects
+    }
 
     /// Draws a sample of it for a legend into `area`, which is as high as a capital letter.
     fn sample(&self, chart: &Chart, area: Rect, out: &mut Vec<Shape>);
@@ -271,6 +277,8 @@ pub struct Common {
     pub transform: Option<Transform>,
     /// What it is cut off at.
     pub clipping: Clipping,
+    /// The layers that are drawn of everything in it, in place of it alone.
+    pub effects: Vec<Effect>,
 }
 
 /// What an artist is cut off at.
@@ -302,6 +310,7 @@ impl Common {
             series: 0,
             transform: None,
             clipping: Clipping::default(),
+            effects: Vec::new(),
         }
     }
 

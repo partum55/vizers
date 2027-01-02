@@ -27,6 +27,7 @@ FONT = {
     "fontname": "family",
     "color": "color",
     "alpha": "alpha",
+    "path_effects": "effects",
 }
 
 
@@ -155,8 +156,48 @@ def _getter(name):
     return getter
 
 
+class _Around:
+    """The frame of words, or their arrow: shapes that go where the words do."""
+
+    def __init__(self, text, which, effects):
+        self._text, self._which, self._effects = text, which, effects
+
+    def set(self, **given):
+        """Changes its look by the names that `bbox` and `arrowprops` have."""
+        effects = given.pop("path_effects", None)
+        if given:
+            look = dict(self._text._asked.get(self._which) or {}) | given
+            self._text.set(**{self._which: look})
+        if effects is not None:
+            self.set_path_effects(effects)
+
+    update = lambda self, props: self.set(**props)
+
+    def set_path_effects(self, path_effects):
+        self._text._put(self._effects, list(path_effects or ()))
+
+    def __getattr__(self, name):
+        if name.startswith("set_"):
+            return lambda value: self.set(**{name[4:]: value})
+        if name.startswith("get_") and name[4:] in (asked := self._text._asked.get(self._which) or {}):
+            return lambda: asked[name[4:]]
+        raise AttributeError(f"the {self._which} of words has no {name!r}")
+
+
 class Text(_Fonts, Artist):
     """Words at a place of a chart."""
+
+    @property
+    def arrow_patch(self):
+        """The arrow, if it has one."""
+        return _Around(self, "arrowprops", "arrow_effects") if self._asked.get("arrowprops") is not None else None
+
+    def get_bbox_patch(self):
+        """The frame, if it has one."""
+        return _Around(self, "bbox", "panel_effects") if self._asked.get("bbox") is not None else None
+
+    def set_bbox(self, rectprops):
+        self.set(bbox=rectprops)
 
     _keys = {
         **Artist._keys,
@@ -285,6 +326,7 @@ _LEGEND = {
     "handlelength": "sample",
     "handletextpad": "beside",
     "borderpad": "around",
+    "path_effects": "effects",  # of its frame: see `legendPatch`
 }
 
 
@@ -352,6 +394,8 @@ class Legend:
 
     def get_frame(self):
         return _Frame(self)
+
+    legendPatch = property(get_frame)
 
 
 def _sample(artist):
@@ -506,6 +550,8 @@ class Writing:
         index = self.figure._core.text(self._index, str(text), (*self._point(*xy), 0.0, *ground), at, True)
         note = self._add(Text, index, look)
         note._text, note._at, note._asked = str(text), xy if xytext is None else xytext, given
+        if arrowprops is not None:
+            note._asked = given | {"arrowprops": dict(arrowprops)}
         note._about = tuple(xy)
         return note
 

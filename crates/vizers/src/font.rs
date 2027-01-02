@@ -1,6 +1,7 @@
 //! What can be asked of the look of words. What is not asked comes from the style.
 
 use crate::color::{Color, Paint};
+use crate::effects::Effect;
 use crate::error::{Error, Result};
 use crate::style::Style;
 use crate::text::{self, Cut, Family, Formulas, Weight};
@@ -20,6 +21,8 @@ pub struct Font {
     pub color: Option<Paint>,
     /// How opaque it is, from 0 to 1.
     pub alpha: Option<f64>,
+    /// What is drawn of the letters besides or in place of them.
+    pub effects: Vec<Effect>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -127,6 +130,11 @@ impl Font {
             formulas: self.formulas.or(other.formulas),
             color: self.color.or(other.color),
             alpha: self.alpha.or(other.alpha),
+            effects: if self.effects.is_empty() {
+                other.effects.clone()
+            } else {
+                self.effects.clone()
+            },
         }
     }
 

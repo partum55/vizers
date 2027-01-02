@@ -55,6 +55,7 @@ class Artist(ArtistState):
         "label": "label",
         "alpha": "alpha",
         "zorder": "zorder",
+        "path_effects": "effects",
         "visible": "visible",
         "transform": "transform",
         "clip_on": "clip_on",
@@ -79,6 +80,8 @@ class Artist(ArtistState):
         self._made, self._waiting = made, given
 
     def _put(self, key, value):
+        if key == "effects":
+            value = self._effects = list(value or ())
         if self.axes is None:
             if getattr(self, "_made", None) is None:
                 raise ValueError("this was taken out of its chart")
@@ -139,10 +142,11 @@ class Line2D(LineState, Artist):
         "fillstyle": "hollow",
         "markevery": "every",
         "drawstyle": "steps",
-        "solid_capstyle": "solid",
-        "dash_capstyle": "dashed",
-        "solid_joinstyle": "solid",
-        "dash_joinstyle": "dashed",
+        "markerfacecoloralt": "other",
+        "solid_capstyle": "solid_cap",
+        "dash_capstyle": "dashed_cap",
+        "solid_joinstyle": "solid_join",
+        "dash_joinstyle": "dashed_join",
         "antialiased": "antialiased",
     }
 
@@ -152,19 +156,20 @@ class Line2D(LineState, Artist):
     def _put_all(self, given):
         if not given.pop("antialiased", True):
             raise NotImplementedError("vizers draws all edges smooth")
-        solid = given.get("dash") in (None, "-", "solid")
-        ends = {given.pop("solid", None) if solid else None, given.pop("dashed", None) if not solid else None} - {None}
-        for other in ("solid", "dashed"):
-            given.pop(other, None)
-        if ends:
-            (end,) = ends
-            if end not in ("round", "butt", "miter"):
-                raise NotImplementedError(f"vizers has lines that end 'round' or 'butt', not {end!r}")
-            given["round"] = end == "round"
-        if "hollow" in given:
-            if given["hollow"] not in ("full", "none"):
-                raise NotImplementedError("vizers has markers with fillstyle='full' or 'none'")
-            given["hollow"] = given["hollow"] == "none"
+        for end in ("solid_cap", "solid_join", "dashed_cap", "dashed_join"):
+            if end in given:
+                self.__dict__.setdefault("_ends", {})[end] = given[end] = str(getattr(given[end], "value", given[end]))
+        filled = given.pop("hollow", getattr(given.get("marker"), "_fillstyle", None))
+        if filled is not None:
+            self._fillstyle = filled
+            given["hollow"] = filled == "none"
+            given["half"] = None if filled in ("full", "none") else filled
+            if hasattr(given.get("marker"), "_fillstyle"):  # it is cut already
+                del given["half"]
+        if "marker" in given:
+            self._marker = given["marker"]
+        if "other" in given:
+            self._other = given["other"]
         if given.get("marker") in ("", " ", "None", "none"):
             del given["marker"]
         if "every" in given:

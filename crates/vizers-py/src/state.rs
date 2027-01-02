@@ -9,10 +9,11 @@ use vizers::{
     Patches, Path, Point, Scatter, Steps, Strands, Style, Turn, Violins, Wedge,
 };
 
-use crate::artists::{drop_ref, marker};
+use crate::artists::drop_ref;
 use crate::convert::{Floats, Painted, dash, fixed, size};
 use crate::fields::parts;
 use crate::settings::Settings;
+use crate::signs::marker;
 use crate::{Figure, added};
 
 fn no_axes() -> PyErr {
@@ -156,6 +157,7 @@ fn line<'py>(
             .into_bound_py_any(py)?,
         "marker" => a
             .marker
+            .as_ref()
             .map_or("None", Marker::name)
             .into_bound_py_any(py)?,
         "size" => a.marker_size_in(style).into_bound_py_any(py)?,
@@ -228,6 +230,11 @@ pub fn markers(a: &mut Line, key: &str, value: &Bound<'_, PyAny>) -> PyResult<bo
                 a.marker_face = Some(Paint::Fixed(crate::marks::CLEAR));
             }
         }
+        "half" => {
+            let name = value.extract::<Option<String>>()?;
+            a.marker_half = name.map(|n| crate::signs::half(&n)).transpose()?;
+        }
+        "other" => a.marker_other = paint()?,
         "every" => {
             a.every = if value.is_none() {
                 Every::default()
@@ -347,7 +354,8 @@ impl Figure {
             && key == "marker"
         {
             let usual = ax.look(style, a.common.series).marker;
-            return a.marker.unwrap_or(usual).name().into_bound_py_any(py);
+            let marker = a.marker.as_ref().unwrap_or(&usual);
+            return marker.name().into_bound_py_any(py);
         }
         if let Some(a) = artist.get::<Bars>()
             && key == "sides"
@@ -473,7 +481,7 @@ fn color_in(color: Painted, settings: PyRef<'_, Settings>) -> (f64, f64, f64, f6
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    let names = Marker::ALL.map(Marker::name);
+    let names = Marker::ALL.map(|m| m.name());
     m.add("MARKERS", names)?;
     let dashes = [Dash::Solid, Dash::Dashed, Dash::DashDot, Dash::Dotted];
     m.add("DASHES", dashes.map(|d| d.name()))?;

@@ -11,7 +11,7 @@ use vizers::{
 };
 
 use crate::Figure;
-use crate::convert::{Floats, Painted, fixed, size, wrong};
+use crate::convert::{Floats, Painted, dash, fixed, size, wrong};
 
 /// What went wrong in a function of the person while the chart was drawn. The core can't know of Python's errors.
 static TROUBLE: Mutex<Option<PyErr>> = Mutex::new(None);
@@ -309,6 +309,11 @@ pub fn set(axis: &mut Axis, key: &str, value: &Bound<'_, PyAny>) -> PyResult<boo
         "gap" => axis.gap = value.extract()?,
         "label_gap" => axis.label_gap = value.extract()?,
         "minor_grid" => axis.minor_grid = value.extract()?,
+        "grid_color" => axis.grid_pen.color = Some(fixed(value)?),
+        "grid_width" => axis.grid_pen.width = Some(size(value)?),
+        "grid_dash" => axis.grid_pen.dash = Some(dash(value)?),
+        "grid_alpha" => axis.grid_pen.alpha = value.extract()?,
+        "grid_effects" => axis.grid_effects = crate::signs::effects(value)?,
         "dates" => {
             let (shifts, language): (Shifts, String) = value.extract()?;
             axis.dates = Some(calendar(shifts, &language)?);

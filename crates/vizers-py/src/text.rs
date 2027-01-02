@@ -13,6 +13,7 @@ use vizers::{
 
 use crate::Figure;
 use crate::convert::{Painted, align, dash, fixed, size, wrong};
+use crate::signs::effects;
 use crate::transform::{self, Transform};
 
 /// Words as the core takes them: a mistake in a formula is an error here, and not a formula that stays as it was written.
@@ -107,6 +108,7 @@ pub fn font(font: &mut Font, key: &str, value: &Bound<'_, PyAny>) -> PyResult<bo
         "formulas" => font.formulas = Some(formulas(&value.extract::<String>()?)?),
         "color" => font.color = Some(value.extract::<Painted>()?.0),
         "alpha" => font.alpha = value.extract()?,
+        "effects" => font.effects = effects(value)?,
         _ => return Ok(false),
     }
     Ok(true)
@@ -174,6 +176,7 @@ fn panel(given: &Bound<'_, PyDict>) -> PyResult<Panel> {
             "alpha" => panel.alpha = value.extract()?,
             // In matplotlib's points, where 10 is the usual size of letters.
             "pad" => panel.pad = size(&value)? / 10.0,
+            "path_effects" => panel.effects = effects(&value)?,
             _ => return Err(unknown("bbox", &key)),
         }
     }
@@ -239,6 +242,7 @@ pub fn arrow(given: &Bound<'_, PyDict>) -> PyResult<Arrow> {
             "alpha" => arrow.alpha = value.extract()?,
             "shrinkA" => arrow.gaps[0] = size(&value)?,
             "shrinkB" => arrow.gaps[1] = size(&value)?,
+            "path_effects" => arrow.effects = effects(&value)?,
             _ => return Err(unknown("arrowprops", &key)),
         }
     }
@@ -289,6 +293,14 @@ fn set_text(a: &mut Text, key: &str, value: &Bound<'_, PyAny>) -> PyResult<bool>
         "clip_on" | "clip_box" | "clip_path" => {
             return transform::clipping(&mut a.common.clipping, key, value);
         }
+        "panel_effects" => match &mut a.panel {
+            Some(panel) => panel.effects = effects(value)?,
+            None => return Err(PyValueError::new_err("these words have no frame")),
+        },
+        "arrow_effects" => match &mut a.arrow {
+            Some(arrow) => arrow.effects = effects(value)?,
+            None => return Err(PyValueError::new_err("this has no arrow")),
+        },
         "panel" => a.panel = Some(panel(value.cast::<PyDict>()?)?),
         "arrow" => a.arrow = Some(arrow(value.cast::<PyDict>()?)?),
         // That of the artist, which fades its frame and its arrow too.
@@ -536,6 +548,7 @@ impl Figure {
                 "columns" => legend.columns = Some(value.extract::<usize>()?.max(1)),
                 "reversed" => legend.reversed = value.extract()?,
                 "title" => legend.title = value.extract::<Words>()?.0,
+                "effects" => legend.effects = effects(&value)?,
                 "framed" => legend.bare = !value.extract::<bool>()?,
                 "fill" => legend.fill = Some(fixed(&value)?),
                 "opacity" => legend.opacity = value.extract()?,

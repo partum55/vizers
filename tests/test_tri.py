@@ -81,7 +81,7 @@ def test_finer_triangles():
 
 @pytest.mark.parametrize("mask", [False, True])
 def test_thin_triangles_at_the_border(mask):
-    ours, theirs = map(lambda p: p[0](p[1]), zip((tri.TriAnalyzer, mtri.TriAnalyzer), both(mask)))
+    ours, theirs = (p[0](p[1]) for p in zip((tri.TriAnalyzer, mtri.TriAnalyzer), both(mask)))
     same(ours.scale_factors, theirs.scale_factors, 1e-12)
     for rescale in (True, False):
         same(ours.circle_ratios(rescale), theirs.circle_ratios(rescale), 1e-9)

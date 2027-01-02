@@ -16,7 +16,7 @@ use subsetter::GlyphRemapper;
 use crate::color::Color;
 use crate::error::{Error, Result};
 use crate::geom::{Path, Point, Step};
-use crate::scene::{Clip, Picture, Scene, Shape, Stroke};
+use crate::scene::{Cap, Clip, Join, Picture, SHARP, Scene, Shape, Stroke};
 use crate::text::{Face, Letters};
 use crate::transform::Affine;
 
@@ -108,12 +108,18 @@ fn pen(stroke: &Stroke, out: &mut Content) {
     let (r, g, b) = rgb(stroke.color);
     out.set_stroke_rgb(r, g, b);
     out.set_line_width(n(stroke.width));
-    if stroke.round {
-        out.set_line_cap(LineCapStyle::RoundCap);
-    }
-    if stroke.round || !stroke.dash.is_empty() {
-        out.set_line_join(LineJoinStyle::RoundJoin);
-    }
+    // The first of each is what a page begins with.
+    match stroke.cap() {
+        Cap::Butt => &mut *out,
+        Cap::Round => out.set_line_cap(LineCapStyle::RoundCap),
+        Cap::Projecting => out.set_line_cap(LineCapStyle::ProjectingSquareCap),
+    };
+    match stroke.join() {
+        Join::Miter if stroke.sharpest() == SHARP => &mut *out,
+        Join::Miter => out.set_miter_limit(n(stroke.sharpest())),
+        Join::Round => out.set_line_join(LineJoinStyle::RoundJoin),
+        Join::Bevel => out.set_line_join(LineJoinStyle::BevelJoin),
+    };
     if !stroke.dash.is_empty() {
         out.set_dash_pattern(stroke.dash.iter().map(|d| n(*d)), 0.0);
     }

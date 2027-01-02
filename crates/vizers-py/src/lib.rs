@@ -13,6 +13,7 @@ mod layout;
 mod marks;
 mod settings;
 mod signals;
+mod signs;
 mod space;
 mod state;
 mod stats;
@@ -382,6 +383,7 @@ fn _vizers(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<settings::Settings>()?;
     m.add_class::<animation::Film>()?;
     m.add_class::<fonts::Font>()?;
+    m.add_class::<signs::Sign>()?;
     m.add_function(wrap_pyfunction!(fonts::known_fonts, m)?)?;
     m.add_function(wrap_pyfunction!(fonts::words_outline, m)?)?;
     fields::register(m)?;

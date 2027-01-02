@@ -3,9 +3,10 @@
 
 use pyo3::exceptions::PyIndexError;
 use pyo3::prelude::*;
-use vizers::{Artist, Bars, Line, Marker, Paint, Scatter};
+use vizers::{Artist, Bars, Line, Paint, Scatter, Text};
 
 use crate::convert::{Floats, Painted, Values, dash, fixed, in_style, paints, size, wrong};
+use crate::signs::{cap, effects, join, marker};
 use crate::{Figure, added, fields, marks, stats, transform};
 
 /// Sets one thing of an artist. Gives `false` if it has no such thing, or is of another kind.
@@ -44,10 +45,6 @@ pub const SETTERS: &[Setter] = &[
     crate::state::patch,
 ];
 
-pub fn marker(value: &Bound<'_, PyAny>) -> PyResult<Marker> {
-    Marker::parse(&value.extract::<String>()?).map_err(wrong)
-}
-
 fn common(
     artist: &mut (dyn Artist + 'static),
     key: &str,
@@ -60,6 +57,11 @@ fn common(
             return Err(pyo3::exceptions::PyNotImplementedError::new_err(message));
         }
         artist.common_mut().transform = given;
+        return Ok(true);
+    }
+    // Words have them for their letters alone, and not for what is around those.
+    if key == "effects" && artist.get::<Text>().is_none() {
+        artist.common_mut().effects = effects(value)?;
         return Ok(true);
     }
     let a = artist.common_mut();
@@ -94,7 +96,10 @@ pub fn set_line(a: &mut Line, key: &str, value: &Bound<'_, PyAny>) -> PyResult<b
         "size" => a.marker_size = Some(size(value)?),
         "steps" if value.is_none() => a.steps = None,
         "steps" => a.steps = stats::steps(value)?,
-        "round" => a.round = value.extract()?,
+        "solid_cap" => a.ends.cap = Some(cap(&value.extract::<String>()?)?),
+        "solid_join" => a.ends.join = Some(join(&value.extract::<String>()?)?),
+        "dashed_cap" => a.broken_ends.cap = Some(cap(&value.extract::<String>()?)?),
+        "dashed_join" => a.broken_ends.join = Some(join(&value.extract::<String>()?)?),
         "data" => {
             let (x, y): (Floats, Floats) = value.extract()?;
             a.set_data(x.0, y.0).map_err(wrong)?;

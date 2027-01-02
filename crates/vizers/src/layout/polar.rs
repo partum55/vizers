@@ -3,11 +3,11 @@
 use super::draw::{Chart, write_turned};
 use super::limits::Limits;
 use super::measure::{Plot, Tick};
+use crate::effects;
 use crate::color::Color;
 use crate::geom::{Path, Point, Rect};
 use crate::scene::{Shape, Stroke};
 use crate::space::{Disc, Polar, Space};
-use crate::style::Dash;
 use crate::text::{CAP, LINE, Line};
 
 /// Between the circle and the angles around it.
@@ -170,14 +170,10 @@ impl Chart<'_> {
                 self.m.minor[i].iter().for_each(|t| line(&mut path, t.unit));
             }
             if !path.is_empty() {
-                let (width, dash) = (self.style.grid_width, &self.style.grid_dash);
-                if width > 0.0 && *dash != Dash::None {
-                    let line = Stroke {
-                        dash: dash.lengths(width),
-                        ..Stroke::solid(color, width)
-                    };
-                    out.push(Shape::stroked(path, line));
-                }
+                let drawn = out.len();
+                let line = self.grid_line(i, color, 1.0);
+                out.extend(line.map(|line| Shape::stroked(path, line)));
+                effects::over(out, drawn, &axis.grid_effects);
             }
         }
     }

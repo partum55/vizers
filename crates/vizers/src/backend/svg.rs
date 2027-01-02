@@ -5,7 +5,7 @@ use super::write_png;
 use crate::color::Color;
 use crate::error::{Error, Result};
 use crate::geom::{Path, Rect, Step};
-use crate::scene::{Clip, Picture, Scene, Shape};
+use crate::scene::{Cap, Clip, Join, Picture, SHARP, Scene, Shape};
 use crate::transform::Affine;
 
 /// A number with at most two decimals: a hundredth of a point can't be seen.
@@ -64,12 +64,20 @@ fn look(shape: &Shape) -> String {
     if let Some(s) = &shape.stroke {
         out += &paint("stroke", s.color);
         let _ = write!(out, " stroke-width=\"{}\"", N(s.width));
-        if s.round {
-            out += " stroke-linecap=\"round\"";
-        }
-        if s.round || !s.dash.is_empty() {
-            out += " stroke-linejoin=\"round\"";
-        }
+        out += match s.cap() {
+            Cap::Butt => "",
+            Cap::Round => " stroke-linecap=\"round\"",
+            Cap::Projecting => " stroke-linecap=\"square\"",
+        };
+        out += match s.join() {
+            Join::Miter if s.sharpest() == SHARP => "",
+            Join::Miter => {
+                let _ = write!(out, " stroke-miterlimit=\"{}\"", N(s.sharpest()));
+                ""
+            }
+            Join::Round => " stroke-linejoin=\"round\"",
+            Join::Bevel => " stroke-linejoin=\"bevel\"",
+        };
         if !s.dash.is_empty() {
             let dash: Vec<String> = s.dash.iter().map(|d| N(*d).to_string()).collect();
             let _ = write!(out, " stroke-dasharray=\"{}\"", dash.join(" "));

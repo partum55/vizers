@@ -483,7 +483,12 @@ pub fn contours(
                 size,
                 levels,
                 words,
+                effects: Vec::new(),
             });
+        }
+        "label_effects" => {
+            let labels = a.labels.get_or_insert_default();
+            labels.effects = crate::signs::effects(value)?;
         }
         _ => return Ok(false),
     }

@@ -74,7 +74,8 @@ impl Stems {
         let look = chart.look(&self.common);
         let color = chart.color(self.marker_color.or(self.color), &self.common);
         let size = self.marker_size.unwrap_or(chart.style.marker_size);
-        let mut marker = chart.marker(self.marker.unwrap_or(look.marker), size, color);
+        let own = self.marker.as_ref().unwrap_or(&look.marker);
+        let mut marker = chart.marker(own, size, color);
         if look.hollow && self.marker.is_none() {
             // The line must not be seen inside.
             marker.fill = Some(chart.style.paper);
@@ -251,7 +252,7 @@ impl Artist for Stems {
 
     fn sample(&self, chart: &Chart, area: Rect, out: &mut Vec<Shape>) {
         let middle = crate::geom::Point::new(area.x + area.w / 2.0, area.y + area.h / 2.0);
-        out.push(self.head(chart).at(vec![middle]));
+        out.extend(self.head(chart).at(vec![middle]));
     }
 
     fn stands_on_zero(&self) -> bool {

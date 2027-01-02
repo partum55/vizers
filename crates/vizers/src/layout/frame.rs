@@ -5,6 +5,8 @@ use super::measure::{Direct, Plot, Tick, edge_of};
 use crate::axes::Align;
 use crate::axis::{TickMarks, TickWay};
 use crate::color::{Color, Paint};
+use crate::effects;
+use crate::font::Font;
 use crate::geom::{Path, Point, Rect};
 use crate::scene::{Shape, Stroke};
 use crate::text::LINE;
@@ -48,18 +50,24 @@ impl Chart<'_> {
 
     /// Of the numbers of an axis.
     pub(super) fn number_color(&self, axis: usize) -> Color {
-        let font = self
-            .ax
-            .axis(axis)
-            .tick_font
-            .over(&self.style.fonts.ticks[axis.min(1)]);
+        let font = self.number_font(axis);
         font.paint(self.axis_color(axis), self.style)
+    }
+
+    fn number_font(&self, axis: usize) -> Font {
+        let font = &self.ax.axis(axis).tick_font;
+        font.over(&self.style.fonts.ticks[axis.min(1)])
     }
 
     /// Of the name of an axis.
     pub(super) fn name_color(&self, axis: usize) -> Color {
-        let font = self.ax.axis(axis).label_font.over(&self.style.fonts.label);
+        let font = self.name_font(axis);
         font.paint(self.axis_color(axis), self.style)
+    }
+
+    fn name_font(&self, axis: usize) -> Font {
+        let font = &self.ax.axis(axis).label_font;
+        font.over(&self.style.fonts.label)
     }
 
     /// Where a line around the chart goes: its place across, and the ends along it.
@@ -206,9 +214,11 @@ impl Chart<'_> {
                 let edge = edge_of(0, side);
                 let at = self.plot().edge_at(edge, (r.w, r.h), m.out[edge]);
                 let crossed = self.crossed(0, edge);
+                let drawn = out.len();
                 for t in rows(0).filter(|t| !crossed(t)) {
                     self.number_of_x(t, side, at, out);
                 }
+                effects::over(out, drawn, &self.number_font(0).effects);
             }
             if self.ax.y.side.has(side) {
                 let edge = edge_of(1, side);
@@ -216,6 +226,7 @@ impl Chart<'_> {
                 let size = self.plot().text_size(1);
                 let gap = self.plot().gap(1, !m.minor[1].is_empty());
                 let crossed = self.crossed(1, edge);
+                let drawn = out.len();
                 for t in rows(1).filter(|t| !crossed(t)) {
                     let (x, align) = if side == 0 {
                         (r.x - at - gap, 1.0)
@@ -228,6 +239,7 @@ impl Chart<'_> {
                         y += LINE * size;
                     }
                 }
+                effects::over(out, drawn, &self.number_font(1).effects);
             }
         }
         let size = self.style.text_size;
@@ -235,6 +247,7 @@ impl Chart<'_> {
             let axis = usize::from(edge < 2);
             let (own, color) = (self.ax.axis(axis), self.name_color(axis));
             let Some(name) = &m.label[axis] else { continue };
+            let (drawn, effects) = (out.len(), &self.name_font(axis).effects);
             if axis == 0 {
                 let (x, align) = match own.label_align {
                     Align::Left => (r.x, 0.0),
@@ -247,6 +260,7 @@ impl Chart<'_> {
                     r.y - far + name.rise
                 };
                 write(out, name, Point::new(x, y), align, color);
+                effects::over(out, drawn, effects);
                 continue;
             }
             let turn = own.label_turn.unwrap_or(90.0);
@@ -267,6 +281,7 @@ impl Chart<'_> {
             let down = name.middle();
             let at = Point::new(x + down * sin, y + down * cos);
             write_turned(out, name, at, 0.5, color, turn);
+            effects::over(out, drawn, effects);
         }
         match m.direct {
             Direct::Lines => self.values_at_lines(out),

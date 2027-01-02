@@ -2,6 +2,7 @@ use crate::axes::Align;
 use crate::calendar::{Calendar, Date, Words, Zone};
 use crate::color::Paint;
 use crate::data::Data;
+use crate::effects::{Effect, Pen};
 use crate::font::Font;
 use crate::scale::{Beyond, Scale};
 use crate::ticks::find::Ticks;
@@ -54,6 +55,10 @@ pub struct Axis {
     pub grid: Option<bool>,
     /// Lines across the chart at the small marks.
     pub minor_grid: bool,
+    /// What its grid lines have in place of the look of the style.
+    pub grid_pen: Pen,
+    /// What is drawn of the grid lines besides or in place of them.
+    pub grid_effects: Vec<Effect>,
     /// The names that stand at 0, 1, 2, ... if this is an axis of names.
     pub names: Vec<String>,
 }
@@ -144,6 +149,8 @@ impl Default for Axis {
             gap,
             grid,
             minor_grid,
+            grid_pen: Pen::default(),
+            grid_effects: Vec::new(),
             names,
         }
     }

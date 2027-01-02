@@ -1,10 +1,13 @@
 //! How a chart looks, apart from what it shows: plain data that is read while drawing.
 
+use std::sync::Arc;
+
 use crate::axes::Align;
 use crate::color::{Color, Paint};
 use crate::error::{Error, Result};
 use crate::font::Font;
 use crate::geom::{Path, Point};
+use crate::sign::Sign;
 use crate::text::{Cut, Family, Weight};
 use crate::value::Value;
 
@@ -250,7 +253,7 @@ impl Dash {
     }
 
     /// In points for a line of this width; empty for a solid one.
-    pub(crate) fn lengths(&self, width: f64) -> Vec<f64> {
+    pub fn lengths(&self, width: f64) -> Vec<f64> {
         let per_width: &[f64] = match self {
             Self::Solid | Self::None => &[],
             Self::Dashed => &[4.0, 2.2],
@@ -320,7 +323,7 @@ impl LineFormat {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub enum Marker {
     #[default]
     Circle,
@@ -349,6 +352,8 @@ pub enum Marker {
     TriUp,
     TriLeft,
     TriRight,
+    /// One of your own.
+    Own(Arc<Sign>),
 }
 
 impl Marker {
@@ -415,7 +420,7 @@ impl Marker {
     }
 
     /// The letter that [`parse`](Self::parse) reads.
-    pub fn name(self) -> &'static str {
+    pub fn name(&self) -> &'static str {
         match self {
             Self::Circle => "o",
             Self::Dot => ".",
@@ -441,11 +446,15 @@ impl Marker {
             Self::TriUp => "2",
             Self::TriLeft => "3",
             Self::TriRight => "4",
+            Self::Own(_) => "own",
         }
     }
 
     /// Whether it is only strokes, with no inside.
-    pub(crate) fn is_lines(self) -> bool {
+    pub(crate) fn is_lines(&self) -> bool {
+        if let Self::Own(sign) = self {
+            return sign.is_lines();
+        }
         matches!(
             self,
             Self::Plus
@@ -460,7 +469,7 @@ impl Marker {
     }
 
     /// Its outline about the origin, as large to the eye as a circle of this diameter.
-    pub(crate) fn path(self, size: f64) -> Path {
+    pub(crate) fn path(&self, size: f64) -> Path {
         let r = size / 2.0;
         let p = Point::new;
         // Corners at these parts of a turn, with the clock from the top.
@@ -523,8 +532,9 @@ impl Marker {
             Self::TriDown => turned(Self::TriUp, |q| Point::new(q.x, -q.y)),
             Self::TriLeft => turned(Self::TriUp, |q| Point::new(q.y, -q.x)),
             Self::TriRight => turned(Self::TriUp, |q| Point::new(-q.y, q.x)),
+            Self::Own(sign) => sign.path(size),
             Self::Plus | Self::Cross => {
-                let (a, b) = if self == Self::Plus {
+                let (a, b) = if *self == Self::Plus {
                     (p(r, 0.0), p(0.0, r))
                 } else {
                     (p(r, r), p(-r, r))

@@ -8,9 +8,10 @@ use vizers::{
     Pie, Shadow, Side, Stems, Steps, ViolinPart, ViolinStats, Violins, Wedge, Whiskers,
 };
 
-use crate::artists::{drop_ref, marker, set_line};
+use crate::artists::{drop_ref, set_line};
 use crate::convert::{Floats, Painted, Values, dash, fixed, paints, size, wrong};
 use crate::marks::{hatches, set_edge, set_edge_width, set_markers};
+use crate::signs::marker;
 use crate::text::{font, known};
 use crate::{Figure, added};
 

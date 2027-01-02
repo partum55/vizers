@@ -147,10 +147,11 @@ impl Axes {
 impl Scatter {
     fn look(&self, chart: &Chart, size: f64, color: Color, alpha: f64) -> MarkerLook {
         let look = chart.look(&self.common);
-        let mut marker = chart.marker(self.marker.unwrap_or(look.marker), size, color);
+        let own = self.marker.as_ref().unwrap_or(&look.marker);
+        let mut marker = chart.marker(own, size, color);
         let width = self.edge_width.unwrap_or(1.2);
         if let Some(edge) = self.edge {
-            marker.stroke = Some(Stroke::solid(edge.fade(alpha), width));
+            marker.stroke = Some(own.stroke(edge.fade(alpha), width));
         } else if look.hollow && self.marker.is_none() {
             marker.fill = None;
             marker.stroke = Some(Stroke::solid(color, width));
@@ -272,7 +273,7 @@ impl Artist for Scatter {
             None => chart.color(self.colors.first().copied(), &self.common),
         };
         let middle = Point::new(area.x + area.w / 2.0, area.y + area.h / 2.0);
-        out.push(
+        out.extend(
             self.look(chart, size, color, self.common.alpha)
                 .at(vec![middle]),
         );

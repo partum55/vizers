@@ -584,11 +584,13 @@ impl Marks {
     pub fn marker(&mut self, place: super::Place, look: &MarkerLook) {
         let (point, depth) = place;
         let size = look.path.bounds().unwrap_or_default();
-        let key = self.bodies.look(look.at(vec![point]));
-        self.bodies.item(
-            Body::Dot(P3::new(point.x, point.y, depth), size.w.max(size.h) / 2.0),
-            key,
-        );
+        for shape in look.at(vec![point]) {
+            let key = self.bodies.look(shape);
+            self.bodies.item(
+                Body::Dot(P3::new(point.x, point.y, depth), size.w.max(size.h) / 2.0),
+                key,
+            );
+        }
     }
 }
 

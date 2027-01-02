@@ -6,7 +6,7 @@ import numers as nm
 
 from . import _moments, ticker
 from ._artist import only
-from ._data import many, number, numbers, values
+from ._data import colors, many, number, numbers, values
 
 _SIDES = ("left", "right", "bottom", "top")
 _NEAR, _FAR, _BOTH = (True, False), (False, True), (True, True)
@@ -68,6 +68,13 @@ def _scale(value, given):
 
 def _log(v, base):
     return math.log(v, base) if v > 0 else -math.inf
+
+
+# What can be asked of grid lines, and what the core calls it.
+_GRID = {
+    "color": "grid_color", "linestyle": "grid_dash", "linewidth": "grid_width", "alpha": "grid_alpha",
+    "path_effects": "grid_effects",
+}  # fmt: skip
 
 
 class _Label:
@@ -824,12 +831,18 @@ class Scaled:
                 self._axis(i, "side", tuple(known[2:]))
 
     def grid(self, visible=None, which="major", axis="both", **rest):
-        """Draws or hides the lines behind the marks, for small marks too with `which="both"`. Their look is the style's."""
-        only(
-            "grid",
-            [k for k in rest if k not in ("color", "linestyle", "linewidth", "ls", "lw", "c", "alpha", "zorder")],
-        )
+        """Draws or hides the lines behind the marks, for small marks too with `which="both"`.
+
+        What is not said of their look is as the style has it. Large and small marks have lines of one look.
+        """
+        given = {{"c": "color", "ls": "linestyle", "lw": "linewidth"}.get(k, k): v for k, v in rest.items()}
+        only("grid", [k for k in given if k not in (*_GRID, "zorder", "antialiased")])
+        if given and visible is None:
+            visible = True
         for i in self._which(axis):
+            for key, name in _GRID.items():
+                if given.get(key) is not None:
+                    self._axis(i, name, colors(given[key])[0] if key == "color" else given[key])
             shown = visible is None or bool(visible)
             if which in ("major", "both"):
                 self._axis(i, "grid", shown)

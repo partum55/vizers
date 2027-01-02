@@ -6,6 +6,7 @@ use super::{Artist, Common, Scope, common_setters, ink_on};
 use crate::arrow::{Arrow, Hull, rounded};
 use crate::axes::Axes;
 use crate::color::{Color, Paint};
+use crate::effects::{self, Effect};
 use crate::error::{Error, Result};
 use crate::figure::Figure;
 use crate::font::Font;
@@ -165,6 +166,8 @@ pub struct Panel {
     pub width: f64,
     pub dash: Dash,
     pub alpha: f64,
+    /// What is drawn of it besides or in place of it.
+    pub effects: Vec<Effect>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -188,6 +191,7 @@ impl Default for Panel {
             width: 1.0,
             dash: Dash::Solid,
             alpha: 1.0,
+            effects: Vec::new(),
         }
     }
 }
@@ -546,20 +550,27 @@ impl Text {
                 ..arrow.clone()
             };
             let from = (!self.words.is_empty()).then_some(&set.hull);
+            let drawn = out.len();
             out.extend(arrow.shapes(middle, about, from, style.muted, style));
+            effects::over(&mut out, drawn, &arrow.effects);
         }
         let mut ink = style.ink;
         if let Some(panel) = &self.panel {
             let panel = panel.shape(&set.line, set.at, set.turn, size, alpha, style);
             ink = ink_on(panel.fill.unwrap_or(style.paper), style);
+            let drawn = out.len();
+            let effects = self.panel.as_ref().map_or(&[][..], |p| &p.effects);
             out.push(panel);
+            effects::over(&mut out, drawn, effects);
         }
         let color = self.font.paint(ink, style).fade(alpha);
+        let drawn = out.len();
         out.extend(
             set.line
                 .shape(color)
                 .map(|s| s.moved(1.0, set.turn, set.at)),
         );
+        effects::over(&mut out, drawn, &self.font.effects);
         out
     }
 }
