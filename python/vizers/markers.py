@@ -51,7 +51,9 @@ class MarkerStyle:
         if isinstance(marker, MarkerStyle):
             first = marker._given
             marker, *rest = first
-            rest = [new if new is not None else old for new, old in zip((fillstyle, transform, capstyle, joinstyle), rest)]
+            rest = [
+                new if new is not None else old for new, old in zip((fillstyle, transform, capstyle, joinstyle), rest)
+            ]
             self._given = (marker, *rest)
         self._marker, self._fillstyle, self._user, cap, join = self._given
         self._ends = [None if v is None else type_(v).value for type_, v in ((CapStyle, cap), (JoinStyle, join))]

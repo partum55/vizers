@@ -142,6 +142,14 @@ impl<'a> Whole<'a> {
         artists::set_on_figure(text, &self.sheet()).map(|set| set.inner())
     }
 
+    /// The box around one of the numbers of an axis.
+    pub(crate) fn box_of_number(&self, chart: usize, axis: usize, value: f64) -> Option<Rect> {
+        if chart >= self.figure.axes.len() || axis > 1 {
+            return None;
+        }
+        self.chart(chart).box_of_number(axis, value)
+    }
+
     /// The box around an artist, by the numbers of its chart and its own. Around words it is without their frame.
     pub(crate) fn box_of(&self, chart: Option<usize>, artist: usize) -> Option<Rect> {
         let chart = match chart {
@@ -298,13 +306,13 @@ pub fn scenes(pages: &[Page], style: &Style) -> Vec<Scene> {
                             chart.over(under.filter(|_| marked), &mut shapes);
                         }
                     }
-                    Site::At(_) => {
+                    Site::At(_) | Site::Cell(_) => {
                         let mut others = order[..i].iter().filter(|c| !c.ax.hidden);
                         if others.any(|c| c.rect.overlaps(&chart.rect)) {
                             chart.over(None, &mut shapes);
                         }
                     }
-                    Site::Cell(_) | Site::Divided(_) => {}
+                    Site::Divided(_) => {}
                 }
                 chart.draw(&mut shapes);
             }
@@ -714,6 +722,9 @@ impl MarkerLook {
 impl Chart<'_> {
     /// Makes room for this chart on what is under it, and shows which part of the chart `of` it is, if that is asked for.
     fn over(&self, of: Option<&Chart>, out: &mut Vec<Shape>) {
+        if self.ax.see_through && of.is_none() {
+            return;
+        }
         let (r, m) = (self.rect, self.m.margin);
         let pad = 0.4 * self.style.text_size;
         let all = Rect::new(
@@ -890,6 +901,12 @@ impl Chart<'_> {
         self.whole.box_of(Some(chart), artist)
     }
 
+    /// The line around an area on the page.
+    pub(crate) fn outline_of(&self, region: &Region) -> Path {
+        let boxes = |of, i| self.box_of(of, i);
+        self.route(&region.through, &boxes).path(&region.outline)
+    }
+
     /// An artist through its transform, cut to what it was told to end at, and with its effects.
     fn draw_one(&self, artist: &dyn Artist, marks: &mut Marks) {
         let before = marks.flat.len();
@@ -915,14 +932,17 @@ impl Chart<'_> {
             Some(chart) => artist.draw(&chart, marks),
             None => artist.draw(self, marks),
         }
+        if !common.id.is_empty() {
+            let id: Arc<str> = common.id.as_str().into();
+            for (_, shape) in &mut marks.flat[before..] {
+                shape.id = Some(id.clone());
+            }
+        }
         let clipping = &common.clipping;
         if clipping.within.is_none() && clipping.inside.is_none() || clipping.on == Some(false) {
             return;
         }
-        let region = |region: &Region| {
-            let path = self.route(&region.through, &boxes).path(&region.outline);
-            Clip::Path(Arc::new(path))
-        };
+        let region = |region: &Region| Clip::Path(Arc::new(self.outline_of(region)));
         let (within, inside) = (clipping.within.as_ref(), clipping.inside.as_ref());
         let (within, inside) = (within.map(region), inside.map(region));
         for (_, shape) in &mut marks.flat[before..] {
@@ -966,7 +986,7 @@ impl Chart<'_> {
         for artist in shown {
             if let Some(text) = artist.get::<Text>() {
                 let set = artists::set_in(text, &sheet);
-                out.extend(set.into_iter().flat_map(|s| text.shapes(&s, self.style)));
+                out.extend(set.into_iter().flat_map(|s| text.shapes(&s, self)));
                 continue;
             }
             let mut marks = Marks::default();
@@ -1004,7 +1024,9 @@ impl Chart<'_> {
                 .face
                 .filter(|_| self.space.is_flat() && !self.ax.hide_axes)
         };
-        self.ax.face.or_else(usual)
+        (!self.ax.see_through)
+            .then(|| self.ax.face.or_else(usual))
+            .flatten()
     }
 
     /// The colour that the data is seen on.
@@ -1362,6 +1384,17 @@ impl Chart<'_> {
         (round || points.any(out)).then(|| self.whole_clip())
     }
 
+    /// The same for a shape that is on the page already.
+    pub(crate) fn clip_page(&self, path: &Path) -> Option<Clip> {
+        let r = self.rect;
+        let inside = |b: Rect| {
+            b.x >= r.x && b.y >= r.y && b.right() <= r.right() && b.bottom() <= r.bottom()
+        };
+        let plain = self.space.disc.is_none() && self.edge.is_none();
+        let whole = plain && path.reach().is_some_and(inside);
+        (!whole).then(|| self.whole_clip())
+    }
+
     /// A marker with a thin edge in the colour of the slide, which parts it from its neighbours.
     pub fn marker(&self, marker: &Marker, size: f64, color: Color) -> MarkerLook {
         let path = marker.path(size);
@@ -1512,11 +1545,11 @@ impl Chart<'_> {
             }
             let (mut text, gap) = title_words(title, r.w, style);
             text.up = Some(Up::Bottom);
-            out.extend(text.standing(style, r, top + room - gap - r.y));
+            out.extend(text.standing(self, top + room - gap - r.y));
         }
         for title in &m.placed {
             let (text, gap) = title_words(title, r.w, style);
-            out.extend(text.standing(style, r, -gap));
+            out.extend(text.standing(self, -gap));
         }
         let all = &self.figure.axes;
         if let (Some(block), Some(legend)) = (

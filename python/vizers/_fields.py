@@ -9,7 +9,6 @@ from ._data import colors as all_colors
 from ._data import many, numbers, values
 from .colors import Colormap
 from .image import Images, bytes_of, rows_of_numbers
-from .patches import Patch
 from .ticker import Locator, LogLocator, _spec
 
 
@@ -55,6 +54,16 @@ class AxesImage(ScalarMappable):
 
     set_array = set_data
 
+    def get_extent(self):
+        """Where it is among the data: its left, right, lower and upper edge, as `imshow` takes it."""
+        (left, right), (first, last) = self._get("extent")
+        return [left, right, last, first] if self._down else [left, right, first, last]
+
+    def set_extent(self, extent):
+        """Puts it between other edges: left, right, lower and upper."""
+        left, right, low, high = (float(v) for v in extent)
+        self._put("extent", ((left, right), (high, low) if self._down else (low, high)))
+
 
 class QuadMesh(ScalarMappable):
     """The cells of a `pcolormesh`."""
@@ -98,6 +107,8 @@ class QuadContourSet(ScalarMappable):
 
     def legend_elements(self, variable_name="x", str_format=str):
         """Samples of the bands or of the lines, and words for each, to give to `legend`."""
+        from .patches import Patch  # whose own are made of the classes of charts
+
         core, at = self.figure._core, (self.axes._index, self._index)
         if not self._filled:
             lines = core.contour_lines(*at)
@@ -232,10 +243,15 @@ class Fields:
     def imshow(
         self, X, cmap=None, norm=None, *, aspect=None, origin=None, extent=None, filternorm=True, resample=None, **given
     ):
-        """A matrix as a picture, or a picture of given colours: `(rows, columns, 3 or 4)`.
+        """A matrix as a picture, or a picture of given colours: `(rows, columns, 3 or 4)`. `clim` is `vmin` and `vmax` in one.
 
         `values=True` writes the numbers into the cells if they fit, which the style `minimal` does by itself.
         """
+        if given.get("clim") is not None:
+            if norm is not None or {"vmin", "vmax"} & given.keys():
+                raise ValueError("imshow takes clim, or vmin and vmax, or a norm")
+            given["vmin"], given["vmax"] = given["clim"]
+        given.pop("clim", None)
         look = take("imshow", given | {"cmap": cmap, "norm": norm}, AxesImage._keys)
         if origin not in (None, "upper", "lower"):
             raise ValueError("the origin is 'upper' or 'lower'")
@@ -253,7 +269,9 @@ class Fields:
             index = self.figure._core.image(self._index, *matrix(data), *place)
         if aspect is not None:
             self.set_aspect(aspect)
-        return self._add(AxesImage, index, look)
+        image = self._add(AxesImage, index, look)
+        image._down = place[1]
+        return image
 
     def matshow(self, Z, **given):
         """`imshow` with the first row on top."""
@@ -371,7 +389,19 @@ class Fields:
         made._filled, made._hatches = filled, given.get("hatches")
         return made
 
-    def clabel(self, CS, levels=None, *, fontsize=None, fmt=None, inline=True, colors=None, manual=False, use_clabeltext=False, **rest):
+    def clabel(
+        self,
+        CS,
+        levels=None,
+        *,
+        fontsize=None,
+        fmt=None,
+        inline=True,
+        colors=None,
+        manual=False,
+        use_clabeltext=False,
+        **rest,
+    ):
         """Writes the numbers on contour lines, where a line is long enough and not too bent.
 
         `manual` is a list of places: at each, the nearest line gets its number. They turn with the lines, as `use_clabeltext` asks

@@ -64,6 +64,7 @@ class Artist(ArtistState):
         "clip_on": "clip_on",
         "clip_box": "clip_box",
         "clip_path": "clip_path",
+        "gid": "id",
     }
 
     def __init_subclass__(cls):
@@ -101,11 +102,13 @@ class Artist(ArtistState):
             value = self._placed(key, value)
         self.figure._core.set_artist(self.axes._index, self._index, key, value)
 
-    def _make(self, axes):
-        """Has the core of a chart make what waited, and gives its number there."""
-        raise TypeError(f"vizers can't add a {type(self).__name__} that was made by itself: the functions of a chart make it")
-
     def _enter(self, axes):
+        """Has the core of a chart make what waited, and gives its number there."""
+        raise TypeError(
+            f"vizers can't add a {type(self).__name__} that was made by itself: the functions of a chart make it"
+        )
+
+    def _join(self, axes):
         """What `add_artist` does."""
         return axes._adopt(self)
 
@@ -121,7 +124,7 @@ class Artist(ArtistState):
         figure = SimpleNamespace(_core=core)
         figure._root = figure
         twin.__dict__.update(figure=figure, _axes=SimpleNamespace(figure=figure, _index=0))
-        twin.__dict__["_index"] = twin._make(twin._axes)
+        twin.__dict__["_index"] = twin._enter(twin._axes)
         twin._put_all(dict(self._waiting))
         return core, 0, twin._index
 
@@ -192,11 +195,10 @@ class Line2D(LineState, Artist):
         if type(self).set_data is not Line2D.set_data:
             self.set_data(*self._made)
 
-    def _make(self, axes):
-        return axes.figure._core.line(axes._index, *self._made)
-
     def update_from(self, other):
         """Takes the look of another line, or of a shape or a collection as far as it has the same things."""
+        if isinstance(other, Line2D) and (self._index is None) == (other._index is None):
+            return self._look_like(other)
         for name, of in (("color", "edgecolor"), ("linewidth", "linewidth"), ("linestyle", "linestyle")):
             get = getattr(other, f"get_{name}", None) or getattr(other, f"get_{of}", None)
             if get is not None:
@@ -242,6 +244,10 @@ class Line2D(LineState, Artist):
         if str(given.get("steps", "")).startswith(("steps", "default")):
             given["steps"] = {"default": None, "steps": "pre"}.get(given["steps"], given["steps"][6:])
         super()._put_all(given)
+
+    def _enter(self, chart):
+        """Has the core of a chart make it, and gives its number there."""
+        return chart.figure._core.line(chart._index, *self._made)
 
     def set_data(self, x, y):
         if self._index is None:

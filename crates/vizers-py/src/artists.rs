@@ -44,6 +44,8 @@ pub const SETTERS: &[Setter] = &[
     crate::streams::streams,
     crate::triangles::mesh,
     crate::state::patch,
+    crate::shapes::link,
+    crate::shapes::shapes,
 ];
 
 fn common(
@@ -71,6 +73,11 @@ fn common(
         "alpha" => a.alpha = value.extract()?,
         "zorder" => a.zorder = value.extract()?,
         "visible" => a.visible = value.extract()?,
+        "id" => a.id = value.extract()?,
+        "sticky" => {
+            let (x, y): (Floats, Floats) = value.extract()?;
+            a.sticky = [x.0, y.0];
+        }
         _ => return transform::clipping(&mut a.clipping, key, value),
     }
     Ok(true)
@@ -213,6 +220,13 @@ impl Figure {
         Ok(added(ax))
     }
 
+    /// Gives an artist the look of another one.
+    fn look_like(&mut self, ax: usize, artist: usize, of: usize, of_artist: usize) -> PyResult<()> {
+        let of = self.axes(of)?.artists.get(of_artist).cloned();
+        let of = of.ok_or_else(|| PyIndexError::new_err("the other was removed from its chart"))?;
+        self.axes(ax)?.look_like(artist, &*of).map_err(wrong)
+    }
+
     /// Sets one thing of an artist.
     fn set_artist(
         &mut self,
@@ -222,7 +236,12 @@ impl Figure {
         value: &Bound<'_, PyAny>,
     ) -> PyResult<()> {
         let style = self.0.style.clone();
-        let artists = &mut self.axes(ax)?.artists;
+        let ax = self.axes(ax)?;
+        if key == "id" && matches!(ax.view, vizers::View::Orbit(_)) && value.is_truthy()? {
+            let message = "in space the parts of things are in the order of their depth: they have no name in an SVG";
+            return Err(pyo3::exceptions::PyNotImplementedError::new_err(message));
+        }
+        let artists = &mut ax.artists;
         let artist = artists
             .get_mut(artist)
             .ok_or_else(|| PyIndexError::new_err("this was removed from the chart"))?;

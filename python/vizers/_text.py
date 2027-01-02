@@ -8,6 +8,7 @@ from . import _vizers
 from ._artist import Artist, Line2D, _setter, take
 from ._settings import rcParams
 from ._state import PLACING, Moved
+from ._styles import arrow_props, panel_props
 from .transforms import Bbox, BboxBase, Transform, TransformedBbox, as_transform
 
 # What can be asked of letters, by the names of the core.
@@ -239,14 +240,16 @@ class Text(_Fonts, Artist):
         self._text, self._at, self._asked = str(text), (x, y), given
         self._wait(True, take(type(self).__name__, given, self._keys))
 
-    def _make(self, axes):
+    def _enter(self, axes):
         place = axes._point(*self._at) if hasattr(axes, "_point") else tuple(map(float, self._at))
         return axes.figure._core.text(axes._index, self._text, (*place, 0.0, "data", "data"))
 
     def draggable(self, state=None, use_blit=False):
         """Does nothing but say so: words stay where they are in the window of vizers."""
         if state is None or state:
-            warnings.warn("the window of vizers does not move words with the mouse: they stay where they are", stacklevel=2)
+            warnings.warn(
+                "the window of vizers does not move words with the mouse: they stay where they are", stacklevel=2
+            )
 
     @property
     def xy(self):
@@ -262,6 +265,10 @@ class Text(_Fonts, Artist):
         return self.figure or SimpleNamespace(_core=_vizers.Figure())
 
     def _put_all(self, given):
+        if "panel" in given:
+            given["panel"] = panel_props(given["panel"])
+        if given.get("arrow") is not None:
+            given["arrow"] = arrow_props(given["arrow"])
         for key, value in given.items():
             self._put(key, value)
 
@@ -316,7 +323,7 @@ class Annotation(Text):
             self._waiting["arrow"] = arrowprops
             self._asked = self._asked | {"arrowprops": arrowprops}
 
-    def _make(self, axes):
+    def _enter(self, axes):
         place = _spot(axes, self._about, self._grounds[0])
         at = None
         if not self._beside:
@@ -485,7 +492,7 @@ class Legend:
         figure = parent if index is None else parent.figure
         self._asked = (figure, index, [], (list(handles), list(labels)), given)
 
-    def _enter(self, axes):
+    def _join(self, axes):
         """Stays where it is when its chart gets another legend."""
         core = axes.figure._core
         if axes._legend is not self:  # one that was made by itself

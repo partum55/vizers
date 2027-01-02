@@ -15,6 +15,7 @@ mod marks;
 mod nests;
 mod rails;
 mod settings;
+mod shapes;
 mod signals;
 mod signs;
 mod space;
@@ -236,6 +237,9 @@ impl Figure {
             "aspect" => ax.aspect = value.extract()?,
             "box_aspect" => ax.box_aspect = value.extract()?,
             "anchor" => ax.anchor = value.extract()?,
+            "see_through" => ax.see_through = value.extract()?,
+            "still" => ax.still = value.extract()?,
+            "forwards" => ax.forwards = value.extract()?,
             "hidden" => ax.hidden = value.extract()?,
             "face" => {
                 ax.face = match value.is_none() {
@@ -426,6 +430,7 @@ fn _vizers(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<signs::Sign>()?;
     m.add_function(wrap_pyfunction!(fonts::known_fonts, m)?)?;
     m.add_function(wrap_pyfunction!(fonts::words_outline, m)?)?;
+    m.add_class::<shapes::Surround>()?;
     fields::register(m)?;
     bins::register(m)?;
     images::register(m)?;

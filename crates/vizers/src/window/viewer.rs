@@ -120,7 +120,7 @@ struct Drag {
     from: Point,
     rect: Rect,
     /// Of the charts that it moves: several where they lie over each other.
-    limits: Vec<(usize, Limits)>,
+    limits: Vec<(usize, Rect, Limits)>,
     camera: Option<Camera>,
     moved: bool,
 }
@@ -262,9 +262,10 @@ impl Viewer {
         }
         let high = f64::from(self.size.1) * 72.0 / self.dpi;
         let on = self.pointer.and_then(|p| {
-            let (chart, [true, true]) = self.hit(p)? else {
+            let (charts, [true, true]) = self.hit(p)? else {
                 return None;
             };
+            let chart = *charts.first()?;
             let laid = self.laid();
             let r = laid.places[chart];
             let (x, y) = ((p.x - r.x) / r.w, (r.bottom() - p.y) / r.h);
@@ -331,13 +332,16 @@ impl Viewer {
     }
 
     /// The chart at a point of the page, and which of its axes the point is about: both inside, and one beside its numbers.
-    fn hit(&mut self, p: Point) -> Option<(usize, [bool; 2])> {
+    ///
+    /// Inside there may be several that don't lie over each other on purpose. The one on top is first, and the others follow as
+    /// far as what the pointer does goes on to them.
+    fn hit(&mut self, p: Point) -> Option<(Vec<usize>, [bool; 2])> {
         let places = self.laid().places.clone();
         let shown = |i: &usize| {
             let ax: &Axes = &self.frames[0].axes[*i];
-            !ax.hidden
+            !ax.hidden && !ax.still
         };
-        let (mut inside, mut beside) = (None, None);
+        let (mut inside, mut beside) = (Vec::new(), None);
         for i in (0..places.len().min(self.frames[0].axes.len())).filter(shown) {
             let r = places[i];
             let (across, down) = (
@@ -345,14 +349,32 @@ impl Viewer {
                 p.y >= r.y && p.y <= r.bottom(),
             );
             if across && down {
-                inside = Some((self.frames[0].base(i), [true, true]));
+                inside.push(i);
             } else if down && self.beside(i, p.x) {
-                beside = Some((i, [false, true]));
+                beside = Some((vec![i], [false, true]));
             } else if across && p.y > r.bottom() && p.y < r.bottom() + BESIDE {
-                beside = Some((i, [true, false]));
+                beside = Some((vec![i], [true, false]));
             }
         }
-        inside.or(beside)
+        if inside.is_empty() {
+            return beside;
+        }
+        let figure = &self.frames[0];
+        inside.sort_by(|a, b| figure.axes[*a].zorder.total_cmp(&figure.axes[*b].zorder));
+        let mut charts: Vec<usize> = Vec::new();
+        for base in inside.into_iter().rev().map(|i| figure.base(i)) {
+            let ax = &figure.axes[base];
+            if charts.contains(&base) {
+                continue;
+            }
+            if charts.is_empty() || ax.view == View::Flat {
+                charts.push(base);
+            }
+            if ax.view != View::Flat || !ax.forwards.unwrap_or(ax.see_through) {
+                break;
+            }
+        }
+        Some((charts, [true, true]))
     }
 
     /// Whether `x` is where the numbers along `y` of a chart are: at the left, or at the right of one that lies over another.
@@ -369,14 +391,16 @@ impl Viewer {
 
     /// The charts that move with this one: inside it all that lie over each other, and beside it only the one that the numbers
     /// there belong to. What only shows other units follows by itself.
-    fn stack(&self, chart: usize, axes: [bool; 2]) -> Vec<usize> {
+    fn stack(&self, charts: &[usize], axes: [bool; 2]) -> Vec<usize> {
         if axes != [true; 2] {
-            return vec![chart];
+            return charts.to_vec();
         }
         let figure = &self.frames[0];
         let own = |i: &usize| {
             let over = &figure.axes[*i].over;
-            figure.base(*i) == chart && over.as_ref().is_none_or(|o| o.warp.is_none())
+            charts.contains(&figure.base(*i))
+                && !figure.axes[*i].still
+                && over.as_ref().is_none_or(|o| o.warp.is_none())
         };
         (0..figure.axes.len()).filter(own).collect()
     }
@@ -416,10 +440,8 @@ impl Viewer {
         let Some(drag) = self.drag.clone() else {
             return true;
         };
-        let (dx, dy) = (
-            (p.x - drag.from.x) / drag.rect.w,
-            (p.y - drag.from.y) / drag.rect.h,
-        );
+        let by = |r: Rect| ((p.x - drag.from.x) / r.w, (p.y - drag.from.y) / r.h);
+        let (dx, dy) = by(drag.rect);
         if !drag.moved {
             if (p.x - drag.from.x).hypot(p.y - drag.from.y) < 2.0 {
                 return true;
@@ -440,10 +462,13 @@ impl Viewer {
                 self.changed();
             }
             (Button::Left, None) => {
-                for (axis, by) in [(0, -dx), (1, dy)] {
-                    for (chart, limits) in drag.limits.iter().filter(|_| drag.axes[axis]) {
-                        let at = |unit| limits.value(axis, unit);
-                        self.set_ends(*chart, axis, (at(by), at(1.0 + by)));
+                for (chart, rect, limits) in &drag.limits {
+                    let (dx, dy) = by(*rect);
+                    for (axis, by) in [(0, -dx), (1, dy)] {
+                        if drag.axes[axis] {
+                            let at = |unit| limits.value(axis, unit);
+                            self.set_ends(*chart, axis, (at(by), at(1.0 + by)));
+                        }
                     }
                 }
             }
@@ -462,13 +487,15 @@ impl Viewer {
         let Some(from) = self.pointer else {
             return;
         };
-        let Some((chart, axes)) = self.hit(from) else {
+        let Some((charts, axes)) = self.hit(from) else {
             return;
         };
+        let chart = charts[0];
         let laid = self.laid();
-        let (rect, all) = (laid.places[chart], laid.limits.clone());
-        let moved = self.stack(chart, axes).into_iter();
-        let limits = moved.map(|i| (i, all[i].clone())).collect();
+        let (places, all) = (laid.places.clone(), laid.limits.clone());
+        let rect = places[chart];
+        let moved = self.stack(&charts, axes).into_iter();
+        let limits = moved.map(|i| (i, places[i], all[i].clone())).collect();
         let camera = match self.figure().axes[chart].view {
             View::Flat => None,
             View::Orbit(camera) => Some(camera),
@@ -497,13 +524,13 @@ impl Viewer {
         let (Button::Right, true, Some(to)) = (drag.button, drag.moved, self.pointer) else {
             return;
         };
-        let (r, a) = (drag.rect, drag.from);
-        let across = |x: f64| ((x - r.x) / r.w).clamp(0.0, 1.0);
-        let up = |y: f64| ((r.bottom() - y) / r.h).clamp(0.0, 1.0);
-        let sides = [(across(a.x), across(to.x)), (up(a.y), up(to.y))];
-        for (axis, (u, v)) in sides.into_iter().enumerate() {
-            if drag.axes[axis] && (u - v).abs() > 0.01 {
-                for (chart, limits) in &drag.limits {
+        let a = drag.from;
+        for (chart, r, limits) in &drag.limits {
+            let across = |x: f64| ((x - r.x) / r.w).clamp(0.0, 1.0);
+            let up = |y: f64| ((r.bottom() - y) / r.h).clamp(0.0, 1.0);
+            let sides = [(across(a.x), across(to.x)), (up(a.y), up(to.y))];
+            for (axis, (u, v)) in sides.into_iter().enumerate() {
+                if drag.axes[axis] && (u - v).abs() > 0.01 {
                     let at = |unit| limits.value(axis, unit);
                     self.set_ends(*chart, axis, (at(u.min(v)), at(u.max(v))));
                 }
@@ -516,32 +543,36 @@ impl Viewer {
         let Some(p) = self.pointer.filter(|_| steps != 0.0 && steps.is_finite()) else {
             return;
         };
-        let Some((chart, axes)) = self.hit(p) else {
+        let Some((charts, axes)) = self.hit(p) else {
             return;
         };
+        let chart = charts[0];
         if self.wheel != Some(chart) {
             self.remember();
             self.wheel = Some(chart);
         }
         let laid = self.laid();
-        let (r, limits) = (laid.places[chart], laid.limits.clone());
+        let (places, limits) = (laid.places.clone(), laid.limits.clone());
         let part = STEP.powf(steps.clamp(-10.0, 10.0));
         let view = self.frames[0].axes[chart].view;
         let flat = view == View::Flat;
         let round = matches!(view, View::Polar(_));
-        let at = if round {
-            [0.0; 3] // the middle stays in the middle
-        } else if flat {
-            [(p.x - r.x) / r.w, (r.bottom() - p.y) / r.h, 0.5]
-        } else {
-            [0.5; 3]
+        let at = |r: Rect| {
+            if round {
+                [0.0; 3] // the middle stays in the middle
+            } else if flat {
+                [(p.x - r.x) / r.w, (r.bottom() - p.y) / r.h, 0.5]
+            } else {
+                [0.5; 3]
+            }
         };
         let wanted = if round {
             [false, true, false]
         } else {
             [axes[0] || !flat, axes[1] || !flat, !flat]
         };
-        for chart in self.stack(chart, axes) {
+        for chart in self.stack(&charts, axes) {
+            let at = at(places[chart]);
             for axis in (0..3).filter(|i| wanted[*i]) {
                 let end =
                     |unit: f64| limits[chart].value(axis, at[axis] + (unit - at[axis]) * part);
@@ -577,6 +608,7 @@ impl Viewer {
             }
             Key::Grid => {
                 let hit = self.pointer.and_then(|p| self.hit(p));
+                let hit = hit.map(|(charts, axes)| (charts[0], axes));
                 if let Some((chart, _)) = hit.or((self.looks.len() == 1).then_some((0, [true; 2])))
                 {
                     self.remember();
@@ -665,7 +697,8 @@ impl Viewer {
     /// What the pointer is at, in words.
     fn place(&mut self) -> Option<String> {
         let p = self.pointer?;
-        let (chart, axes) = self.hit(p)?;
+        let (charts, axes) = self.hit(p)?;
+        let chart = charts[0];
         if let View::Orbit(camera) = self.figure().axes[chart].view {
             let (up, round) = (camera.elevation, camera.azimuth);
             return Some(format!("elev = {up:.0}°    azim = {round:.0}°").replace('-', "\u{2212}"));
@@ -774,6 +807,7 @@ fn number(v: f64, step: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::axes::Site;
 
     fn flat() -> Viewer {
         let mut figure = Figure::subplots(1, 1);
@@ -997,5 +1031,56 @@ mod tests {
         assert!(near(ends(&v, 0), before));
         v.key(Key::Home);
         assert!(ends(&v, 0).1 > 49.0);
+    }
+
+    /// A chart as large as the page and a small one over its left lower corner.
+    fn two() -> Figure {
+        let mut figure = Figure::subplots(1, 1);
+        figure.ax(0).set_xlim(0.0, 10.0).set_ylim(0.0, 10.0);
+        let small = figure.add_axes(Site::At(Rect::new(0.2, 0.5, 0.3, 0.3)));
+        small.set_xlim(0.0, 1.0).set_ylim(0.0, 1.0);
+        figure
+    }
+
+    /// Which of them a drag in the middle of the small one moves.
+    fn moved(figure: Figure) -> [bool; 2] {
+        let mut viewer = Viewer::new(figure, 100.0);
+        let before = viewer.figure().ends();
+        let (x, y) = at(&mut viewer, 1, 0.5, 0.5);
+        viewer.pointer_moved(x, y);
+        viewer.pressed(Button::Left);
+        viewer.pointer_moved(x + 20.0, y);
+        viewer.released();
+        let after = viewer.figure().ends();
+        [0, 1].map(|i| before[i] != after[i])
+    }
+
+    #[test]
+    fn the_chart_on_top_keeps_the_pointer_unless_it_lets_go() {
+        assert_eq!(moved(two()), [false, true]);
+        let mut figure = two();
+        figure.ax(1).see_through = true;
+        assert_eq!(moved(figure.clone()), [true, true]);
+        figure.ax(1).forwards = Some(false);
+        assert_eq!(moved(figure), [false, true]);
+        let mut figure = two();
+        figure.ax(1).still = true;
+        assert_eq!(moved(figure), [true, false]);
+    }
+
+    #[test]
+    fn charts_that_move_together_move_by_as_much_of_the_page() {
+        let mut figure = two();
+        figure.ax(1).forwards = Some(true);
+        let mut viewer = Viewer::new(figure, 100.0);
+        let (x, y) = at(&mut viewer, 1, 0.5, 0.5);
+        let wide = [0, 1].map(|i| viewer.laid().places[i].w * 100.0 / 72.0);
+        viewer.pointer_moved(x, y);
+        viewer.pressed(Button::Left);
+        viewer.pointer_moved(x - 30.0, y);
+        viewer.released();
+        let ends = viewer.figure().ends();
+        assert!((ends[0][0].0 - 10.0 * 30.0 / wide[0]).abs() < 1e-6);
+        assert!((ends[1][0].0 - 30.0 / wide[1]).abs() < 1e-6);
     }
 }

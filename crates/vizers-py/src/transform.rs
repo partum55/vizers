@@ -294,7 +294,7 @@ impl Path {
 /// An area, and what its numbers mean.
 type Area<'py> = (Bound<'py, PyAny>, PyRef<'py, Transform>);
 
-fn region(value: &Bound<'_, PyAny>) -> PyResult<Option<Region>> {
+pub fn region(value: &Bound<'_, PyAny>) -> PyResult<Option<Region>> {
     let Some((outline, through)) = value.extract::<Option<Area<'_>>>()? else {
         return Ok(None);
     };
@@ -340,6 +340,18 @@ impl Figure {
     fn matrix(&self, py: Python<'_>, way: &Transform) -> PyResult<Option<[f64; 6]>> {
         let (figure, way) = (&self.0, way.0.shared());
         Ok(guarded(py, || figure.matrix(&way))?.map(|m| m.0))
+    }
+
+    fn box_of_number(
+        &self,
+        py: Python<'_>,
+        chart: usize,
+        axis: usize,
+        value: f64,
+    ) -> PyResult<Option<[f64; 4]>> {
+        let figure = &self.0;
+        let found = guarded(py, || figure.box_of_number(chart, axis, value))?;
+        Ok(found.map(|r| in_pixels(figure, r)))
     }
 
     /// The box around an artist, in pixels from the left lower corner of the page.

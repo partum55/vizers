@@ -66,7 +66,7 @@ def _style(name, **how):
     return ",".join([str(name), *(f"{key}={value}" for key, value in how.items())])
 
 
-def _enter(axes, artist):
+def _number_in(axes, artist):
     """Puts an artist into the chart whose box draws it. Gives its number."""
     if artist._index is None:
         axes._adopt(artist, hosted=True)
@@ -136,7 +136,7 @@ class DrawingArea(OffsetBox):
         self._changed()
 
     def _enter_all(self, axes):
-        return [_enter(axes, a) for a in self._children]
+        return [_number_in(axes, a) for a in self._children]
 
     def _tree(self, axes):
         size, before = (float(self.width), float(self.height)), (float(self.xdescent), float(self.ydescent))
@@ -156,7 +156,7 @@ class AuxTransformBox(OffsetBox):
     add_artist = DrawingArea.add_artist
 
     def _tree(self, axes):
-        return "through", self.aux_transform._core, [_enter(axes, a) for a in self._children]
+        return "through", self.aux_transform._core, [_number_in(axes, a) for a in self._children]
 
 
 class TextArea(OffsetBox):
@@ -173,7 +173,7 @@ class TextArea(OffsetBox):
         return self._text.get_text()
 
     def _tree(self, axes):
-        return "words", _enter(axes, self._text)
+        return "words", _number_in(axes, self._text)
 
 
 class BboxImage(AxesImage):
@@ -214,7 +214,7 @@ class BboxImage(AxesImage):
 
     set_array = set_data
 
-    def _make(self, axes):
+    def _enter(self, axes):
         if self._made is None:
             raise ValueError("this picture has no data yet: call set_data")
         if not self._mapped:
@@ -222,11 +222,13 @@ class BboxImage(AxesImage):
                 self._waiting.pop(name, None)
         return axes.figure._core.picture(axes._index, *self._made, self._size, self.origin != "lower")
 
-    def _enter(self, axes):
+    def _join(self, axes):
         box = self.bbox
         owner = getattr(box, "__self__", None)
         if isinstance(owner, Artist) and getattr(box, "__name__", "") in ("get_window_extent", "get_tightbbox"):
-            way = type(axes.transAxes)._of(_ground(owner, axes)[0], axes.figure._root)  # wherever that is when it is drawn
+            way = type(axes.transAxes)._of(
+                _ground(owner, axes)[0], axes.figure._root
+            )  # wherever that is when it is drawn
         else:
             box = box(None) if callable(box) and not isinstance(box, BboxBase) else box
             way = type(axes.transAxes)._of(box._node, axes.figure._root)
@@ -245,7 +247,14 @@ class OffsetImage(OffsetBox):
         if not dpi_cor:
             raise NotImplementedError("vizers has no pixels: a picture in a box is so many points large")
         picture = BboxImage(
-            Bbox.unit(), cmap=cmap, norm=norm, interpolation=interpolation, origin=origin, filterrad=filterrad, data=arr, **given
+            Bbox.unit(),
+            cmap=cmap,
+            norm=norm,
+            interpolation=interpolation,
+            origin=origin,
+            filterrad=filterrad,
+            data=arr,
+            **given,
         )
         super().__init__(picture)
         self.image, self._data = picture, arr
@@ -271,7 +280,7 @@ class OffsetImage(OffsetBox):
         return self._data
 
     def _tree(self, axes):
-        return "sheet", self._points, (0.0, 0.0), False, [_enter(axes, self.image)]
+        return "sheet", self._points, (0.0, 0.0), False, [_number_in(axes, self.image)]
 
 
 class PackerBase(OffsetBox):
@@ -341,7 +350,7 @@ class _Seated(OffsetBox, Artist):
         """What the core is told of its frame."""
         self._waiting |= {"size": self._font_size(axes), "pad": pad, "frame": self.patch._asked()}
 
-    def _enter(self, axes):
+    def _join(self, axes):
         if not self._children:
             raise ValueError("this box has nothing in it")
         return axes._adopt(self)
@@ -386,7 +395,7 @@ class AnchoredOffsetbox(_Seated):
             bbox = Bbox.from_bounds(*bbox, *((0.0, 0.0) if len(bbox) == 2 else ()))
         self._anchor = bbox if bbox is None or transform is None else TransformedBbox(bbox, transform)
 
-    def _make(self, axes):
+    def _enter(self, axes):
         size = self._font_size(axes)
         self._dressed(axes, self.pad * size)
         within = None if self._anchor is None else self._anchor._node
@@ -422,7 +431,7 @@ class AnnotationBbox(_Seated):
         if arrowprops is not None:
             self._waiting["arrow"] = _arrow_look(arrowprops)
 
-    def _make(self, axes):
+    def _enter(self, axes):
         self._dressed(axes, 0.0)
         about = _spot(axes, self.xy, self.xycoords)
         at = _spot(axes, self.xybox, self.boxcoords)

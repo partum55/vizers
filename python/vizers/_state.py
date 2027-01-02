@@ -1,6 +1,7 @@
 """What charts and the things in them say of themselves when they are asked, with matplotlib's names."""
 
 import contextvars
+from collections import namedtuple
 
 import numers as nm
 
@@ -56,8 +57,14 @@ def _area(value):
     if isinstance(value, tuple):
         path, transform = value
         return path._core, as_transform(transform)._core
+    if hasattr(value, "get_xydata"):
+        # A line: the box around it, and that around one point is as round as its marker.
+        points = Path.circle((0.5, 0.5), 0.5) if len(value.get_xdata()) == 1 else Path.unit_rectangle()
+        return points._core, _vizers.Transform.artist(value.axes._index, value._index)
     if hasattr(value, "_shape"):
         return value._shape, value.get_transform()._core
+    if hasattr(value, "get_path"):
+        return value.get_path()._core, value.get_transform()._core
     raise TypeError("a clip is a box, a shape of vizers.patches, or a path with its transform")
 
 
@@ -128,8 +135,75 @@ class Moved:
     get_tightbbox = get_window_extent
 
 
+class _Numbers(list):
+    """Numbers that tell when they are changed in place."""
+
+    def __init__(self, numbers, tell):
+        super().__init__(numbers)
+        self._tell = tell
+
+
+def _telling(name):
+    def change(self, *args):
+        found = getattr(list, name)(self, *args)
+        self._tell()
+        return found
+
+    return change
+
+
+for _name in ("append", "clear", "extend", "insert", "pop", "remove", "__delitem__", "__iadd__", "__setitem__"):
+    setattr(_Numbers, _name, _telling(_name))
+
+StickyEdges = namedtuple("StickyEdges", "x y")
+
+
 class ArtistState(Moved):
     """What everything in a chart can be asked."""
+
+    def get_gid(self):
+        """Its name in an SVG, or `None`."""
+        return (self._waiting.get("id") if self._index is None else self._get("id")) or None
+
+    def set_gid(self, gid):
+        """The `id` that it has in an SVG, for a script or a filter that looks for it there."""
+        self._put("id", "" if gid is None else str(gid))
+
+    @property
+    def sticky_edges(self):
+        """Numbers that no room is left beyond where the data ends there: `bar.sticky_edges.y.append(0)`."""
+        if "_sticky" not in self.__dict__:
+            self._sticky = StickyEdges(_Numbers([], self._stick), _Numbers([], self._stick))
+        return self._sticky
+
+    def _stick(self):
+        x, y = self._sticky
+        self._put("sticky", (numbers(x), numbers(y)))
+
+    def _look_like(self, other):
+        """Takes the look of another one of its kind, and all else but its data and its place in the order."""
+        if (self._index is None) != (other._index is None):
+            raise NotImplementedError("vizers copies the look where both are in a chart, or neither")
+        if self._index is None:
+            own = {k: v for k, v in self._waiting.items() if k == "zorder"}
+            self._waiting = {k: v for k, v in other._waiting.items() if k != "zorder"} | own
+        else:
+            _core(self).look_like(self.axes._index, self._index, other.axes._index, other._index)
+        self._label = other._label
+        for name in (
+            "_transform",
+            "_clipped",
+            "_clip_box",
+            "_clip_path",
+            "_effects",
+            "_ends",
+            "_fillstyle",
+            "_marker",
+            "_other",
+        ):
+            self.__dict__.pop(name, None)
+            if name in other.__dict__:
+                setattr(self, name, other.__dict__[name])
 
     def _get(self, key):
         core, axes, index = self._home()
@@ -535,23 +609,27 @@ class AxesState:
         return self._adopt(p)
 
     def add_artist(self, a):
-        """Puts something of your own into the chart: a line, a shape, words, a box of `vizers.offsetbox`, or another legend
-        besides the last one."""
-        enter = getattr(a, "_enter", None)
-        if enter is None:
+        """Puts something of your own into the chart: a line, a shape, a collection, words, a box of `vizers.offsetbox`, or another
+        legend besides the last one."""
+        join = getattr(a, "_join", None)
+        if join is None:
             raise TypeError(
-                "vizers adds lines, shapes, words, boxes of vizers.offsetbox and legends; its functions, such as scatter, add "
-                "the rest"
+                "vizers adds lines, shapes, collections, words, boxes of vizers.offsetbox and legends; its functions, such as "
+                "scatter, add the rest"
             )
-        return enter(self)
+        return join(self)
 
-    def _adopt(self, artist, make=None, hosted=False):
+    def _adopt(self, artist, hosted=False):
         """Puts an artist that was made by itself into the chart. Something else draws it if it is `hosted`."""
+        if not hasattr(artist, "_enter"):
+            raise TypeError(
+                "vizers adds lines, shapes, words and collections; its functions, such as scatter, add the rest"
+            )
         if artist._index is not None:
             raise ValueError("this is in a chart already")
         if getattr(artist, "_made", None) is None:
             raise ValueError("this was taken out of its chart for good: make another one")
-        index, given = artist._make(self) if make is None else make(), artist._waiting
+        index, given = artist._enter(self), artist._waiting
         artist._index, artist._made = index, None
         artist.axes = self
         if type(artist).set_figure is not ArtistState.set_figure:

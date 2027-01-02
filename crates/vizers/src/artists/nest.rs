@@ -5,7 +5,7 @@ use super::{Artist, Common, Panel, Scope, common_setters};
 use crate::arrow::Arrow;
 use crate::axes::{Align, Axes, Corner};
 use crate::effects;
-use crate::geom::{Point, Rect};
+use crate::geom::{Path, Point, Rect};
 use crate::layout::{Chart, Extent, Limits, Marks};
 use crate::scene::{Clip, Shape};
 use crate::style::Style;
@@ -239,7 +239,7 @@ impl Item {
                     x: [0.0, wide],
                     y: [-fall, rise],
                 };
-                (reach, text.shapes(&set, chart.style))
+                (reach, text.shapes(&set, chart))
             }
             Self::Pack(pack) => pack.make(chart),
             Self::Padded { item, pad, frame } => {
@@ -265,7 +265,7 @@ fn is_inside(p: Point, r: Rect) -> bool {
 
 /// A frame around something, with its effects.
 fn framed(frame: &Panel, reach: Reach, style: &Style, size: f64, alpha: f64) -> Vec<Shape> {
-    let mut out = vec![frame.around(reach.rect(), size, alpha, style)];
+    let mut out = vec![frame.outline(reach.rect(), size, alpha, style)];
     effects::over(&mut out, 0, &frame.effects);
     out
 }
@@ -356,10 +356,10 @@ impl Nest {
             } => {
                 let size = chart.style.text_size;
                 let about = match about {
-                    Some(spot) => Some(text::find(chart, spot, None, size)?),
+                    Some(spot) => Some(text::find(chart, None, spot, None, size)?),
                     None => None,
                 };
-                let at = text::find(chart, at, about, size)?;
+                let at = text::find(chart, None, at, about, size)?;
                 let x = r.x + part[0] * r.w;
                 let y = r.bottom() - part[1] * r.h;
                 (Point::new(at.x - x, at.y - y), about)
@@ -371,7 +371,7 @@ impl Nest {
     /// The box with its frame on the page.
     pub(crate) fn bounds(&self, chart: &Chart) -> Option<Rect> {
         let (reach, _, at, _) = self.set(chart)?;
-        let frame = self.frame.as_ref().map_or(0.0, |f| f.pad);
+        let frame = self.frame.as_ref().map_or(0.0, |f| f.frame.pad);
         let more = frame * self.size.unwrap_or(chart.style.text_size);
         Some(reach.padded(more).rect().moved(at.x, at.y))
     }
@@ -414,14 +414,10 @@ impl Artist for Nest {
                 size: arrow.size.or(self.size).or(Some(style.text_size)),
                 ..Arrow::clone(arrow)
             };
-            let middle = Point::new(r.x + r.w / 2.0, r.y + r.h / 2.0);
-            let hull = [
-                Point::new(r.x, r.y),
-                Point::new(r.right(), r.y),
-                Point::new(r.right(), r.bottom()),
-                Point::new(r.x, r.bottom()),
-            ];
-            out.extend(arrow.shapes(middle, about, Some(&hull), style.muted, style));
+            let [x, y] = arrow.start;
+            let start = Point::new(r.x + x * r.w, r.bottom() - y * r.h);
+            let hull = Path::rect(r);
+            out.extend(arrow.shapes(start, about, Some(&hull), style.muted, chart));
             effects::over(&mut out, 0, &arrow.effects);
         }
         if let Some(frame) = &self.frame {
@@ -444,7 +440,7 @@ impl Artist for Nest {
     fn sample(&self, chart: &Chart, area: Rect, out: &mut Vec<Shape>) {
         if let Some(frame) = &self.frame {
             let side = Rect::new(area.x, area.y, area.h.min(area.w), area.h);
-            out.push(frame.around(side, 0.0, self.common.alpha, chart.style));
+            out.push(frame.outline(side, 0.0, self.common.alpha, chart.style));
         }
     }
 

@@ -216,9 +216,9 @@ impl Figure {
         Ok((camera.roll, camera.zoom))
     }
 
-    fn equal_box(&mut self, ax: usize) -> PyResult<()> {
+    fn equal_box(&mut self, ax: usize, which: [bool; 3]) -> PyResult<()> {
         self.axes(ax)?;
-        self.0.set_equal_box(ax).map_err(wrong)?;
+        self.0.set_equal_axes(ax, which).map_err(wrong)?;
         Ok(())
     }
 

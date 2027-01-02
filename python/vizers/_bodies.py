@@ -58,6 +58,16 @@ class Body(CollectionState, ScalarMappable):
     _width = 2  # how many numbers a point has
     _many = {"edge": "edges"}
 
+    _closed = False
+
+    def _enter(self, chart):
+        core = chart.figure._core
+        if self._width == 2:
+            return core.flat_rows(chart._index, *with_zeros(self._made), self._closed)
+        if not hasattr(chart, "get_zlim"):
+            raise ValueError("this is in space: the chart needs projection='3d'")
+        return (core.faces3 if self._closed else core.lines3)(chart._index, *self._made)
+
     def _begin(self, name, rows, array, given):
         if array is not None:
             given = given | {"numbers": numbers(array)}
@@ -77,14 +87,6 @@ class Body(CollectionState, ScalarMappable):
 
     _closed = False
 
-    def _make(self, axes):
-        core = axes.figure._core
-        if self._width == 2:
-            return core.flat_rows(axes._index, *with_zeros(self._made), self._closed)
-        if not hasattr(axes, "get_zlim"):
-            raise ValueError("this is in space: the chart needs projection='3d'")
-        return (core.faces3 if self._closed else core.lines3)(axes._index, *self._made)
-
     def _replace(self, rows):
         points = points_of(rows, self._width)
         if self._index is None:
@@ -102,6 +104,12 @@ class Body(CollectionState, ScalarMappable):
             rows.append(flat[at : at + n, : self._width])
             at += n
         return rows
+
+
+def placed(collection, rows, given):
+    from ._shapes import placed  # which are made of the classes here
+
+    placed(collection, rows, given)
 
 
 def with_zeros(points):
@@ -123,9 +131,13 @@ class PolyCollection(Body):
         "light": "light",
         "numbers": "numbers",
     }
+    _closed = True
 
     def __init__(self, verts, *, array=None, **given):
-        self._begin("PolyCollection", verts, array, given)
+        if given.get("offsets") is not None:
+            placed(self, verts, given | {"array": array})
+        else:
+            self._begin("PolyCollection", verts, array, given)
 
     def set_verts(self, verts, closed=True):
         """Other polygons. Colours that were given for each have to be as many."""
@@ -157,7 +169,10 @@ class LineCollection(Body):
     def __init__(self, segments, *, array=None, **given):
         if "colors" in given:
             given["color"] = given.pop("colors")
-        self._begin("LineCollection", segments, array, given)
+        if given.get("offsets") is not None:
+            placed(self, segments, given | {"array": array})
+        else:
+            self._begin("LineCollection", segments, array, given)
 
     def set_segments(self, segments):
         """Other lines. Colours that were given for each have to be as many."""
@@ -240,13 +255,9 @@ class Collections:
     """The methods of `Axes` for collections of your own."""
 
     def add_collection(self, collection, autolim=True):
-        """Puts a `LineCollection` or a `PolyCollection` of `vizers.collections` into the chart."""
+        """Puts one of `vizers.collections` into the chart."""
         if not autolim:
             raise NotImplementedError("vizers always shows all of a collection: set the limits yourself")
-        if not isinstance(collection, (PolyCollection, LineCollection)):
-            raise TypeError(
-                "vizers adds a LineCollection or a PolyCollection: its functions, such as scatter, add the rest"
-            )
         return self._adopt(collection)
 
 

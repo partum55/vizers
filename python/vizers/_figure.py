@@ -6,7 +6,7 @@ import pathlib
 from . import _charts, _layout, _table, _vizers, layout_engine
 from ._artist import Artist, BarContainer, Line2D, PathCollection, ScalarMappable, only, scatter_look, take
 from ._axis import Spines
-from ._data import flat, numbers, parse_format, values
+from ._data import flat, number, numbers, parse_format, values
 from ._events import Events
 from ._settings import rcParams
 from ._state import _DRAWN, findobj
@@ -47,7 +47,7 @@ class Axes(*_charts.MIXINS):
     def _add_one(self, kind, index, given):
         """The same for one of several that one call makes. After the last, `settle` says that the call is over."""
         label = given.get("label")
-        artist = kind.__new__(kind)
+        artist = kind.__new__(kind) if isinstance(kind, type) else kind
         artist.axes, artist.figure, artist._index = self, self.figure, index
         artist._label = "" if label is None else str(label)
         return self._dress(artist, given)
@@ -229,6 +229,10 @@ class Page:
 
     transData = property(lambda self: self.figure.transSubfigure)
 
+    @staticmethod
+    def _point(*place):
+        return tuple(number(v) for v in place)
+
 
 # Axes by the name of their projection.
 # Parts of the room from the left and from below.
@@ -295,10 +299,13 @@ class _Canvas:
         self.figure, self.manager = figure, self
 
     def draw(self):
-        """Tells those who want to know that the figure is drawn. That it is when it is shown or written."""
-        self.figure._events.drawn()
+        """Lets everybody have a say who waits for a figure to be drawn. Its picture is made when it is shown or written."""
+        self.figure._ready()
 
     draw_idle = draw
+
+    def get_renderer(self):
+        return _Pen(self.figure)
 
     def mpl_connect(self, s, func):
         """Calls `func` with an event when something happens: `"draw_event"`, `"close_event"`, and in a window the buttons, the
@@ -312,9 +319,6 @@ class _Canvas:
         from .pyplot import pause
 
         pause(0.0)
-
-    def get_renderer(self):
-        """Nothing that could be asked: places are the same without one."""
 
     def get_width_height(self):
         return tuple(round(v * self.figure.dpi) for v in self.figure.get_size_inches())
@@ -364,6 +368,7 @@ class Figure(*_charts.FIGURE_MIXINS):
             self.set_layout_engine(layouts)
 
     number = None  # which `pyplot` gives it
+    _getting_ready = False
 
     def add_artist(self, artist, clip=False):
         """Puts a line or a shape of your own on the figure. Its numbers are parts of that, unless it has a transform."""
@@ -477,7 +482,9 @@ class Figure(*_charts.FIGURE_MIXINS):
 
     @property
     def canvas(self):
-        return _Canvas(self)
+        if "_canvas" not in self.__dict__:
+            self._canvas = _Canvas(self)
+        return self._canvas
 
     def set_dpi(self, dpi):
         self._core.set("dpi", float(dpi))
@@ -534,10 +541,22 @@ class Figure(*_charts.FIGURE_MIXINS):
     def _ready(self):
         """Has artists with a `draw` of their own say what they draw. Gives the core, which draws the rest."""
         root = self._root
-        root._events.drawn()
+        if root._getting_ready:
+            return root._core
+        root._getting_ready = True
+        try:
+            root._draw_own()
+            root._events.drawn()
+        finally:
+            root._getting_ready = False
+        return root._core
+
+    def _draw_own(self):
+        """Calls the `draw` of artists of classes that vizers does not have."""
+        root = self
         for place in (*root._charts, root._page):
             for artist in [a for a in place._artists if isinstance(a, Artist)]:
-                if type(artist).draw is Artist.draw:
+                if type(artist).draw is Artist.draw or type(artist).__module__.startswith("vizers"):
                     continue
                 drawn = []
                 before = _DRAWN.set(drawn)
@@ -551,7 +570,6 @@ class Figure(*_charts.FIGURE_MIXINS):
                         home._adopt(one, hosted=True)
                         root._core.host(home._index, [one._index], False)
                 root._core.host(place._index, [artist._index], artist not in drawn)
-        return root._core
 
     def show(self, warn=True):
         """Shows the figure in a notebook or in a window, and waits until that is closed.
