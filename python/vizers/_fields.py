@@ -9,7 +9,6 @@ from ._data import colors as all_colors
 from ._data import many, numbers, values
 from .colors import Colormap
 from .image import Images, bytes_of, pixels, rows_of_numbers
-from .patches import Patch
 from .ticker import Locator, LogLocator, _spec
 
 
@@ -56,6 +55,16 @@ class AxesImage(ScalarMappable):
 
     set_array = set_data
 
+    def get_extent(self):
+        """Where it is among the data: its left, right, lower and upper edge, as `imshow` takes it."""
+        (left, right), (first, last) = self._get("extent")
+        return [left, right, last, first] if self._down else [left, right, first, last]
+
+    def set_extent(self, extent):
+        """Puts it between other edges: left, right, lower and upper."""
+        left, right, low, high = (float(v) for v in extent)
+        self._put("extent", ((left, right), (high, low) if self._down else (low, high)))
+
 
 class QuadMesh(ScalarMappable):
     """The cells of a `pcolormesh`."""
@@ -99,6 +108,8 @@ class QuadContourSet(ScalarMappable):
             lines = core.contour_lines(*at)
             samples = [Line2D([], [], color=c, linewidth=w, linestyle=d) for _, c, w, d in lines]
             return samples, [f"${variable_name} = {str_format(level)}$" for level, *_ in lines]
+        from .patches import Patch
+
         names, samples = [], []
         for i, (low, high, color) in enumerate(core.contour_bands(*at)):
             hatch = self._hatches[i % len(self._hatches)] if self._hatches else None
@@ -208,10 +219,15 @@ class Fields:
     def imshow(
         self, X, cmap=None, norm=None, *, aspect=None, origin=None, extent=None, filternorm=True, resample=None, **given
     ):
-        """A matrix as a picture, or a picture of given colours: `(rows, columns, 3 or 4)`.
+        """A matrix as a picture, or a picture of given colours: `(rows, columns, 3 or 4)`. `clim` is `vmin` and `vmax` in one.
 
         `values=True` writes the numbers into the cells if they fit, which the style `minimal` does by itself.
         """
+        if given.get("clim") is not None:
+            if norm is not None or {"vmin", "vmax"} & given.keys():
+                raise ValueError("imshow takes clim, or vmin and vmax, or a norm")
+            given["vmin"], given["vmax"] = given["clim"]
+        given.pop("clim", None)
         look = take("imshow", given | {"cmap": cmap, "norm": norm}, AxesImage._keys)
         if origin not in (None, "upper", "lower"):
             raise ValueError("the origin is 'upper' or 'lower'")
@@ -232,6 +248,7 @@ class Fields:
             self.set_aspect(aspect)
         image = self._add(AxesImage, index, look)
         image._whole = not hasattr(X, "mask") and getattr(getattr(X, "dtype", None), "kind", "f") in "iu"
+        image._down = place[1]
         return image
 
     def matshow(self, Z, **given):

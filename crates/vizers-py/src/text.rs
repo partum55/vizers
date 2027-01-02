@@ -4,12 +4,13 @@ use pyo3::exceptions::{PyIndexError, PyNotImplementedError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use vizers::{
-    Across, Align, Arrow, Artist, Axes, Body, Dropped, Edge, Font, FontSize, Ground, Handle,
+    Across, Align, Arrow, Artist, Axes, Body, Dart, Dropped, Edge, Font, FontSize, Ground, Handle,
     Legend, Panel, Sample, Spot, Text, Title, TitleLook, Up, View, Way, Weight,
 };
 
 use crate::Figure;
 use crate::convert::{Painted, align, dash, fixed, size, wrong};
+use crate::shapes::Surround;
 use crate::transform::{self, Transform};
 
 /// Words as the core takes them: a mistake in a formula is an error here, and not a formula that stays as it was written.
@@ -157,7 +158,13 @@ fn title_at<'a>(ax: &'a mut Axes, which: &str) -> &'a mut Title {
 
 fn panel(given: &Bound<'_, PyDict>) -> PyResult<Panel> {
     let mut panel = match given.get_item("boxstyle")? {
-        Some(style) => Panel::parse(&style.extract::<String>()?).map_err(wrong)?,
+        Some(style) => match style.cast::<Surround>() {
+            Ok(own) => Panel {
+                frame: own.get().0.clone(),
+                ..Panel::default()
+            },
+            Err(_) => Panel::parse(&style.extract::<String>()?).map_err(wrong)?,
+        },
         None => Panel::default(),
     };
     for (key, value) in given {
@@ -177,7 +184,7 @@ fn panel(given: &Bound<'_, PyDict>) -> PyResult<Panel> {
             "linestyle" | "ls" => panel.dash = dash(&value)?,
             "alpha" => panel.alpha = value.extract()?,
             // In matplotlib's points, where 10 is the usual size of letters.
-            "pad" => panel.pad = size(&value)? / 10.0,
+            "pad" => panel.frame.pad = size(&value)? / 10.0,
             _ => return Err(unknown("bbox", &key)),
         }
     }
@@ -202,13 +209,14 @@ pub fn arrow(given: &Bound<'_, PyDict>) -> PyResult<Arrow> {
         }
         None => {
             let width = number("width", 3.0)?;
-            Body::Area {
-                tail: [width; 2],
+            Body::Dart(Dart {
+                tail: [width; 3],
                 head: [number("headwidth", 11.0)?, number("headlength", 10.0)?],
-            }
+                ..Dart::default()
+            })
         }
     };
-    let filled = matches!(arrow.body, Body::Area { .. });
+    let filled = matches!(arrow.body, Body::Dart(_));
     for (key, value) in given {
         if value.is_none() {
             continue;
@@ -226,8 +234,11 @@ pub fn arrow(given: &Bound<'_, PyDict>) -> PyResult<Arrow> {
             }
             "color" => arrow.color = Some(value.extract::<Painted>()?.0),
             "facecolor" | "fc" => {
-                if filled || arrow.color.is_none() {
-                    arrow.color = Some(value.extract::<Painted>()?.0);
+                let color = Some(value.extract::<Painted>()?.0);
+                if filled {
+                    arrow.color = color;
+                } else {
+                    arrow.fill = color;
                 }
             }
             "edgecolor" | "ec" => {
@@ -243,6 +254,9 @@ pub fn arrow(given: &Bound<'_, PyDict>) -> PyResult<Arrow> {
             "alpha" => arrow.alpha = value.extract()?,
             "shrinkA" => arrow.gaps[0] = size(&value)?,
             "shrinkB" => arrow.gaps[1] = size(&value)?,
+            "relpos" => arrow.start = value.extract()?,
+            "patchA" => arrow.keeps_off[0] = transform::region(&value)?,
+            "patchB" => arrow.keeps_off[1] = transform::region(&value)?,
             _ => return Err(unknown("arrowprops", &key)),
         }
     }
@@ -314,17 +328,17 @@ pub fn text(
 
 /// A place on an axis: a number, or one of its names.
 #[derive(FromPyObject)]
-enum Coordinate {
+pub enum Coordinate {
     Number(f64),
     Name(String),
 }
 
 /// Numbers of a place, and what they mean.
-type Place<'py> = (Coordinate, Coordinate, f64, Meaning<'py>, Meaning<'py>);
+pub type Place<'py> = (Coordinate, Coordinate, f64, Meaning<'py>, Meaning<'py>);
 
 /// What a number of a place is counted in: a name of matplotlib's, or a transform of both numbers.
 #[derive(FromPyObject)]
-enum Meaning<'py> {
+pub enum Meaning<'py> {
     Name(String),
     Through(PyRef<'py, Transform>),
 }
@@ -342,7 +356,7 @@ impl Meaning<'_> {
 type Named<'py> = (Words, Bound<'py, Figure>, usize, usize);
 
 impl Figure {
-    fn spot(&mut self, ax: usize, (x, y, z, of_x, of_y): Place<'_>) -> PyResult<Spot> {
+    pub fn spot(&mut self, ax: usize, (x, y, z, of_x, of_y): Place<'_>) -> PyResult<Spot> {
         let ax = self.axes(ax)?;
         let mut number = |c, i| match c {
             Coordinate::Number(v) => v,

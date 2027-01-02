@@ -218,3 +218,16 @@ def test_a_third_axis_beside_the_second():
     assert [ax.get_ylim()[1] for ax in (host, second, third)] == pytest.approx([1, 10, 100], rel=0.06)
     free = host.get_aux_axes(viewlim_mode=None, sharex=host)
     assert not any(free.axis[side].get_visible() for side in ("left", "right", "bottom", "top"))
+
+
+def test_a_chart_over_a_sector_ends_with_it():
+    helper = floating_axes.GridHelperCurveLinear(PolarAxes.PolarTransform(), extremes=(0, math.pi / 2, 1, 2))
+    fig = plt.figure()
+    ax = fig.add_subplot(axes_class=floating_axes.FloatingAxes, grid_helper=helper)
+    over = ax.get_aux_axes(PolarAxes.PolarTransform())
+    over.patch, ax.patch.zorder = ax.patch, 0.9
+    assert over.patch is ax.patch and ax.patch.get_zorder() == 0.9
+    inside, outside = (ax.transData.transform((r, r)) for r in (1.0, 0.5))
+    assert ax.patch.contains_point(tuple(inside)) and not ax.patch.contains_point(tuple(outside))
+    with pytest.raises(NotImplementedError, match="clip_path"):
+        ax.patch = plt.Circle((0, 0), 1)

@@ -25,7 +25,18 @@ fn shaded<'a>(artist: &'a mut (dyn Artist + 'static)) -> Option<&'a mut dyn Shad
         )*};
     }
     first!(
-        Heat, Contours, Arrows, Scatter, Hexes, Barbs, Streams, Mesh, Surface, Faces, Strands
+        Heat,
+        Contours,
+        Arrows,
+        Scatter,
+        Hexes,
+        Barbs,
+        Streams,
+        Mesh,
+        Surface,
+        Faces,
+        Strands,
+        vizers::Shapes
     );
     None
 }
@@ -296,6 +307,7 @@ pub fn heat(
             }
         }
         "values" => a.values = Some(value.extract()?),
+        "extent" => a.set_extent(value.extract()?).map_err(wrong)?,
         "data" => {
             let (rows, cols, z): (usize, usize, Floats) = value.extract()?;
             a.set_data(Matrix::new(rows, cols, z.0).map_err(wrong)?)

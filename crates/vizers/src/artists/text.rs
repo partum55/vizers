@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 
 use super::{Artist, Common, Scope, common_setters, ink_on};
-use crate::arrow::{Arrow, Hull, rounded};
+use crate::arrow::Arrow;
 use crate::axes::Axes;
 use crate::color::{Color, Paint};
 use crate::error::{Error, Result};
@@ -13,6 +13,7 @@ use crate::geom::{Path, Point, Rect};
 use crate::layout::{Chart, Extent, Limits, Marks, wrap};
 use crate::scene::{Clip, Shape, Stroke};
 use crate::style::{Dash, Style};
+use crate::surround::Surround;
 use crate::text::{self, Weight};
 use crate::transform::{Stage, Transform};
 
@@ -118,6 +119,9 @@ pub enum Ground {
     Through(Transform),
 }
 
+/// The corners of a box that may be turned, from the left upper one on.
+type Hull = [Point; 4];
+
 impl Ground {
     /// A name of matplotlib's, such as `axes fraction`, for both numbers of a place.
     pub fn parse(name: &str) -> Result<Self> {
@@ -160,7 +164,7 @@ impl Spot {
     }
 
     /// Whether both numbers are of the data.
-    fn is_of_data(&self) -> bool {
+    pub(crate) fn is_of_data(&self) -> bool {
         self.of == [Ground::Data, Ground::Data]
     }
 
@@ -177,11 +181,8 @@ impl Spot {
 /// What is drawn around words, and behind them.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Panel {
-    pub shape: PanelShape,
-    /// Between the words and the frame, in sizes of the text.
-    pub pad: f64,
-    /// Of the corners, in the same.
-    pub radius: f64,
+    /// Its lengths are in sizes of the text.
+    pub frame: Surround,
     /// `None` is the colour of the slide.
     pub fill: Option<Paint>,
     pub edge: Option<Paint>,
@@ -191,22 +192,10 @@ pub struct Panel {
     pub alpha: f64,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum PanelShape {
-    #[default]
-    Box,
-    Circle,
-    Ellipse,
-    /// A sign that points to the left, to the right, or to both sides.
-    Sign(bool, bool),
-}
-
 impl Default for Panel {
     fn default() -> Self {
         Self {
-            shape: PanelShape::Box,
-            pad: 0.4,
-            radius: 0.3,
+            frame: Surround::default(),
             fill: None,
             edge: None,
             width: 1.0,
@@ -217,40 +206,12 @@ impl Default for Panel {
 }
 
 impl Panel {
-    /// One of matplotlib's styles of boxes, such as `round,pad=0.3`, `square`, `circle` or `rarrow`.
+    /// One of matplotlib's styles of boxes: see [`Surround::parse`].
     pub fn parse(text: &str) -> Result<Self> {
-        let mut parts = text.split(',').map(str::trim);
-        let name = parts.next().unwrap_or_default();
-        let (shape, radius) = match name {
-            "square" => (PanelShape::Box, 0.0),
-            "round" | "round4" => (PanelShape::Box, 0.3),
-            "circle" => (PanelShape::Circle, 0.0),
-            "ellipse" => (PanelShape::Ellipse, 0.0),
-            "larrow" => (PanelShape::Sign(true, false), 0.0),
-            "rarrow" => (PanelShape::Sign(false, true), 0.0),
-            "darrow" => (PanelShape::Sign(true, true), 0.0),
-            _ => {
-                return Err(Error::value(format!(
-                    "{name:?} is not a box of vizers: take 'round', 'square', 'circle', 'ellipse', 'larrow', 'rarrow' or \
-                     'darrow'"
-                )));
-            }
-        };
-        let mut panel = Self {
-            shape,
-            radius,
+        Ok(Self {
+            frame: Surround::parse(text)?,
             ..Self::default()
-        };
-        for part in parts {
-            let value = part.split_once('=');
-            let value = value.and_then(|(k, v)| Some((k.trim(), v.trim().parse::<f64>().ok()?)));
-            match value {
-                Some(("pad", v)) if v.is_finite() => panel.pad = v,
-                Some(("rounding_size", v)) if v.is_finite() => panel.radius = v,
-                _ => return Err(Error::value(format!("{part:?} has no meaning in {text:?}"))),
-            }
-        }
-        Ok(panel)
+        })
     }
 }
 
@@ -326,10 +287,17 @@ struct Grounds<'a> {
 }
 
 impl Grounds<'_> {
-    fn find(&self, text: &Text, style: &Style, spot: &Spot, about: Option<Point>) -> Option<Point> {
+    /// `way` is what the numbers of the data go through, and `letters` how large the text is.
+    fn find(
+        &self,
+        way: Option<&Transform>,
+        letters: f64,
+        spot: &Spot,
+        about: Option<Point>,
+    ) -> Option<Point> {
         // Where the numbers mean different things, the other one of the data does not matter.
         let data = if spot.of.contains(&Ground::Data) {
-            match &text.common.transform {
+            match way {
                 Some(way) => (self.through)(way, [spot.at[0], spot.at[1]]).into(),
                 None => (self.data)(spot.at)?,
             }
@@ -360,7 +328,7 @@ impl Grounds<'_> {
                 Ground::FigurePixels => points(self.page, pixel),
                 Ground::Offset => off(1.0)?,
                 Ground::OffsetPixels => off(pixel)?,
-                Ground::OffsetLetters => off(text.font.points(style.text_size, style))?,
+                Ground::OffsetLetters => off(letters)?,
                 Ground::Through(way) => (self.through)(way, [spot.at[0], spot.at[1]])[i],
             };
             at.is_finite().then_some(at)
@@ -436,7 +404,7 @@ const BESIDE: f64 = 0.55;
 
 impl Text {
     fn pad(&self, size: f64) -> f64 {
-        self.panel.as_ref().map_or(0.0, |f| f.pad * size)
+        self.panel.as_ref().map_or(0.0, |f| f.frame.pad * size)
     }
 
     /// Lays out the words with this part of them at `at`.
@@ -499,13 +467,24 @@ impl Text {
         }
     }
 
+    fn find(
+        &self,
+        style: &Style,
+        grounds: &Grounds,
+        spot: &Spot,
+        about: Option<Point>,
+    ) -> Option<Point> {
+        let size = self.font.points(style.text_size, style);
+        grounds.find(self.common.transform.as_ref(), size, spot, about)
+    }
+
     /// Lays out words that have a place. `None` for those that have none, or one that can't be seen.
     fn set(&self, style: &Style, grounds: &Grounds) -> Option<Set> {
         let about = match &self.about {
-            Some(spot) => Some(grounds.find(self, style, spot, None)?),
+            Some(spot) => Some(self.find(style, grounds, spot, None)?),
             None => None,
         };
-        let at = grounds.find(self, style, self.at.as_ref()?, about)?;
+        let at = self.find(style, grounds, self.at.as_ref()?, about)?;
         let across = self.across.unwrap_or(Across::Left);
         let up = self.up.unwrap_or(Up::Baseline);
         let turn = grounds.turn(self);
@@ -576,37 +555,43 @@ impl Text {
     }
 
     /// It at its place in a chart, so many points under it.
-    pub(crate) fn standing(&self, style: &Style, chart: Rect, down: f64) -> Vec<Shape> {
+    pub(crate) fn standing(&self, chart: &Chart, r: Rect, down: f64) -> Vec<Shape> {
         let grounds = Grounds {
             data: &|_| None,
             through: &|_, p| p,
-            chart: Rect::new(chart.x, chart.y + down, chart.w, chart.h),
-            page: chart,
+            chart: Rect::new(r.x, r.y + down, r.w, r.h),
+            page: r,
             dpi: 72.0,
         };
-        let set = self.set(style, &grounds);
-        set.map_or(Vec::new(), |set| self.shapes(&set, style))
+        let set = self.set(chart.style, &grounds);
+        set.map_or(Vec::new(), |set| self.shapes(&set, chart))
     }
 
-    fn shapes(&self, set: &Set, style: &Style) -> Vec<Shape> {
+    fn shapes(&self, set: &Set, chart: &Chart) -> Vec<Shape> {
+        let style = chart.style;
         let alpha = self.common.alpha;
         let size = self.font.points(style.text_size, style);
         let mut out = Vec::new();
         if let (Some(arrow), Some(about)) = (&self.arrow, set.about) {
-            let [a, _, c, _] = set.hull;
+            let [top, _, right, left] = set.hull;
             // Without words it goes from the place itself.
-            let middle = if self.words.is_empty() {
+            let [x, y] = arrow.start;
+            let start = if self.words.is_empty() {
                 set.at
             } else {
-                Point::new((a.x + c.x) / 2.0, (a.y + c.y) / 2.0)
+                Point::new(
+                    left.x + x * (right.x - left.x) + y * (top.x - left.x),
+                    left.y + x * (right.y - left.y) + y * (top.y - left.y),
+                )
             };
             let arrow = Arrow {
                 alpha: arrow.alpha * alpha,
                 size: arrow.size.or(Some(size)),
                 ..arrow.clone()
             };
-            let from = (!self.words.is_empty()).then_some(&set.hull);
-            out.extend(arrow.shapes(middle, about, from, style.muted, style));
+            let hull = Path::polygon(&set.hull);
+            let from = (!self.words.is_empty()).then_some(&hull);
+            out.extend(arrow.shapes(start, about, from, style.muted, chart));
         }
         let mut ink = style.ink;
         if let Some(panel) = &self.panel {
@@ -635,42 +620,14 @@ impl Panel {
         alpha: f64,
         style: &Style,
     ) -> Shape {
-        let pad = self.pad * size;
-        let r = Rect::new(
-            -pad,
-            -line.rise - pad,
-            line.width + 2.0 * pad,
-            line.rise + line.fall + UNDER * size + 2.0 * pad,
-        );
         // Letters are in the middle of it: what hangs under the line is not much to the eye.
-        let r = Rect::new(r.x, r.y - 0.06 * size, r.w, r.h);
-        let middle = Point::new(r.x + r.w / 2.0, r.y + r.h / 2.0);
-        let path = match self.shape {
-            PanelShape::Box => rounded(r, self.radius * size),
-            PanelShape::Circle => {
-                let inner = (r.w - 2.0 * pad).hypot(r.h - 2.0 * pad);
-                Path::circle(inner / 2.0 + pad).translated(middle.x, middle.y)
-            }
-            PanelShape::Ellipse => {
-                let (w, h) = (r.w / 2.0 * 1.3, r.h / 2.0 * 1.3);
-                Path::circle(1.0).map(|p| Point::new(middle.x + p.x * w, middle.y + p.y * h))
-            }
-            PanelShape::Sign(left, right) => {
-                let point = r.h * 0.55;
-                let mut corners = vec![Point::new(r.x, r.y), Point::new(r.right(), r.y)];
-                if right {
-                    corners.push(Point::new(r.right() + point, middle.y));
-                }
-                corners.extend([
-                    Point::new(r.right(), r.bottom()),
-                    Point::new(r.x, r.bottom()),
-                ]);
-                if left {
-                    corners.push(Point::new(r.x - point, middle.y));
-                }
-                Path::polygon(&corners)
-            }
-        };
+        let inner = Rect::new(
+            0.0,
+            -line.rise - 0.06 * size,
+            line.width,
+            line.rise + line.fall + UNDER * size,
+        );
+        let path = self.frame.outline(inner, size, true);
         let color = |paint: Option<Paint>, usual: Color| match paint {
             Some(Paint::Fixed(color)) => color,
             Some(Paint::Cycle(i)) => style.look(i).color,
@@ -733,7 +690,7 @@ pub(crate) fn set_on_figure(text: &Text, page: &Chart) -> Option<Set> {
 pub(crate) fn on_figure(texts: &[Text], page: &Chart, out: &mut Vec<Shape>) {
     for text in texts.iter().filter(|t| t.common.visible) {
         if let Some(set) = set_on_figure(text, page) {
-            out.extend(text.shapes(&set, page.style));
+            out.extend(text.shapes(&set, page));
         }
     }
 }
@@ -760,6 +717,19 @@ fn mistaken(b: &Rect, own: Point, points: &[Point], clear: f64) -> f64 {
         .filter(|p| (p.x - own.x).hypot(p.y - own.y) > 1.0);
     let nearest = others.map(|p| off(b, *p)).fold(f64::INFINITY, f64::min);
     (1.0 - nearest / (off(b, own) + clear)).max(0.0)
+}
+
+/// Where a place is on the page of a chart, when something else than words goes there.
+pub(crate) fn find(chart: &Chart, way: Option<&Transform>, spot: &Spot) -> Option<Point> {
+    let boxes = |of: usize, i: usize| chart.box_of(of, i);
+    let grounds = Grounds {
+        data: &|v| chart.place(v, 0.0).map(|p| p.0),
+        through: &|way, p| chart.route(way, &boxes).apply(p),
+        chart: chart.rect,
+        page: chart.page,
+        dpi: chart.dpi(),
+    };
+    grounds.find(way, chart.style.text_size, spot, None)
 }
 
 /// Gives all words of a chart their places: first to those that have one, and then to the others where nothing is in the
@@ -791,7 +761,7 @@ pub(crate) fn places(chart: &Chart, artists: &[Box<dyn Artist>]) -> Vec<Option<S
             false => true,
             true if of_data => chart.holds(about.at),
             true => {
-                let at = grounds.find(t, style, about, None);
+                let at = t.find(style, &grounds, about, None);
                 at.is_some_and(|p| chart.is_inside(p))
             }
         }
@@ -814,7 +784,7 @@ pub(crate) fn places(chart: &Chart, artists: &[Box<dyn Artist>]) -> Vec<Option<S
         artist.points(chart, &mut points);
     }
     // What has words of its own is a point too, marker or not.
-    let about = |t: &Text| grounds.find(t, style, t.about.as_ref()?, None);
+    let about = |t: &Text| t.find(style, &grounds, t.about.as_ref()?, None);
     points.extend(free.iter().filter_map(|&i| about(text(i)?)));
     // Twice, so that the first ones know of the last.
     for _ in 0..2 {
@@ -882,7 +852,7 @@ impl Artist for Text {
             _ => f64::MAX / 4.0,
         };
         let clip = (self.common.clipping.on == Some(true)).then_some(Clip::Rect(chart.rect));
-        for shape in self.shapes(set, chart.style) {
+        for shape in self.shapes(set, chart) {
             marks.push(
                 key,
                 Shape {

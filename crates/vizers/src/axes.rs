@@ -1,7 +1,7 @@
 use std::f64::consts::{FRAC_PI_2, PI};
 use std::sync::Arc;
 
-use crate::artists::{Artist, Colors, Panel, Up, same_length};
+use crate::artists::{Artist, Colors, Line, Panel, Patch, Up, same_length};
 use crate::axis::Axis;
 use crate::color::{Color, Paint};
 use crate::data::Data;
@@ -63,7 +63,7 @@ pub struct Axes {
     /// In the order they came.
     pub artists: Vec<Box<dyn Artist>>,
     /// The axes, by its place in the figure, whose limits these are too.
-    pub(crate) share: [Option<usize>; 2],
+    pub(crate) share: [Option<usize>; 3],
     /// The axes over which this one lies.
     pub(crate) over: Option<Over>,
     pub place: Site,
@@ -78,6 +78,12 @@ pub struct Axes {
     pub hidden: bool,
     /// What is behind the data: nothing, unless the chart lies over another one.
     pub face: Option<Color>,
+    /// Whether what is under it shows through, with no colour behind the data.
+    pub see_through: bool,
+    /// Whether the pointer leaves it as it is in a window.
+    pub still: bool,
+    /// Whether the charts under it move too when the pointer moves it. `None` is as [`see_through`](Self::see_through) has it.
+    pub forwards: Option<bool>,
     /// The look from the style's cycle that the next artist takes.
     pub next_series: usize,
     /// Artists from this one on may still turn out to have a colour of their own, and then give their looks back.
@@ -292,6 +298,22 @@ impl Axes {
             }
             _ => None,
         }
+    }
+
+    /// Gives artist `i` the look of artist `of`, and its name. Both are lines or both are shapes.
+    pub fn look_like(&mut self, i: usize, of: &(dyn Artist + 'static)) -> Result<()> {
+        let artist = self.artists.get_mut(i);
+        let artist = artist.ok_or_else(|| Error::value("there is no such artist"))?;
+        if let (Some(a), Some(b)) = (artist.get_mut::<Line>(), of.get::<Line>()) {
+            a.look_like(b);
+        } else if let (Some(a), Some(b)) = (artist.get_mut::<Patch>(), of.get::<Patch>()) {
+            a.look_like(b);
+        } else {
+            return Err(Error::value(
+                "a line takes the look of a line, and a shape that of a shape",
+            ));
+        }
+        Ok(())
     }
 
     /// Takes everything out. The place in the figure stays.

@@ -90,12 +90,16 @@ class Axes3D:
         self.figure._core.box_sides(self._index, None if aspect is None else [float(v) for v in aspect])
 
     def set_aspect(self, aspect):
-        """`"equal"` gives a unit the same length along all three axes as they are now; `"auto"` is the box of before."""
-        if aspect not in ("equal", "auto"):
+        """`"equal"` gives a unit the same length along all three axes as they are now, `"equalxy"`, `"equalxz"` and `"equalyz"`
+        along two of them; `"auto"` is the box of before."""
+        if aspect not in ("equal", "equalxy", "equalxz", "equalyz", "auto"):
             raise NotImplementedError(
-                "in space the aspect is 'equal' or 'auto': for a box of your own take set_box_aspect"
+                "in space the aspect is 'equal', 'equalxy', 'equalxz', 'equalyz' or 'auto': for a box of your own take set_box_aspect"
             )
-        self.figure._core.equal_box(self._index) if aspect == "equal" else self.set_box_aspect(None)
+        if aspect == "auto":
+            self.set_box_aspect(None)
+        else:
+            self.figure._core.equal_box(self._index, [k in (aspect[5:] or "xyz") for k in "xyz"])
 
     # ----------------------------------------------------------------------------------------------------- charts
 

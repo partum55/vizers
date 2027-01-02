@@ -307,17 +307,26 @@ class Wedge(PatchState, Artist):
     _keys = Artist._keys | {"color": "color", "facecolor": "color", "edgecolor": "edge", "linewidth": "edge_width"}
     _keys |= {"linestyle": "dash", "hatch": "hatch", "hatchcolor": "hatch_color"}
 
-    center = property(lambda self: tuple(self._get("wedge")[0]))
-    r = property(lambda self: self._get("wedge")[1])
+    def _shaped(self):
+        """The same as a shape of `vizers.patches`."""
+        from . import patches
+
+        x, y, r, start, end, hole = self._get("sector")
+        return patches.Wedge((x, y), r, start, end, width=r - hole)
+
+    center = property(lambda self: self._get("sector")[:2], doc="The middle of its circle.")
+    r = property(lambda self: self._get("sector")[2], doc="The radius of its circle.")
+    theta1 = property(lambda self: self._get("sector")[3], doc="Where it begins, in degrees.")
+    theta2 = property(lambda self: self._get("sector")[4], doc="Where it ends, in degrees.")
 
     @property
     def width(self):
-        """How far it goes in from the edge, or `None` for all the way."""
-        _, radius, hole, *_ = self._get("wedge")
-        return radius * (1 - hole) if hole else None
+        """How far it goes in from the edge of its circle, or `None` up to the middle."""
+        r, _, _, hole = self._get("sector")[2:]
+        return r - hole if hole else None
 
-    theta1 = property(lambda self: min(self._get("wedge")[3:]), doc="Where it begins, against the clock, in degrees.")
-    theta2 = property(lambda self: max(self._get("wedge")[3:]), doc="Where it ends, against the clock, in degrees.")
+    def get_path(self):
+        return self._shaped().get_path()
 
 
 class PieContainer:
@@ -701,9 +710,9 @@ class Statistics:
         autopct=None,
         pctdistance=None,
         labeldistance=1.1,
-        startangle=90,
+        startangle=None,
         radius=1,
-        counterclock=False,
+        counterclock=None,
         wedgeprops=None,
         center=(0, 0),
         *,
@@ -717,11 +726,14 @@ class Statistics:
     ):
         """A pie, or a ring with `wedgeprops={"width": 0.4}`.
 
-        It starts at twelve o'clock and goes with the clock, unless `startangle` and `counterclock` say otherwise. Shares that do
-        not fit on a wedge are written beside it.
+        It starts at twelve o'clock and goes with the clock. With a `startangle` of your own it goes against the clock from there,
+        as in matplotlib, unless `counterclock` says otherwise. Shares that do not fit on a wedge are written beside it.
         """
         from ._data import colors as paint
 
+        if counterclock is None:
+            counterclock = startangle is not None
+        startangle = 90 if startangle is None else startangle
         only("pie", [k for k, v in rest.items() if v not in (None, False)])
         x = numbers(x)
         props = _props(

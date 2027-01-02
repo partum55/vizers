@@ -167,3 +167,14 @@ def test_a_drawing_of_ones_own_is_refused_aloud():
         warnings.simplefilter("error")
         projections.register_projection(Lean)
         plt.figure().add_subplot(projection="test_lean")
+
+
+def test_the_ground_has_the_shape_of_the_chart():
+    fig = plt.figure()
+    earth = fig.add_subplot(projection="hammer")
+    left, right, bottom, top = (earth.patch.get_window_extent().extents[i] for i in (0, 2, 1, 3))
+    place = earth.get_window_extent()
+    assert (left, right, bottom, top) == pytest.approx((place.x0, place.x1, place.y0, place.y1))
+    corner, middle = (place.x0 + 2, place.y0 + 2), (left + right, bottom + top)
+    assert not earth.patch.contains_point(corner)
+    assert earth.patch.contains_point(tuple(v / 2 for v in middle))

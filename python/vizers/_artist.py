@@ -65,6 +65,7 @@ class Artist(ArtistState):
         "clip_box": "clip_box",
         "clip_path": "clip_path",
         "url": "link",
+        "gid": "id",
     }
 
     def __init_subclass__(cls):
@@ -184,6 +185,10 @@ class Line2D(LineState, Artist):
         if str(given.get("steps", "")).startswith(("steps", "default")):
             given["steps"] = {"default": None, "steps": "pre"}.get(given["steps"], given["steps"][6:])
         super()._put_all(given)
+
+    def _enter(self, chart):
+        """Has the core of a chart make it, and gives its number there."""
+        return chart.figure._core.line(chart._index, *self._made)
 
     def set_data(self, x, y):
         self._put("data", (numbers(x), numbers(y)))

@@ -11,6 +11,7 @@ from . import (
     _bodies,
     _fields,
     _globe,
+    _ground,
     _layout,
     _marks,
     _projected,
@@ -35,6 +36,7 @@ _modules = [
     _marks,
     _layout,
     _projected,
+    _ground,
     _state,
     _globe,
 ]

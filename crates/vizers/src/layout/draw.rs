@@ -68,7 +68,7 @@ fn lay_out(pages: &[Page], style: &Style) -> Vec<Laid> {
             let (rect, m) = &laid.charts[i];
             let words =
                 |a: &(dyn Artist + 'static)| a.get::<Text>().is_some_and(|t| t.common.visible);
-            if figure.base(i) != i || ax.anchor.is_some() || !(m.free > 1.0) {
+            if figure.base(i) != i || ax.anchor.is_some() || m.free <= 1.0 {
                 return None;
             }
             let notes: Vec<usize> = (0..ax.artists.len())
@@ -92,9 +92,9 @@ fn lay_out(pages: &[Page], style: &Style) -> Vec<Laid> {
             continue;
         };
         for ((figure, _), laid) in pages.iter().zip(&mut all) {
-            for k in 0..figure.axes.len() {
+            for (k, chart) in laid.charts.iter_mut().enumerate() {
                 if figure.stands_in(k, i) {
-                    laid.charts[k].0.x += by;
+                    chart.0.x += by;
                 }
             }
         }
@@ -188,6 +188,14 @@ impl<'a> Whole<'a> {
     pub(crate) fn box_of_text(&self, i: usize) -> Option<Rect> {
         let text = self.figure.texts.get(i)?;
         artists::set_on_figure(text, &self.sheet()).map(|set| set.inner())
+    }
+
+    /// The box around one of the numbers of an axis.
+    pub(crate) fn box_of_number(&self, chart: usize, axis: usize, value: f64) -> Option<Rect> {
+        if chart >= self.figure.axes.len() || axis > 1 {
+            return None;
+        }
+        self.chart(chart).box_of_number(axis, value)
     }
 
     /// The box around an artist, by the numbers of its chart and its own. Around words it is without their frame.
@@ -343,13 +351,13 @@ pub fn scenes(pages: &[Page], style: &Style) -> Vec<Scene> {
                             chart.over(under.filter(|_| marked), &mut shapes);
                         }
                     }
-                    Site::At(_) => {
+                    Site::At(_) | Site::Cell(_) => {
                         let mut others = order[..i].iter().filter(|c| !c.ax.hidden);
                         if others.any(|c| c.rect.overlaps(&chart.rect)) {
                             chart.over(None, &mut shapes);
                         }
                     }
-                    Site::Cell(_) | Site::Divided(_) => {}
+                    Site::Divided(_) => {}
                 }
                 chart.draw(&mut shapes);
             }
@@ -758,6 +766,9 @@ impl MarkerLook {
 impl Chart<'_> {
     /// Makes room for this chart on what is under it, and shows which part of the chart `of` it is, if that is asked for.
     fn over(&self, of: Option<&Chart>, out: &mut Vec<Shape>) {
+        if self.ax.see_through && of.is_none() {
+            return;
+        }
         let (r, m) = (self.rect, self.m.margin);
         let pad = 0.4 * self.style.text_size;
         let all = Rect::new(
@@ -934,6 +945,12 @@ impl Chart<'_> {
         self.whole.box_of(Some(chart), artist)
     }
 
+    /// The line around an area on the page.
+    pub(crate) fn outline_of(&self, region: &Region) -> Path {
+        let boxes = |of, i| self.box_of(of, i);
+        self.route(&region.through, &boxes).path(&region.outline)
+    }
+
     /// An artist through its transform, and cut to what it was told to end at.
     fn draw_one(&self, artist: &dyn Artist, marks: &mut Marks) {
         let (common, boxes) = (artist.common(), |of, i| self.box_of(of, i));
@@ -953,14 +970,17 @@ impl Chart<'_> {
                 shape.link.get_or_insert_with(|| link.clone());
             }
         }
+        if !common.id.is_empty() {
+            let id: Arc<str> = common.id.as_str().into();
+            for (_, shape) in &mut marks.flat[before..] {
+                shape.id = Some(id.clone());
+            }
+        }
         let clipping = &common.clipping;
         if clipping.within.is_none() && clipping.inside.is_none() || clipping.on == Some(false) {
             return;
         }
-        let region = |region: &Region| {
-            let path = self.route(&region.through, &boxes).path(&region.outline);
-            Clip::Path(Arc::new(path))
-        };
+        let region = |region: &Region| Clip::Path(Arc::new(self.outline_of(region)));
         let (within, inside) = (clipping.within.as_ref(), clipping.inside.as_ref());
         let (within, inside) = (within.map(region), inside.map(region));
         for (_, shape) in &mut marks.flat[before..] {
@@ -990,7 +1010,9 @@ impl Chart<'_> {
                 .face
                 .filter(|_| self.space.is_flat() && !self.ax.hide_axes)
         };
-        self.ax.face.or_else(usual)
+        (!self.ax.see_through)
+            .then(|| self.ax.face.or_else(usual))
+            .flatten()
     }
 
     /// The colour that the data is seen on.
@@ -1354,6 +1376,17 @@ impl Chart<'_> {
         (round || points.any(out)).then(|| self.whole_clip())
     }
 
+    /// The same for a shape that is on the page already.
+    pub(crate) fn clip_page(&self, path: &Path) -> Option<Clip> {
+        let r = self.rect;
+        let inside = |b: Rect| {
+            b.x >= r.x && b.y >= r.y && b.right() <= r.right() && b.bottom() <= r.bottom()
+        };
+        let straight = self.space.disc.is_none() && self.edge.is_none();
+        let whole = straight && path.reach().is_some_and(inside);
+        (!whole).then(|| self.whole_clip())
+    }
+
     /// A marker with a thin edge in the colour of the slide, which parts it from its neighbours.
     pub fn marker(&self, marker: Marker, size: f64, color: Color) -> MarkerLook {
         let path = marker.path(size);
@@ -1366,7 +1399,8 @@ impl Chart<'_> {
         }
         let halo = Stroke::solid(
             self.behind().fade(f64::from(color.a) / 255.0),
-            self.style.halo,
+            // Half of it is over the marker, and would leave nothing of a small one.
+            self.style.halo.min(0.25 * size),
         );
         MarkerLook {
             path,
@@ -1497,11 +1531,11 @@ impl Chart<'_> {
             }
             let (mut text, gap) = title_words(title, r.w, style);
             text.up = Some(Up::Bottom);
-            out.extend(text.standing(style, r, top + room - gap - r.y));
+            out.extend(text.standing(self, r, top + room - gap - r.y));
         }
         for title in &m.placed {
             let (text, gap) = title_words(title, r.w, style);
-            out.extend(text.standing(style, r, -gap));
+            out.extend(text.standing(self, r, -gap));
         }
         let all = &self.figure.axes;
         if let (Some(block), Some(legend)) = (

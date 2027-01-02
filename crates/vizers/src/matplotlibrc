@@ -193,7 +193,6 @@ patch.linewidth: 1.0
 path.effects: 
 path.simplify: True
 path.simplify_threshold: 0.111111111111
-path.sketch: None
 path.snap: True
 pcolor.shading: auto
 pcolormesh.snap: True

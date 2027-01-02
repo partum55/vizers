@@ -55,6 +55,8 @@ pub struct Shape {
     pub spelled: Spelled,
     /// An address that it leads to, in an SVG or a PDF.
     pub link: Option<Arc<str>>,
+    /// The name of what it is a part of. An SVG has shapes that follow each other with the same name in one group.
+    pub id: Option<Arc<str>>,
 }
 
 /// What a shape is cut to.

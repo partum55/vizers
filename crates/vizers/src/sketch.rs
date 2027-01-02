@@ -97,7 +97,7 @@ impl Sketch {
             long += (to.x - at.x).hypot(to.y - at.y);
             at = to;
         }
-        if !(long / STEP < MOST) {
+        if !long.is_finite() || long / STEP >= MOST {
             return path.clone();
         }
         let mut hand = Hand {

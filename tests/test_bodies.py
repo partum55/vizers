@@ -342,7 +342,7 @@ def test_polygons_of_one_collection():
     assert made.get_edgecolor().tolist() == [[0, 0, 0, 1]]
     ax.legend()
     assert drawn(ax)
-    with pytest.raises(TypeError, match="LineCollection or a PolyCollection"):
+    with pytest.raises(TypeError, match="vizers.collections"):
         ax.add_collection(object())
     with pytest.raises(ValueError, match="in space"):
         ax.add_collection(Poly3DCollection([[(0, 0, 0), (1, 0, 0), (0, 1, 1)]]))
