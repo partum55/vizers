@@ -127,6 +127,7 @@ impl Mesh {
             image: Arc::new(image),
             area: Rect::new(x0, y0, w, h),
             smooth: false,
+            turned: None,
         };
         marks.push(self.common.zorder, Shape::from(picture));
     }

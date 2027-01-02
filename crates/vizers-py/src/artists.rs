@@ -6,7 +6,7 @@ use pyo3::prelude::*;
 use vizers::{Artist, Bars, Line, Marker, Paint, Scatter};
 
 use crate::convert::{Floats, Painted, Values, dash, fixed, in_style, paints, size, wrong};
-use crate::{Figure, added, fields, marks, stats};
+use crate::{Figure, added, fields, marks, stats, transform};
 
 /// Sets one thing of an artist. Gives `false` if it has no such thing, or is of another kind.
 pub type Setter = fn(&mut (dyn Artist + 'static), &str, &Bound<'_, PyAny>) -> PyResult<bool>;
@@ -53,13 +53,22 @@ fn common(
     key: &str,
     value: &Bound<'_, PyAny>,
 ) -> PyResult<bool> {
+    if key == "transform" {
+        let given = transform::transform(value)?;
+        if given.is_some() && !artist.is_free() {
+            let message = "this goes by the axes of its chart: it has no transform";
+            return Err(pyo3::exceptions::PyNotImplementedError::new_err(message));
+        }
+        artist.common_mut().transform = given;
+        return Ok(true);
+    }
     let a = artist.common_mut();
     match key {
         "label" => a.label = value.extract::<crate::text::Words>()?.0,
         "alpha" => a.alpha = value.extract()?,
         "zorder" => a.zorder = value.extract()?,
         "visible" => a.visible = value.extract()?,
-        _ => return Ok(false),
+        _ => return transform::clipping(&mut a.clipping, key, value),
     }
     Ok(true)
 }

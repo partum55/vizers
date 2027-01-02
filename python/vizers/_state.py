@@ -2,7 +2,19 @@
 
 import numers as nm
 
+from . import _vizers
 from ._data import many, numbers
+from .path import Path
+from .transforms import (
+    Bbox,
+    BboxBase,
+    IdentityTransform,
+    Transform,
+    TransformedBbox,
+    TransformedPath,
+    as_transform,
+    blended_transform_factory,
+)
 
 _core = lambda thing: thing.figure._core
 
@@ -24,7 +36,94 @@ def _rows(tuples, width):
     return numbers(rows).reshape(len(rows) // width, width) if rows else nm.zeros((0, width))
 
 
-class ArtistState:
+# What says where an artist is, and what it is cut off at.
+PLACING = ("transform", "clip_on", "clip_box", "clip_path")
+
+
+def _area(value):
+    """An area to cut something off at, as the core takes it: its outline, and what the numbers of that mean."""
+    if value is None:
+        return None
+    if isinstance(value, BboxBase):
+        return Path.unit_rectangle()._core, value._node
+    if isinstance(value, TransformedPath):
+        return value._path._core, value._transform._core
+    if isinstance(value, tuple):
+        path, transform = value
+        return path._core, as_transform(transform)._core
+    if hasattr(value, "_shape"):
+        return value._shape, value.get_transform()._core
+    raise TypeError("a clip is a box, a shape of vizers.patches, or a path with its transform")
+
+
+class Moved:
+    """What everything with a place has: its transform, and what it is cut off at."""
+
+    _transform = None
+
+    def _placed(self, key, value):
+        """A transform or a clip as the core takes it."""
+        if key == "transform":
+            self._transform = as_transform(value, self.axes)
+            return None if value is None else self._transform._core
+        return bool(value) if key == "clip_on" else _area(value)
+
+    def get_transform(self):
+        """What its numbers mean: those of the data, unless another one was set."""
+        if self.axes is None:
+            return as_transform(self._waiting.get("transform")) or IdentityTransform()
+        return self._transform or self.axes.transData
+
+    def set_transform(self, t):
+        """What its numbers mean: `ax.transAxes` for parts of the chart, or any other of `vizers.transforms`."""
+        self._put("transform", t)
+
+    def is_transform_set(self):
+        return self._transform is not None or self.axes is None and self._waiting.get("transform") is not None
+
+    def set_clip_on(self, b):
+        """Whether it ends where the chart does."""
+        self._put("clip_on", bool(b))
+        self._clipped = bool(b)
+
+    def get_clip_on(self):
+        return getattr(self, "_clipped", True)
+
+    def set_clip_box(self, clipbox):
+        """Another box to end at, in place of that of the chart."""
+        self._put("clip_box", clipbox)
+        self._clip_box = clipbox
+
+    def get_clip_box(self):
+        return getattr(self, "_clip_box", None)
+
+    def set_clip_path(self, path, transform=None):
+        """What it has to be inside of: a shape of a chart, or a path and its transform."""
+        if transform is not None:
+            path = TransformedPath(path, transform)
+        elif isinstance(path, Path):
+            raise TypeError("a path needs the transform that says where it is")
+        self._put("clip_path", path)
+        self._clip_path = path
+
+    def get_clip_path(self):
+        return getattr(self, "_clip_path", None)
+
+    def get_window_extent(self, renderer=None):
+        """The box around it, in pixels from the left lower corner of the page."""
+        if self.axes is None:
+            raise RuntimeError("this is in no chart yet: add it to one before you ask")
+        chart = self.axes._index
+        return self._box(_core(self).box_of(None if chart == _vizers.PAGE else chart, self._index))
+
+    @staticmethod
+    def _box(found):
+        return Bbox.null() if found is None else Bbox.from_extents(*found)
+
+    get_tightbbox = get_window_extent
+
+
+class ArtistState(Moved):
     """What everything in a chart can be asked."""
 
     def _get(self, key):
@@ -281,8 +380,43 @@ def _shapes():
     return FancyArrow, Patch, Polygon, Span, Wedge
 
 
+def _own(name, doc):
+    """A transform that belongs to a chart."""
+
+    def get(self):
+        return Transform._of(getattr(_vizers.Transform, name)(self._index), self.figure._root)
+
+    return property(get, doc=doc)
+
+
 class AxesState:
     """What a chart can be asked, and the setters that go with it."""
+
+    transData = _own("data", "The numbers of the data.")
+    transAxes = _own("axes", "Parts of the chart: 0 is its left or lower edge, and 1 the other.")
+    transScale = _own("scale", "From the data to numbers that are spread evenly, such as powers of ten.")
+    transLimits = _own("limits", "From these to parts of the chart.")
+
+    def get_xaxis_transform(self, which="grid"):
+        """`x` in the data, and `y` in parts of the chart."""
+        return blended_transform_factory(self.transData, self.transAxes)
+
+    def get_yaxis_transform(self, which="grid"):
+        """`y` in the data, and `x` in parts of the chart."""
+        return blended_transform_factory(self.transAxes, self.transData)
+
+    @property
+    def bbox(self):
+        """Where the chart is, in pixels from the left lower corner of the page."""
+        return TransformedBbox(Bbox.unit(), self.transAxes)
+
+    @property
+    def viewLim(self):
+        """Its limits, as a box among the data."""
+        return TransformedBbox(Bbox.unit(), self.transAxes + self.transData.inverted())
+
+    def get_window_extent(self, renderer=None):
+        return self.bbox.frozen()
 
     def _kinds(self, *kinds):
         return [a for a in self._artists if isinstance(a, kinds)]

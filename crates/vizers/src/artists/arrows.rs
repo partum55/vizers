@@ -425,6 +425,10 @@ impl Shaded for Arrows {
 }
 
 impl Artist for Arrows {
+    fn is_free(&self) -> bool {
+        false
+    }
+
     fn common(&self) -> &Common {
         &self.common
     }

@@ -26,6 +26,9 @@ pub struct Patch {
 
 common_setters!(Patch);
 
+/// Parts of a curve that say how far it goes.
+const FLAT: usize = 16;
+
 impl Patch {
     pub fn new(outline: Path) -> Self {
         Self {
@@ -72,6 +75,16 @@ impl Patch {
         Self::polygon((0..corners).map(|i| {
             let (sin, cos) = (i as f64 * turn).sin_cos();
             [center[0] - radius * sin, center[1] + radius * cos]
+        }))
+    }
+
+    /// A star with so many points, the first at the top. Between them it goes back to `inner` of its radius.
+    pub fn star(center: [f64; 2], points: usize, radius: f64, inner: f64) -> Self {
+        let turn = std::f64::consts::PI / points.max(1) as f64;
+        Self::polygon((0..2 * points).map(|i| {
+            let (sin, cos) = (i as f64 * turn).sin_cos();
+            let r = radius * if i % 2 == 0 { 1.0 } else { inner };
+            [center[0] - r * sin, center[1] + r * cos]
         }))
     }
 
@@ -204,8 +217,12 @@ impl Artist for Patch {
         &mut self.common
     }
 
+    fn corners(&self) -> Option<Vec<[f64; 2]>> {
+        Some(self.outline.flat(FLAT).points())
+    }
+
     fn extent(&self, axis: usize, _: Scope, extent: &mut Extent) {
-        let ends = match self.outline.bounds() {
+        let ends = match self.outline.flat(FLAT).bounds() {
             Some(b) if axis == 0 => [b.x, b.right()],
             Some(b) if axis == 1 => [b.y, b.bottom()],
             Some(_) => [0.0; 2],
@@ -226,10 +243,14 @@ impl Artist for Patch {
         if !whole {
             return;
         }
-        let corners = self
-            .outline
-            .bounds()
-            .map(|b| [[b.x, b.y], [b.right(), b.bottom()]]);
+        let corners = self.outline.bounds().map(|b| {
+            [
+                [b.x, b.y],
+                [b.right(), b.y],
+                [b.right(), b.bottom()],
+                [b.x, b.bottom()],
+            ]
+        });
         let (fill, edge) = self.colors(chart);
         let clip = chart.clip(corners.into_iter().flatten());
         marks.area(key, &path, fill, edge, self.hatch.as_ref(), clip, chart);

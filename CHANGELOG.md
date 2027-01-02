@@ -6,6 +6,9 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- Places in other coordinates: `vizers.transforms`, `transform=` on everything that has places, `ax.transData` and its like, which
+  also answer what pixel a number is at, and `fig.add_artist`.
+- `vizers.path`, and `set_clip_path`, `set_clip_box` and `set_clip_on`.
 - Lines, points, bars and histograms, in grids of charts with shared axes.
 - Titles, labels of axes, ticks, legends above or inside a chart, and Cyrillic with the built-in font Inter.
 - The styles `simple`, `dark`, `mono` and `minimal`, and styles of your own.

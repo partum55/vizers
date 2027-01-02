@@ -187,6 +187,19 @@ class Axes(*_charts.MIXINS):
     cla = clear
 
 
+class Page:
+    """What is on a figure and in none of its charts. Its numbers are parts of the figure."""
+
+    _index = _vizers.PAGE
+    _dress, _adopt = Axes._dress, Axes._adopt
+    add_line, add_patch, add_artist = Axes.add_line, Axes.add_patch, Axes.add_artist
+
+    def __init__(self, figure):
+        self.figure, self._artists = figure, []
+
+    transData = property(lambda self: self.figure.transSubfigure)
+
+
 # Axes by the name of their projection.
 _KINDS = {None: Axes, "rectilinear": Axes} | {
     name: type(cls.__name__, (cls, Axes), {"__doc__": cls.__doc__}) for name, cls in _charts.PROJECTIONS.items()
@@ -269,7 +282,7 @@ class Figure(*_charts.FIGURE_MIXINS):
         only("figure", [k for k in rest if k not in _layout._AUTOMATIC])
         self._made = rcParams._core.copy()
         self._core, self._root = _vizers.Figure(self._made, style), self
-        self._charts, self._parts = [], []
+        self._charts, self._parts, self._page = [], [], Page(self)
         self._animation = None  # the last one that was made of it, which its window plays
         if figsize is not None:
             self._core.set("size", tuple(float(v) for v in figsize))
@@ -282,6 +295,10 @@ class Figure(*_charts.FIGURE_MIXINS):
 
     number = None  # which `pyplot` gives it
 
+    def add_artist(self, artist, clip=False):
+        """Puts a line or a shape of your own on the figure. Its numbers are parts of that, unless it has a transform."""
+        return self._page.add_artist(artist)
+
     @staticmethod
     def _kind(projection):
         if projection not in _KINDS:
@@ -290,7 +307,7 @@ class Figure(*_charts.FIGURE_MIXINS):
 
     def clear(self, keep_observers=False):
         self._core.clear()
-        self._charts, self._parts = [], []
+        self._charts, self._parts, self._page = [], [], Page(self)
         for name in ("_said", "_adjusted", "_current"):
             self.__dict__.pop(name, None)
 

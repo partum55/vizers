@@ -40,8 +40,9 @@ pub const SIDE_GAP: f64 = 12.0;
 const NEAR: f64 = 8.0;
 
 /// Which values are written on the chart itself.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub enum Direct {
+    #[default]
     No,
     /// At both ends of every line.
     Lines,
@@ -50,6 +51,7 @@ pub enum Direct {
 }
 
 /// Everything about a chart that depends on its size.
+#[derive(Default)]
 pub struct Measure {
     pub ticks: [Vec<Tick>; 3],
     /// Small marks.
