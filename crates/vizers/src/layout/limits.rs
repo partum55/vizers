@@ -1,5 +1,6 @@
 //! Where the axes end.
 
+use super::fit::fitted;
 use std::f64::consts::TAU;
 
 use crate::artists::{Artist, Scope};
@@ -78,6 +79,21 @@ impl Limits {
     /// The ends of an axis on its scale.
     pub(crate) fn places(&self, axis: usize) -> (f64, f64) {
         self.places[axis]
+    }
+
+    /// Other ends on the scale of an axis.
+    pub(super) fn set_places(&mut self, axis: usize, (lo, hi): (f64, f64)) {
+        let ends = (self.scales[axis].back(lo), self.scales[axis].back(hi));
+        if ends.0.is_finite() && ends.1.is_finite() {
+            (self.places[axis], self.ends[axis]) = ((lo, hi), ends);
+        }
+    }
+
+    /// Makes an axis so many times longer, with the same middle.
+    pub(super) fn widen(&mut self, axis: usize, times: f64) {
+        let (lo, hi) = self.places[axis];
+        let (middle, half) = ((lo + hi) / 2.0, (hi - lo) / 2.0 * times);
+        self.set_places(axis, (middle - half, middle + half));
     }
 
     /// The scale that the marks of an axis go by.
@@ -376,7 +392,7 @@ impl Extent {
 
 /// The ends of all axes of all charts.
 pub fn limits(figure: &Figure, style: &Style) -> Vec<Limits> {
-    ends(figure, &extents(figure, style))
+    fitted(figure, ends(figure, &extents(figure, style)), style)
 }
 
 /// The same for figures that follow each other. What follows the data holds the data of all of them, so that it is the same in
@@ -391,7 +407,8 @@ pub fn limits_of_all(figures: &[Figure], style: &Style) -> Vec<Vec<Limits>> {
             }
         }
     }
-    figures.iter().map(|figure| ends(figure, &all)).collect()
+    let one = |figure| fitted(figure, ends(figure, &all), style);
+    figures.iter().map(one).collect()
 }
 
 /// The chart whose limits along `axis` chart `i` has. It may share with one that shares in turn.

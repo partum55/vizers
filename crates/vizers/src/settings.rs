@@ -151,7 +151,8 @@ const STYLED: [&str; 57] = [
 ];
 
 /// What belongs to the figure and its files, and not to the style.
-const FIGURE: [&str; 9] = [
+const FIGURE: [&str; 10] = [
+    "axes.autolimit_mode",
     "figure.dpi",
     "figure.facecolor",
     "figure.figsize",
@@ -191,6 +192,8 @@ pub struct Settings {
     pub dpi: f64,
     /// Behind the charts.
     pub face: Option<Color>,
+    /// Whether limits that follow the data go on to the next mark.
+    pub round_limits: bool,
     /// What files have that the figure does not say itself.
     pub output: Output,
     /// What a file is whose name does not say it.
@@ -209,6 +212,7 @@ impl Default for Settings {
             size,
             dpi,
             face: None,
+            round_limits: false,
             output: Output::new(),
             format: FileFormat::Png,
             said: BTreeMap::new(),
@@ -228,6 +232,7 @@ impl Settings {
             dpi: self.dpi,
             style: self.style.clone(),
             face: self.face,
+            round_limits: self.round_limits,
             ..Figure::new()
         }
     }
@@ -316,6 +321,13 @@ impl Settings {
                 }
                 self.size = (w, h);
             }
+            "axes.autolimit_mode" => {
+                self.round_limits = match value.text()? {
+                    "data" => false,
+                    "round_numbers" => true,
+                    _ => return Err(Error::value("take 'data' or 'round_numbers'")),
+                }
+            }
             "figure.dpi" => self.dpi = dots(value)?,
             "figure.facecolor" => self.face = Some(value.color()?).filter(|c| c.a > 0),
             "savefig.dpi" => {
@@ -372,6 +384,7 @@ impl Settings {
         let color = |color: Option<Color>| color.map_or("none".into(), Value::from);
         Ok(match key {
             "figure.figsize" => self.size.into(),
+            "axes.autolimit_mode" => "data".into(),
             "figure.dpi" => self.dpi.into(),
             "figure.facecolor" => color(self.face),
             "savefig.dpi" => "figure".into(),

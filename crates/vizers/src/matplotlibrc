@@ -7,7 +7,6 @@ animation.ffmpeg_args:
 animation.ffmpeg_path: ffmpeg
 animation.frame_format: png
 animation.writer: ffmpeg
-axes.autolimit_mode: data
 axes.axisbelow: line
 axes.formatter.limits: -5, 6
 axes.formatter.min_exponent: 0
@@ -193,7 +192,6 @@ patch.linewidth: 1.0
 path.effects: 
 path.simplify: True
 path.simplify_threshold: 0.111111111111
-path.sketch: None
 path.snap: True
 pcolor.shading: auto
 pcolormesh.snap: True

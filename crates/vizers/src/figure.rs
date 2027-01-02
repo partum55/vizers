@@ -120,6 +120,8 @@ pub struct Figure {
     pub legend: Option<Legend>,
     /// How the charts stand beside each other.
     pub spacing: Gaps,
+    /// Whether limits that follow the data go on to the next mark.
+    pub round_limits: bool,
     /// The colour behind all charts; `None` is transparent.
     pub face: Option<Color>,
     /// What is written on it, over the charts.
@@ -151,6 +153,7 @@ impl Default for Figure {
             label_fonts: Default::default(),
             legend: None,
             spacing: Gaps::default(),
+            round_limits: false,
             face: None,
             texts: Vec::new(),
             sheet: Axes::default(),

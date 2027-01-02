@@ -229,6 +229,7 @@ impl Figure {
             "zorder" => ax.zorder = value.extract()?,
             "grid_over" => ax.grid_over = value.extract()?,
             "aspect" => ax.aspect = value.extract()?,
+            "loose" => ax.loose = value.extract()?,
             "box_aspect" => ax.box_aspect = value.extract()?,
             "anchor" => ax.anchor = value.extract()?,
             "hidden" => ax.hidden = value.extract()?,

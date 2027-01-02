@@ -979,7 +979,8 @@ fn shape(room: &Rect, ax: &Axes, limits: &Limits) -> (f64, f64) {
     };
     let of_units = |aspect: f64| long(1) * aspect / long(0);
     let own = ax.box_aspect.filter(flat);
-    let Some(wanted) = own.or_else(|| ax.aspect.filter(flat).map(of_units)) else {
+    let Some(wanted) = own.or_else(|| ax.aspect.filter(|a| flat(a) && !ax.loose).map(of_units))
+    else {
         return (room.w, room.h);
     };
     (room.w.min(room.h / wanted), room.h.min(room.w * wanted))

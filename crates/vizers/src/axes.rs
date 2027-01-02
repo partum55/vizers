@@ -35,6 +35,8 @@ pub struct Axes {
     pub hide_axes: bool,
     /// How long one unit of `y` is, in units of `x`; `None` fills the room that there is. 1 makes circles round.
     pub aspect: Option<f64>,
+    /// Whether the limits give way to the aspect, and not the chart: then it fills the room that there is.
+    pub loose: bool,
     /// The lines around the chart: at the left, at the right, below and above.
     pub frame: [Spine; 4],
     /// Charts with more are drawn over those with less. Of two with the same the later one is above.
