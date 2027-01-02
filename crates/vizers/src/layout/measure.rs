@@ -217,7 +217,14 @@ pub fn line_ends(line: &Line, limits: &Limits) -> Option<[(f64, f64); 2]> {
     Some([first, points.next_back().unwrap_or(first)])
 }
 
-pub fn end_label(line: &Line, y: f64, ax: &Axes, limits: &Limits, size: f64) -> text::Line {
+pub fn end_label(
+    line: &Line,
+    y: f64,
+    ax: &Axes,
+    limits: &Limits,
+    style: &Style,
+    size: f64,
+) -> text::Line {
     let value = written(y, ax, limits, 1);
     let named =
         ax.legend.is_some() && !line.common.label.is_empty() && !line.common.label.starts_with('_');
@@ -226,15 +233,22 @@ pub fn end_label(line: &Line, y: f64, ax: &Axes, limits: &Limits, size: f64) -> 
     } else {
         value
     };
-    text::line(&words, size, Weight::SemiBold)
+    text::line(&words, size, style.cut(Weight::SemiBold))
 }
 
-pub fn bar_label(bars: &Bars, i: usize, ax: &Axes, limits: &Limits, size: f64) -> text::Line {
+pub fn bar_label(
+    bars: &Bars,
+    i: usize,
+    ax: &Axes,
+    limits: &Limits,
+    style: &Style,
+    size: f64,
+) -> text::Line {
     let value_axis = usize::from(!bars.sideways);
     text::line(
         &written(bars.height[i], ax, limits, value_axis),
         size,
-        Weight::SemiBold,
+        style.cut(Weight::SemiBold),
     )
 }
 
@@ -296,7 +310,7 @@ fn direct(ax: &Axes, limits: &Limits, (w, h): (f64, f64), style: &Style) -> Dire
             let [left, right, bottom, top] = rects[i];
             let middle = |axis, a, b| (limits.unit(axis, a) + limits.unit(axis, b)) / 2.0;
             labels.push(if !sideways {
-                let label = bar_label(bars, i, ax, limits, style.text_size);
+                let label = bar_label(bars, i, ax, limits, style, style.text_size);
                 (middle(0, left, right) * w, label.width)
             } else if bars.height[i] < 0.0 {
                 // The names stand where its value would.
@@ -429,7 +443,7 @@ fn measure(
             .map(|&v| Tick {
                 value: v,
                 unit: limits.unit(0, v),
-                line: text::line(&word(v), size, Weight::Regular),
+                line: text::line(&word(v), size, style.cut(Weight::Regular)),
                 under: Vec::new(),
             })
             .collect();
@@ -467,7 +481,7 @@ fn measure(
     } else {
         let font = ax.title_font.over(&style.fonts.title);
         let size = font.points(style.title_size, style);
-        wrap(&ax.title, size, font.cut(Weight::SemiBold), w)
+        wrap(&ax.title, size, font.cut(Weight::SemiBold, style), w)
     };
 
     // At the ends of lines stand their names, so that a legend would say them twice.
@@ -477,7 +491,7 @@ fn measure(
     for (i, marks) in ticks.iter_mut().enumerate() {
         if ax.axis(i).hide_labels {
             marks.iter_mut().for_each(|t| {
-                t.line = text::line("", size, Weight::Regular);
+                t.line = text::line("", size, style.cut(Weight::Regular));
                 t.under.clear();
             });
         }
@@ -553,10 +567,14 @@ fn measure(
                     let Some([first, last]) = line_ends(line, limits) else {
                         continue;
                     };
-                    let label = end_label(line, last.1, ax, limits, size);
+                    let label = end_label(line, last.1, ax, limits, style, size);
                     margin[2] =
                         margin[2].max(label.width + size - (1.0 - limits.unit(0, last.0)) * w);
-                    let start = text::line(&written(first.1, ax, limits, 1), size, Weight::Regular);
+                    let start = text::line(
+                        &written(first.1, ax, limits, 1),
+                        size,
+                        style.cut(Weight::Regular),
+                    );
                     axes[0] = axes[0].max(start.width + TICK_GAP - limits.unit(0, first.0) * w);
                 }
             }
@@ -565,7 +583,7 @@ fn measure(
                 for bars in bars.filter(|b| b.labels.is_empty()) {
                     for i in (0..bars.x.len()).filter(|&i| bars.height[i].is_finite()) {
                         let beyond = (limits.unit(0, bars.height[i]) - 1.0) * w;
-                        let label = bar_label(bars, i, ax, limits, size).width + 0.45 * size;
+                        let label = bar_label(bars, i, ax, limits, style, size).width + 0.45 * size;
                         margin[2] = margin[2].max(beyond + label);
                     }
                 }
@@ -1049,7 +1067,7 @@ impl Head {
             title => {
                 let font = &words.title_font;
                 let size = font.points(1.15 * style.title_size, style);
-                wrap(title, size, font.cut(Weight::SemiBold), outer.w)
+                wrap(title, size, font.cut(Weight::SemiBold, style), outer.w)
             }
         };
         let labels = [0, 1].map(|i| {

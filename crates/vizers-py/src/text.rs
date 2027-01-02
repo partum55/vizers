@@ -1,11 +1,14 @@
 //! Words, arrows and legends.
 
-use pyo3::exceptions::{PyIndexError, PyValueError};
+use std::ffi::CString;
+use std::path::PathBuf;
+
+use pyo3::exceptions::{PyIndexError, PyUserWarning, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use vizers::{
-    Across, Align, Arrow, Artist, Body, Font, FontSize, Ground, Handle, Legend, Panel, Sample,
-    Spot, Text, Up, Way, Weight,
+    Across, Align, Arrow, Artist, Body, Family, Font, FontSize, Formulas, Ground, Handle, Legend,
+    Panel, Sample, Spot, Text, Up, Way, Weight,
 };
 
 use crate::Figure;
@@ -24,6 +27,35 @@ impl<'py> FromPyObject<'_, 'py> for Words {
     }
 }
 
+/// A font, or Inter and a warning if the computer does not have what was asked for, as matplotlib does.
+pub fn family(py: Python<'_>, found: vizers::Result<Family>) -> PyResult<Family> {
+    match found {
+        Err(vizers::Error::NoFont(words)) => {
+            warn(py, &words)?;
+            Ok(Family::SANS)
+        }
+        found => found.map_err(wrong),
+    }
+}
+
+pub fn warn(py: Python<'_>, words: &str) -> PyResult<()> {
+    let words = CString::new(words).unwrap_or_default();
+    PyErr::warn(py, &py.get_type::<PyUserWarning>(), &words, 2)
+}
+
+/// matplotlib's names of fonts for formulas.
+fn formulas(name: &str) -> PyResult<Formulas> {
+    Ok(match name {
+        "dejavusans" | "stixsans" => Formulas::Sans,
+        "dejavuserif" | "cm" | "stix" => Formulas::Serif,
+        _ => {
+            return Err(PyValueError::new_err(
+                "math_fontfamily is 'dejavusans', 'dejavuserif', 'cm', 'stix' or 'stixsans'",
+            ));
+        }
+    })
+}
+
 /// Sets one thing of a font. Gives `false` if it is not one of those.
 pub fn font(font: &mut Font, key: &str, value: &Bound<'_, PyAny>) -> PyResult<bool> {
     match key {
@@ -40,26 +72,38 @@ pub fn font(font: &mut Font, key: &str, value: &Bound<'_, PyAny>) -> PyResult<bo
             });
         }
         "slant" => {
-            font.italic = match value.extract::<String>()?.as_str() {
+            font.italic = Some(match value.extract::<String>()?.as_str() {
                 "normal" => false,
                 "italic" | "oblique" => true,
                 _ => {
                     return Err(PyValueError::new_err(
-                        "a style of letters is 'normal' or 'italic'",
+                        "a style of letters is 'normal', 'italic' or 'oblique'",
                     ));
                 }
-            }
+            });
+        }
+        "variant" => {
+            font.small_caps = Some(match value.extract::<String>()?.as_str() {
+                "normal" => false,
+                "small-caps" => true,
+                _ => {
+                    return Err(PyValueError::new_err(
+                        "a variant of letters is 'normal' or 'small-caps'",
+                    ));
+                }
+            });
         }
         "family" => {
-            let name: String = value.extract()?;
-            if !matches!(
-                name.to_lowercase().as_str(),
-                "sans-serif" | "sans" | "inter"
-            ) {
-                let message = format!("vizers has one font, Inter, and no {name:?}");
-                return Err(PyValueError::new_err(message));
-            }
+            let names = match value.extract::<String>() {
+                Ok(name) => vec![name],
+                Err(_) => value.extract()?,
+            };
+            font.family = Some(family(value.py(), Family::of(&names))?);
         }
+        "font_file" => {
+            font.family = Some(Family::read(value.extract::<PathBuf>()?).map_err(wrong)?)
+        }
+        "formulas" => font.formulas = Some(formulas(&value.extract::<String>()?)?),
         "color" => font.color = Some(value.extract::<Painted>()?.0),
         "alpha" => font.alpha = value.extract()?,
         _ => return Ok(false),

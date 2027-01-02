@@ -30,6 +30,7 @@ pub enum Letters {
     Bold,
     BoldItalic,
     Typewriter,
+    Sans,
     Script,
     Blackboard,
     Fraktur,
@@ -655,7 +656,8 @@ fn space(name: &str) -> Option<f64> {
 fn letters(name: &str) -> Option<Letters> {
     Some(match name {
         "normal" => Letters::Math,
-        "rm" | "sf" | "default" | "regular" => Letters::Roman,
+        "rm" | "default" | "regular" => Letters::Roman,
+        "sf" => Letters::Sans,
         "it" => Letters::Italic,
         "bf" => Letters::Bold,
         "bfit" => Letters::BoldItalic,

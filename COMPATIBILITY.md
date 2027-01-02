@@ -138,7 +138,15 @@ Linux with X11 on a screen that nobody sees, and not yet on Wayland, macOS and W
 | `quiverkey` | all but `zorder` |
 | `hatch` | `/ \ \| - + x o O . *`, on bars, areas, layers, wedges, boxes, violins, spans and filled contours |
 
-**Not there:** another font than Inter (`family=` takes only that), `$...$` as a marker, markers that are half full, `wrap`, and
+**Fonts:** `sans-serif` is Inter, `serif` is STIX Two Text and `monospace` is JetBrains Mono, all built in, so that they are the same
+everywhere. `DejaVu Sans`, `DejaVu Serif` and `DejaVu Sans Mono`, which matplotlib brings with it, lead to them. Any other name is
+looked for on the computer, and a file is read with `FontProperties(fname=...)`, `font=Path(...)` or `fontManager.addfont`. Where
+there is no such font, vizers warns and takes Inter, as matplotlib does with its own. A list of names goes letter by letter to
+the first that has it. `small-caps` are made from the capitals if need be. Formulas are in the letters of the words around them,
+unless `math_fontfamily` or `mathtext.fontset` say `cm`, `stix` or `dejavuserif` (all STIX Two), or `dejavusans` or `stixsans`
+(Inter). `vizers.ft2font` reads what is in a font, but makes no bitmaps of it. The files of matplotlib's own fonts are not there.
+
+**Not there:** `$...$` as a marker, markers that are half full, `wrap`, and
 in formulas `\not` and a few rare accents such as `\overarc`.
 
 What differs in them:

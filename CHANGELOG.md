@@ -65,6 +65,8 @@ All notable changes to this project will be documented in this file.
 - 27 more colour maps, among them `tab10`, `Set2`, `coolwarm` and `twilight`, and names of colours in groups.
 - `docs/matplotlib.toml`: every public name of matplotlib, with what vizers has of it, checked by a test.
 - `data=`, with the names of columns of a table in place of the columns, in all functions that have it in matplotlib.
+- Other fonts than Inter: `serif` and `monospace` are built in, and any font of the computer or of a file works by its name, in PDF
+  too. `font.family` and its like, `math_fontfamily`, `small-caps`, and `vizers.font_manager` and `vizers.ft2font`.
 
 ### Changed
 

@@ -357,7 +357,7 @@ impl Text {
             Across::Right => 1.0,
         };
         let size = self.font.points(style.text_size, style);
-        let cut = self.font.cut(Weight::Regular);
+        let cut = self.font.cut(Weight::Regular, style);
         let line = text::block(&self.words, size, cut, self.lines.unwrap_or(part));
         let (rise, fall) = (line.rise, line.fall + UNDER * size);
         let (sin, cos) = self.turn.to_radians().sin_cos();

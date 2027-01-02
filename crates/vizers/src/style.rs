@@ -5,6 +5,7 @@ use crate::color::{Color, Paint};
 use crate::error::{Error, Result};
 use crate::font::Font;
 use crate::geom::{Path, Point};
+use crate::text::{Cut, Family, Weight};
 use crate::value::Value;
 
 /// The look of all charts in a figure.
@@ -66,6 +67,10 @@ pub struct Style {
 /// The letters of a style. What is `None` in them is as the style has it, and a chart's own font goes before them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Fonts {
+    /// What all words have that do not say it themselves. Its weight is for those that are not bold anyway.
+    pub all: Font,
+    /// What [`Family::SANS`], [`Family::SERIF`] and [`Family::MONO`] are in this style, if it says so.
+    pub general: [Option<Family>; 3],
     pub title: Font,
     /// Names of axes.
     pub label: Font,
@@ -562,6 +567,25 @@ fn colors(colors: [u32; 8]) -> Vec<Look> {
 }
 
 impl Style {
+    /// The font that a general one is in this style.
+    pub(crate) fn family(&self, family: Family) -> Family {
+        let own = family.general().and_then(|i| self.fonts.general[i]);
+        own.unwrap_or(family)
+    }
+
+    /// The letters of words that are this heavy by themselves.
+    pub(crate) fn cut(&self, usual: Weight) -> Cut {
+        let all = &self.fonts.all;
+        let own = all.weight.filter(|_| !usual.is_bold());
+        Cut {
+            family: self.family(all.family.unwrap_or_default()),
+            weight: own.unwrap_or(usual),
+            italic: all.italic.unwrap_or_default(),
+            small_caps: all.small_caps.unwrap_or_default(),
+            formulas: all.formulas.unwrap_or_default(),
+        }
+    }
+
     /// This colour for lines and points.
     pub(crate) fn color(&self, paint: Paint) -> Color {
         match paint {

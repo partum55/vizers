@@ -65,7 +65,7 @@ pub use data::{Bins, Data, Histogram, bin_edges, histogram};
 pub use easing::Easing;
 pub use error::{Error, Result};
 pub use figure::{Background, Figure, Output, Pasted, Share};
-pub use font::{Font, FontSize};
+pub use font::{Font, FontSize, WEIGHTS};
 pub use geom::{Path, Point, Rect, Step};
 pub use grid::{Gaps, GridSpec, Subfigure, Tile, tiles};
 pub use hatch::Hatch;
@@ -85,7 +85,10 @@ pub use stat::{
     shares_up_to, spectra, stream_lines, violin_stats,
 };
 pub use style::{Border, Dash, Fonts, LegendLook, LineFormat, Look, Marker, Style, Turn};
-pub use text::{Cut, Glyph, Letters, Spelled, Weight, check as check_words};
+pub use text::{
+    Cut, Face, Family, FontAbout, Formulas, Glyph, Letters, Measures, Spelled, Weight,
+    check as check_words, line as words_line,
+};
 pub use ticks::dates::{Rhythm, Unit};
 pub use ticks::find::{Finder, Round, Ticks};
 pub use ticks::write::{Writer, Writing};

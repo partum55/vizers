@@ -13,6 +13,7 @@ use crate::figure::{Background, Figure, Output};
 use crate::font::{Font, FontSize};
 use crate::grid::GridSpec;
 use crate::style::{Dash, LegendLook, Look, Marker, Style};
+use crate::text::{Family, Formulas};
 use crate::value::Value;
 
 /// matplotlib's settings that vizers lacks or has no use for, each with what it is set to there.
@@ -89,7 +90,7 @@ const OWN: [&str; 15] = [
 ];
 
 /// matplotlib's names for the parts of a style.
-const STYLED: [&str; 54] = [
+const STYLED: [&str; 63] = [
     "axes.edgecolor",
     "axes.facecolor",
     "axes.grid",
@@ -112,7 +113,14 @@ const STYLED: [&str; 54] = [
     "figure.labelweight",
     "figure.titlesize",
     "figure.titleweight",
+    "font.family",
+    "font.monospace",
+    "font.sans-serif",
+    "font.serif",
     "font.size",
+    "font.style",
+    "font.variant",
+    "font.weight",
     "grid.alpha",
     "grid.color",
     "grid.linestyle",
@@ -129,6 +137,8 @@ const STYLED: [&str; 54] = [
     "lines.linewidth",
     "lines.marker",
     "lines.markersize",
+    "mathtext.fontset",
+    "mathtext.rm",
     "text.color",
     "xtick.color",
     "xtick.labelcolor",
@@ -159,6 +169,11 @@ const FIGURE: [&str; 9] = [
     "animation.embed_limit",
     "animation.html",
 ];
+
+/// The fonts that matplotlib tries for its general names.
+const SANS: &str = "DejaVu Sans, Bitstream Vera Sans, Computer Modern Sans Serif, Lucida Grande, Verdana, Geneva, Lucid, Arial, Helvetica, Avant Garde, sans-serif";
+const SERIF: &str = "DejaVu Serif, Bitstream Vera Serif, Computer Modern Roman, New Century Schoolbook, Century Schoolbook L, Utopia, ITC Bookman, Bookman, Nimbus Roman No9 L, Times New Roman, Times, Palatino, Charter, serif";
+const MONO: &str = "DejaVu Sans Mono, Bitstream Vera Sans Mono, Computer Modern Typewriter, Andale Mono, Nimbus Mono L, Courier New, Courier, Fixed, Terminal, monospace";
 
 /// What is only kept for who asks for it, with what it is at first: the defaults of arguments.
 const KEPT: [(&str, &str); 5] = [
@@ -270,7 +285,13 @@ impl Settings {
             Error::Lacking(words) => Error::Lacking(format!("{key}: {words}")),
             e => Error::value(format!("{key}: {e}")),
         };
-        if self.style.set(key, &value).map_err(said)? {
+        // A file of matplotlib may name fonts that this computer lacks. What was asked for is kept, and the built-in ones are taken.
+        let set = self.style.set(key, &value);
+        if let Err(Error::NoFont(words)) = set {
+            self.said.insert(key.into(), value);
+            return Err(Error::NoFont(format!("{key}: {words}")));
+        }
+        if set.map_err(said)? {
             if key == "axes.grid" {
                 // A style without a grid had nothing to give them to.
                 for of in ["grid.color", "grid.alpha"] {
@@ -297,7 +318,27 @@ impl Settings {
             _ => value,
         };
         self.said.insert(key.into(), value);
+        if matches!(key, "mathtext.fontset" | "mathtext.rm") {
+            self.set_formulas()?;
+        }
         Ok(None)
+    }
+
+    /// The letters of formulas, which two settings say together.
+    fn set_formulas(&mut self) -> Result<()> {
+        let formulas = match self.said.get("mathtext.fontset").map(Value::text) {
+            Some(Ok("dejavusans" | "stixsans")) => Some(Formulas::Sans),
+            Some(Ok("custom")) => {
+                let name = self.get("mathtext.rm")?;
+                // Such as "serif:bold": what is after the name is about the weight, which formulas have from their words.
+                let name = name.text()?.split(':').next().unwrap_or_default();
+                Some(Formulas::Of(Family::named(name)?))
+            }
+            Some(_) => Some(Formulas::Serif),
+            None => None,
+        };
+        self.style.fonts.all.formulas = formulas;
+        Ok(())
     }
 
     fn set_figure(&mut self, key: &str, value: &Value) -> Result<bool> {
@@ -377,6 +418,14 @@ impl Settings {
             "savefig.transparent" => true.into(),
             "animation.embed_limit" => 20.0.into(),
             "animation.html" => "none".into(),
+            "font.family" => "sans-serif".into(),
+            "font.style" | "font.variant" | "font.weight" => "normal".into(),
+            // The first of each is the built-in one, under the name that it has in matplotlib.
+            "font.sans-serif" => Value::parse(SANS),
+            "font.serif" => Value::parse(SERIF),
+            "font.monospace" => Value::parse(MONO),
+            "mathtext.fontset" => "dejavusans".into(),
+            "mathtext.rm" => "sans".into(),
             _ => {
                 let usual = KEPT.into_iter().chain(lacking()).find(|k| k.0 == key);
                 let (_, usual) =
@@ -406,16 +455,20 @@ impl Settings {
             let text = Style::file(name)?;
             return self.read(&text);
         };
+        let of_words = |key: &str| key.starts_with("font.") || key.starts_with("mathtext.");
         let look = |key: &str| STYLED.contains(&key) || OWN.contains(&key);
         let sizes = |key: &str| key.contains("size") || key.ends_with("width") || key == "halo";
         let keep: Vec<(String, Value)> = (self.said.iter())
-            .filter(|(key, _)| look(key) && sizes(key))
+            .filter(|(key, _)| look(key) && (sizes(key) || of_words(key)))
             .map(|(key, value)| (key.clone(), value.clone()))
             .collect();
         self.said.retain(|key, _| !look(key));
         self.style = style;
         for (key, value) in keep {
-            self.set(&key, value)?;
+            match self.set(&key, value) {
+                Ok(_) | Err(Error::NoFont(_)) => {}
+                Err(e) => return Err(e),
+            }
         }
         Ok(Vec::new())
     }
@@ -435,7 +488,7 @@ impl Settings {
             if key != "base" {
                 match new.take(key, Value::parse(value)) {
                     Ok(lack) => lacking.extend(lack),
-                    Err(Error::Lacking(words)) => lacking.push(words),
+                    Err(Error::Lacking(words) | Error::NoFont(words)) => lacking.push(words),
                     Err(e) => return Err(Error::value(format!("line {n}: {e}"))),
                 }
             }
@@ -511,13 +564,7 @@ fn lacks(key: &str, value: &Value) -> Result<Option<String>> {
     if same(value, &usual.into()) {
         return Ok(None);
     }
-    Ok(Some(match key {
-        "font.family" | "font.sans-serif" | "font.serif" | "font.monospace"
-        | "mathtext.fontset" => {
-            format!("{key}: it writes in a font of its own")
-        }
-        _ => format!("{key} other than {usual:?}"),
-    }))
+    Ok(Some(format!("{key} other than {usual:?}")))
 }
 
 fn is_idle(key: &str) -> bool {
@@ -609,6 +656,50 @@ impl Style {
                     self.title_size *= size / self.text_size;
                 }
                 self.text_size = size;
+            }
+            "font.family" => {
+                self.fonts.all.family = None;
+                self.fonts.all.family = Some(Family::of(&value.texts()?)?);
+            }
+            "font.sans-serif" | "font.serif" | "font.monospace" => {
+                let which = match key {
+                    "font.sans-serif" => 0,
+                    "font.serif" => 1,
+                    _ => 2,
+                };
+                self.fonts.general[which] = None;
+                self.fonts.general[which] = Some(Family::first(&value.texts()?)?);
+            }
+            "font.weight" => self.fonts.all.weight = Some(value.weight()?),
+            "font.style" => {
+                self.fonts.all.italic = Some(match value.text()? {
+                    "normal" => false,
+                    "italic" | "oblique" => true,
+                    _ => return Err(Error::value("take 'normal', 'italic' or 'oblique'")),
+                });
+            }
+            "font.variant" => {
+                self.fonts.all.small_caps = Some(match value.text()? {
+                    "normal" => false,
+                    "small-caps" => true,
+                    _ => return Err(Error::value("take 'normal' or 'small-caps'")),
+                });
+            }
+            "mathtext.fontset" => {
+                let known = [
+                    "dejavusans",
+                    "dejavuserif",
+                    "cm",
+                    "stix",
+                    "stixsans",
+                    "custom",
+                ];
+                if !known.contains(&value.text()?) {
+                    return Err(Error::value(format!("take one of {}", known.join(", "))));
+                }
+            }
+            "mathtext.rm" => {
+                value.text()?;
             }
             "title_size" => {
                 self.title_size = value.size()?;
@@ -774,8 +865,13 @@ impl Style {
             }
         };
         let weight = |font: &Font, bold: bool| -> Value {
-            let bold = font.weight.map_or(bold, |w| w == crate::Weight::SemiBold);
-            if bold { "bold" } else { "normal" }.into()
+            match font.weight {
+                Some(weight) => match weight.name() {
+                    Some(name) => name.into(),
+                    None => f64::from(weight.0).into(),
+                },
+                None => if bold { "bold" } else { "normal" }.into(),
+            }
         };
         let LegendLook {
             fill,
@@ -1040,7 +1136,7 @@ mod tests {
         assert!(wrong.contains("no setting"), "{wrong}");
         assert!(!Settings::knows("font.sizes"));
         for (key, value) in [
-            ("font.family", "serif"),
+            ("font.stretch", "condensed"),
             ("text.usetex", "True"),
             ("xtick.major.size", "3.5"),
         ] {

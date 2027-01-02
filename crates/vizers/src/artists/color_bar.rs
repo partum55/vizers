@@ -100,7 +100,7 @@ impl Colors<'_> {
         // How many numbers there will be depends on the length, which is not known yet.
         let widest = (2..12)
             .flat_map(|count| self.ticks(bar, count as f64))
-            .map(|t| text::line(&t.1, size, Weight::Regular).width)
+            .map(|t| text::line(&t.1, size, style.cut(Weight::Regular)).width)
             .fold(0.0, f64::max);
         let label = if bar.label.is_empty() {
             0.0
@@ -272,7 +272,7 @@ impl Colors<'_> {
                 if upright {
                     LINE * size
                 } else {
-                    text::line(words, size, Weight::Regular).width + 0.5 * size
+                    text::line(words, size, style.cut(Weight::Regular)).width + 0.5 * size
                 }
             };
             let mut last = f64::NEG_INFINITY;

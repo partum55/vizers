@@ -113,11 +113,15 @@ Not there: WebP, which no presentation program takes as a moving picture, and an
 
 `text` turns words into outlines, and a word is anything that a person reads: a title, a number, a formula. Formulas are parsed by
 `text::parse`, which knows the names of matplotlib's `mathtext`, and set by `text::formula` with the rules and the numbers of TeX
-that are in the `MATH` table of the font. Letters are of Inter, so that they go with the words beside them, and signs are of Noto
-Sans Math. There is no way around it: who writes words gets formulas.
+that are in the `MATH` table of the font. Letters are those of the words beside them, and signs are of Noto Sans Math, or of STIX Two
+Math beside letters with serifs. There is no way around it: who writes words gets formulas.
 
 Words that look for a place ask every artist for its `obstacles`, and take the first of some places about their point that covers
 least. They are placed one after another, each as an obstacle to the next.
+
+A `Family` is a small number for a list of fonts, so that a `Cut` can be copied: `text::fonts` keeps what was asked for. Its first
+three are general ones, and a style can say what they are. A `Face` is one font that was read, and stays until the program ends.
+`text::system` looks through the folders of the computer only when somebody names a font that is not built in.
 
 ## Styles
 
@@ -128,4 +132,5 @@ value of the same struct; what it needs beyond today's fields becomes a field th
 ## Why it is not built on ...
 
 - **A GPU.** Charts are saved far more often than they are turned by hand, a window draws them fast enough without one, and a GPU is missing on servers and in CI.
-- **The system's fonts.** The same chart has to look the same everywhere, so Inter is built in, and goes into a PDF with it.
+- **The system's fonts.** The same chart has to look the same everywhere, so Inter, a font with serifs and one of even width are built in,
+  and go into a PDF with it. Only a font that is asked for by its own name comes from the computer.

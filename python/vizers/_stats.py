@@ -5,7 +5,7 @@ from ._data import colors, flat, many, number, numbers, parse_format, values
 from ._marks import pie_words
 from ._settings import rcParams
 from ._state import CollectionState, PatchState
-from ._text import FONT
+from ._text import FONT, _one_name
 
 
 def _bar_errors(given):
@@ -669,7 +669,7 @@ class Statistics:
                 "hatch": "hatch",
             },
         )
-        options = take("textprops", textprops or {}, FONT)
+        options = take("textprops", _one_name(textprops or {}), FONT)
         if hatch is not None:
             options["hatches"] = [hatch] if isinstance(hatch, str) else list(hatch)
         options |= {

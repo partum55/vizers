@@ -7,6 +7,7 @@ mod axes;
 mod bins;
 mod convert;
 mod fields;
+mod fonts;
 mod images;
 mod layout;
 mod marks;
@@ -371,6 +372,9 @@ fn _vizers(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<triangles::Triangles>()?;
     m.add_class::<settings::Settings>()?;
     m.add_class::<animation::Film>()?;
+    m.add_class::<fonts::Font>()?;
+    m.add_function(wrap_pyfunction!(fonts::known_fonts, m)?)?;
+    m.add_function(wrap_pyfunction!(fonts::words_outline, m)?)?;
     fields::register(m)?;
     bins::register(m)?;
     images::register(m)?;

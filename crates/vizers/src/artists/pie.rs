@@ -583,7 +583,7 @@ impl PieLabels {
                 });
                 continue;
             }
-            let lines = wrap(&text, size, font.cut(Weight::Regular), WIDEST * size);
+            let lines = wrap(&text, size, font.cut(Weight::Regular, style), WIDEST * size);
             let high = ((lines.len() - 1) as f64 * LINE + CAP) * size;
             beside.push(Block {
                 lines,

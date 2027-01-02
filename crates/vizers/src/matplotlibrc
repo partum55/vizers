@@ -107,15 +107,8 @@ figure.subplot.top: 0.88
 figure.subplot.wspace: 0.2
 font.cursive: Apple Chancery, Textile, Zapf Chancery, Sand, Script MT, Felipa, Comic Neue, Comic Sans MS, cursive
 font.enable_last_resort: True
-font.family: sans-serif
 font.fantasy: Chicago, Charcoal, Impact, Western, xkcd script, fantasy
-font.monospace: DejaVu Sans Mono, Bitstream Vera Sans Mono, Computer Modern Typewriter, Andale Mono, Nimbus Mono L, Courier New, Courier, Fixed, Terminal, monospace
-font.sans-serif: DejaVu Sans, Bitstream Vera Sans, Computer Modern Sans Serif, Lucida Grande, Verdana, Geneva, Lucid, Arial, Helvetica, Avant Garde, sans-serif
-font.serif: DejaVu Serif, Bitstream Vera Serif, Computer Modern Roman, New Century Schoolbook, Century Schoolbook L, Utopia, ITC Bookman, Bookman, Nimbus Roman No9 L, Times New Roman, Times, Palatino, Charter, serif
 font.stretch: normal
-font.style: normal
-font.variant: normal
-font.weight: normal
 grid.major.alpha: None
 grid.major.color: None
 grid.major.linestyle: None
@@ -182,9 +175,7 @@ mathtext.bfit: sans:italic:bold
 mathtext.cal: cursive
 mathtext.default: normal
 mathtext.fallback: cm
-mathtext.fontset: dejavusans
 mathtext.it: sans:italic
-mathtext.rm: sans
 mathtext.sf: sans
 mathtext.tt: monospace
 patch.antialiased: True

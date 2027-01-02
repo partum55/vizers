@@ -217,7 +217,6 @@ def test_words_move_in_an_animation(style, tmp_path):
 @pytest.mark.parametrize(
     "code",
     [
-        "ax.text(0, 0, 'a', family='Comic Sans')",
         "ax.text(0, 0, 'a', url='b')",
         "ax.annotate('a', (0, 0), xycoords='polar')",
         "ax.annotate('a', (0, 0), xytext=(1, 1), arrowprops={'arrowstyle': 'nope'})",

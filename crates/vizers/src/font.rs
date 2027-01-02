@@ -3,14 +3,20 @@
 use crate::color::{Color, Paint};
 use crate::error::{Error, Result};
 use crate::style::Style;
-use crate::text::{self, Cut, Weight};
+use crate::text::{self, Cut, Family, Formulas, Weight};
 
 /// The look of words that differs from that of the style.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Font {
     pub size: Option<FontSize>,
     pub weight: Option<Weight>,
-    pub italic: bool,
+    pub italic: Option<bool>,
+    /// Small letters as capitals of a lower height.
+    pub small_caps: Option<bool>,
+    /// The font itself: one that is built in, of the computer, or from a file.
+    pub family: Option<Family>,
+    /// The letters and signs of formulas.
+    pub formulas: Option<Formulas>,
     pub color: Option<Paint>,
     /// How opaque it is, from 0 to 1.
     pub alpha: Option<f64>,
@@ -44,28 +50,45 @@ impl FontSize {
 }
 
 impl Weight {
-    /// `normal`, `bold` and the other names that matplotlib has. There are two weights, and each name is the nearer one.
+    /// `normal`, `bold` and the other names that matplotlib has.
     pub fn parse(name: &str) -> Result<Self> {
-        Ok(match name {
-            "ultralight" | "light" | "normal" | "regular" | "book" | "medium" | "roman" => {
-                Self::Regular
-            }
-            "semibold" | "demibold" | "demi" | "bold" | "heavy" | "extra bold" | "black" => {
-                Self::SemiBold
-            }
-            _ => return Err(Error::value(format!("{name:?} is not a weight of letters"))),
-        })
+        let known = WEIGHTS.iter().find(|(known, _)| *known == name);
+        let wrong = || Error::value(format!("{name:?} is not a weight of letters"));
+        known.map(|(_, weight)| Self(*weight)).ok_or_else(wrong)
     }
 
-    /// The weight nearest to a number from 0 to 1000, where 400 is usual and 700 is bold.
+    /// The weight of a number from 0 to 1000, where 400 is usual and 700 is bold.
     pub fn of_number(weight: f64) -> Self {
-        if weight < 550.0 {
-            Self::Regular
-        } else {
-            Self::SemiBold
-        }
+        Self(weight.round().clamp(1.0, 1000.0) as u16)
+    }
+
+    /// Its name, if it is one of those that matplotlib has.
+    pub fn name(self) -> Option<&'static str> {
+        let known = WEIGHTS.iter().find(|(_, weight)| *weight == self.0);
+        known.map(|(name, _)| *name)
     }
 }
+
+/// The weights that have names. Of several for one, the first is how it is called.
+pub const WEIGHTS: [(&str, u16); 17] = [
+    ("ultralight", 100),
+    ("light", 200),
+    ("normal", 400),
+    ("regular", 400),
+    ("book", 400),
+    ("medium", 500),
+    ("roman", 500),
+    ("semibold", 600),
+    ("demibold", 600),
+    ("demi", 600),
+    ("bold", 700),
+    ("heavy", 800),
+    ("extra bold", 800),
+    ("black", 900),
+    ("extralight", 200),
+    ("thin", 100),
+    ("extrabold", 800),
+];
 
 impl Font {
     pub fn size(mut self, points: f64) -> Self {
@@ -74,12 +97,17 @@ impl Font {
     }
 
     pub fn bold(mut self) -> Self {
-        self.weight = Some(Weight::SemiBold);
+        self.weight = Some(Weight::Bold);
         self
     }
 
     pub fn italic(mut self) -> Self {
-        self.italic = true;
+        self.italic = Some(true);
+        self
+    }
+
+    pub fn family(mut self, family: Family) -> Self {
+        self.family = Some(family);
         self
     }
 
@@ -93,7 +121,10 @@ impl Font {
         Self {
             size: self.size.or(other.size),
             weight: self.weight.or(other.weight),
-            italic: self.italic || other.italic,
+            italic: self.italic.or(other.italic),
+            small_caps: self.small_caps.or(other.small_caps),
+            family: self.family.or(other.family),
+            formulas: self.formulas.or(other.formulas),
             color: self.color.or(other.color),
             alpha: self.alpha.or(other.alpha),
         }
@@ -108,10 +139,15 @@ impl Font {
         }
     }
 
-    pub(crate) fn cut(&self, usual: Weight) -> Cut {
+    /// Its letters, where words are this heavy by themselves.
+    pub(crate) fn cut(&self, usual: Weight, style: &Style) -> Cut {
+        let of_style = style.cut(usual);
         Cut {
-            weight: self.weight.unwrap_or(usual),
-            italic: self.italic,
+            family: self.family.map_or(of_style.family, |f| style.family(f)),
+            weight: self.weight.unwrap_or(of_style.weight),
+            italic: self.italic.unwrap_or(of_style.italic),
+            small_caps: self.small_caps.unwrap_or(of_style.small_caps),
+            formulas: self.formulas.unwrap_or(of_style.formulas),
         }
     }
 
@@ -122,7 +158,7 @@ impl Font {
         weight: Weight,
         style: &Style,
     ) -> text::Line {
-        text::line(words, self.points(usual, style), self.cut(weight))
+        text::line(words, self.points(usual, style), self.cut(weight, style))
     }
 
     pub(crate) fn paint(&self, usual: Color, style: &Style) -> Color {
@@ -155,7 +191,7 @@ mod tests {
         assert!(points(FontSize::parse("small").unwrap()) < style.text_size);
         assert_eq!(Font::default().points(17.0, &style), 17.0);
         assert!(FontSize::parse("huge").is_err());
-        assert_eq!(Weight::parse("bold").unwrap(), Weight::SemiBold);
+        assert_eq!(Weight::parse("bold").unwrap(), Weight::Bold);
         assert_eq!(Weight::of_number(400.0), Weight::Regular);
         assert!(Weight::parse("fat").is_err());
     }

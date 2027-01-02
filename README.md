@@ -202,5 +202,5 @@ install, and the axes stand still while the data moves. [More](docs/animations.p
 
 ## License
 
-[MIT](LICENSE). The built-in fonts are under the [SIL Open Font License](crates/vizers/fonts/OFL.txt), and some colour maps are
+[MIT](LICENSE). The built-in fonts, Inter, STIX Two and JetBrains Mono, are under the [SIL Open Font License](crates/vizers/fonts/OFL.txt), and some colour maps are
 by [others](crates/vizers/THIRD_PARTY.md).

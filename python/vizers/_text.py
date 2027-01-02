@@ -15,6 +15,11 @@ FONT = {
     "weight": "weight",
     "fontstyle": "slant",
     "style": "slant",
+    "slant": "slant",
+    "fontvariant": "variant",
+    "variant": "variant",
+    "math_fontfamily": "formulas",
+    "font_file": "font_file",
     "family": "family",
     "fontfamily": "family",
     "fontname": "family",
@@ -25,9 +30,11 @@ FONT = {
 
 # What letters are like unless told otherwise, as matplotlib's getters say it.
 _PLAIN = {
-    "fontweight": "normal",
-    "fontstyle": "normal",
-    "fontfamily": ["Inter"],
+    "fontweight": lambda: rcParams["font.weight"],
+    "fontstyle": lambda: rcParams["font.style"],
+    "fontvariant": lambda: rcParams["font.variant"],
+    "fontfamily": lambda: names_of(rcParams["font.family"]),
+    "math_fontfamily": lambda: rcParams["mathtext.fontset"],
     "alpha": None,
     "rotation": 0.0,
     "rotation_mode": "default",
@@ -38,6 +45,8 @@ _ONE_NAME = {
     "size": "fontsize",
     "weight": "fontweight",
     "style": "fontstyle",
+    "slant": "fontstyle",
+    "variant": "fontvariant",
     "family": "fontfamily",
     "fontname": "fontfamily",
     "name": "fontfamily",
@@ -48,7 +57,27 @@ _ONE_NAME = {
 }
 
 
+def names_of(family):
+    return [family] if isinstance(family, str) else list(family)
+
+
+def letters_of(font):
+    """What `FontProperties`, a dict, a pattern such as "serif:bold", or the path of a font say of letters."""
+    from .font_manager import FontProperties
+
+    return FontProperties._from_any(font)._asked()
+
+
 def _one_name(given):
+    """One name for each thing, with what `fontproperties` says where nothing else does."""
+    given = dict(given)
+    for name in ("fontproperties", "font_properties", "font"):
+        font = given.pop(name, None)
+        if font is not None:
+            given = letters_of(font) | {_ONE_NAME.get(k, k): v for k, v in given.items()}
+    stretch = given.pop("fontstretch", given.pop("stretch", None))
+    if stretch not in (None, "normal", 500):
+        raise NotImplementedError("vizers takes wide and narrow fonts by their own names, and not by a stretch")
     return {_ONE_NAME.get(k, k): v for k, v in given.items()}
 
 
@@ -66,7 +95,7 @@ class _Fonts:
         )
         for name in [*names, *(short for short, name in _ONE_NAME.items() if name in names)]:
             setattr(cls, f"set_{name}", _setter(_ONE_NAME.get(name, name)))
-            if name not in ("ma", "multialignment"):
+            if name not in ("ma", "multialignment", "fontname", "name"):
                 setattr(cls, f"get_{name}", _getter(_ONE_NAME.get(name, name)))
 
     def set(self, **given):
@@ -79,7 +108,8 @@ class _Fonts:
     def _usual(self, name):
         """What the style has where nothing else was asked for."""
         if name in _PLAIN:
-            return _PLAIN[name]
+            usual = _PLAIN[name]
+            return usual() if callable(usual) else usual
         color, size = self._core_of()._core.letters(getattr(self, "_which", ""))
         return {"color": color, "fontsize": size}.get(name)
 
@@ -87,10 +117,32 @@ class _Fonts:
         self._put("words", str(text))
 
     def set_fontproperties(self, fp):
-        """A dict of what letters are like: `{"size": 12, "weight": "bold"}`."""
-        self.set(**fp)
+        """`FontProperties`, a dict such as `{"size": 12, "weight": "bold"}`, a name such as "serif", or the path of a font."""
+        self.set(fontproperties=fp)
 
     set_font = set_font_properties = set_fontproperties
+
+    def get_fontproperties(self):
+        from .font_manager import FontProperties
+
+        family = self.get_fontfamily()
+        return FontProperties(
+            names_of(family),
+            self.get_fontstyle(),
+            self.get_fontvariant(),
+            self.get_fontweight(),
+            None,
+            self.get_fontsize(),
+            self._asked.get("font_file"),
+        )
+
+    get_font = get_font_properties = get_fontproperties
+
+    def get_fontname(self):
+        """The name of the font that its words really have."""
+        return self.get_fontproperties().get_name()
+
+    get_name = get_fontname
 
 
 def _getter(name):
@@ -327,6 +379,7 @@ def _set_legend(figure, index, artists, args, given):
     prop = given.pop("prop", None) or {}
     given.pop("fancybox", None)  # the corners of its frame are the style's
     given = {k: v for k, v in given.items() if k not in _USUAL or v != _USUAL[k]}
+    prop = _one_name(prop if isinstance(prop, dict) else {"font": prop})
     options = take("legend", given, _LEGEND) | take("prop", prop, FONT)
     if "anchor" in options:
         options["anchor"] = [float(v) for v in options["anchor"]]
@@ -367,7 +420,7 @@ class Writing:
     def _name(self, which, words, given, fontdict=None):
         name = Words(self.figure, which, self._index)
         name.set_text(words)
-        name.set(**{**(fontdict or {}), **given})
+        name.set(**_one_name(fontdict or {}) | _one_name(given))
         return name
 
     def set_title(self, label, fontdict=None, loc=None, pad=None, **given):
@@ -392,7 +445,7 @@ class Writing:
     def text(self, x, y, s, fontdict=None, *, transform=None, **given):
         """Words at a point of the data, or with `transform=ax.transAxes` at a place of the chart."""
         place = (*self._point(x, y), 0.0, *_ground(DATA if transform is None else transform))
-        return self._text_at(place, s, {**(fontdict or {}), **given})
+        return self._text_at(place, s, _one_name(fontdict or {}) | _one_name(given))
 
     def _text_at(self, place, s, given):
         given = _one_name(given)
@@ -481,7 +534,7 @@ class FigureWriting:
             raise NotImplementedError("vizers writes on the whole figure: use `text` of that, or of a chart")
         text = FigureText(self, self._core.figure_text(float(x), float(y), str(s)))
         text._text, text._at = str(s), (x, y)
-        text.set(**{**(fontdict or {}), **given})
+        text.set(**_one_name(fontdict or {}) | _one_name(given))
         return text
 
     def legend(self, *args, **given):

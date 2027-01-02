@@ -903,7 +903,7 @@ impl Chart<'_> {
         };
         write(
             &mut out,
-            &text::line(words, self.style.text_size, weight),
+            &text::line(words, self.style.text_size, self.style.cut(weight)),
             at,
             align,
             color,
@@ -985,7 +985,7 @@ impl Chart<'_> {
                 stroke: Some(Stroke::solid(self.style.paper, 1.5)),
                 ..Shape::filled(Path::circle(4.0), color)
             });
-            let label = end_label(line, last, self.ax, self.limits, size);
+            let label = end_label(line, last, self.ax, self.limits, self.style, size);
             write(
                 out,
                 &label,
@@ -996,7 +996,7 @@ impl Chart<'_> {
             let start = text::line(
                 &written(first, self.ax, self.limits, 1),
                 size,
-                Weight::Regular,
+                self.style.cut(Weight::Regular),
             );
             write(
                 out,
@@ -1017,7 +1017,7 @@ impl Chart<'_> {
             let scale = self.limits.scale(usize::from(bars.sideways));
             for (i, rect) in bars.rects(self.style, scale).into_iter().enumerate() {
                 let [left, right, bottom, top] = rect;
-                let label = bar_label(bars, i, self.ax, self.limits, size);
+                let label = bar_label(bars, i, self.ax, self.limits, self.style, size);
                 if bars.sideways {
                     if let Some((p, _)) = self.place([right, (bottom + top) / 2.0, 0.0], 0.0) {
                         let at = Point::new(p.x + 0.45 * size, p.y + CAP * size / 2.0);

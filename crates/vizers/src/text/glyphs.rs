@@ -1,4 +1,5 @@
-//! Signs of formulas: those of Noto Sans Math, which fits Inter, and what its `MATH` table says of them.
+//! Signs of formulas: those of Noto Sans Math, which fits Inter, and of STIX Two Math, which fits letters with serifs; and what
+//! their `MATH` tables say of them.
 
 use std::sync::OnceLock;
 
@@ -27,6 +28,13 @@ impl Glyph {
     }
 }
 
+/// Which signs: those that go with plain letters, or with letters that have serifs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Sans,
+    Serif,
+}
+
 struct Signs {
     font: FontRef<'static>,
     math: Math<'static>,
@@ -34,10 +42,13 @@ struct Signs {
     constants: Vec<f64>,
 }
 
-fn signs() -> &'static Signs {
-    static SIGNS: OnceLock<Signs> = OnceLock::new();
-    SIGNS.get_or_init(|| {
-        let data: &'static [u8] = include_bytes!("../../fonts/NotoSansMath-Regular.otf");
+fn signs(kind: Kind) -> &'static Signs {
+    static SIGNS: [OnceLock<Signs>; 2] = [const { OnceLock::new() }; 2];
+    SIGNS[kind as usize].get_or_init(|| {
+        let data: &'static [u8] = match kind {
+            Kind::Sans => include_bytes!("../../fonts/NotoSansMath-Regular.otf"),
+            Kind::Serif => include_bytes!("../../fonts/STIXTwoMath-Regular.ttf"),
+        };
         let font = FontRef::new(data).expect("the built-in font");
         let math = font.math().expect("its table for formulas");
         let all = math.math_constants().expect("its table for formulas");
@@ -53,27 +64,27 @@ fn signs() -> &'static Signs {
 }
 
 /// A length that the font gives for formulas, per size.
-pub fn constant(which: Constant) -> f64 {
-    signs().constants[which as usize] / signs().per_em
+pub fn constant(kind: Kind, which: Constant) -> f64 {
+    signs(kind).constants[which as usize] / signs(kind).per_em
 }
 
-fn glyph_of(c: char) -> Option<GlyphId> {
-    let glyph = signs().font.charmap().map(c);
+fn glyph_of(kind: Kind, c: char) -> Option<GlyphId> {
+    let glyph = signs(kind).font.charmap().map(c);
     glyph.filter(|g| *g != GlyphId::NOTDEF)
 }
 
-pub fn has(c: char) -> bool {
-    glyph_of(c).is_some()
+pub fn has(kind: Kind, c: char) -> bool {
+    glyph_of(kind, c).is_some()
 }
 
 /// How much wider strokes get, per size, so that they are as heavy as those of the letters.
-const HEAVIER: [f64; 2] = [0.012, 0.055];
+const HEAVIER: [[f64; 2]; 2] = [[0.012, 0.055], [0.0, 0.035]];
 
-fn outline(glyph: GlyphId, size: f64, bold: bool) -> Glyph {
-    let signs = signs();
+fn outline(kind: Kind, glyph: GlyphId, size: f64, bold: bool) -> Glyph {
+    let signs = signs(kind);
     let mut path = Path::new();
     draw(&signs.font, glyph, size, Point::default(), &mut path);
-    thicken(&mut path, HEAVIER[usize::from(bold)] * size);
+    thicken(&mut path, HEAVIER[kind as usize][usize::from(bold)] * size);
     let metrics = signs
         .font
         .glyph_metrics(Size::new(size as f32), LocationRef::default());
@@ -88,57 +99,68 @@ fn outline(glyph: GlyphId, size: f64, bold: bool) -> Glyph {
 }
 
 /// A sign as it stands in a line. An empty box if there is none.
-pub fn sign(c: char, size: f64, bold: bool) -> Glyph {
-    outline(glyph_of(c).unwrap_or(GlyphId::NOTDEF), size, bold)
+pub fn sign(kind: Kind, c: char, size: f64, bold: bool) -> Glyph {
+    outline(
+        kind,
+        glyph_of(kind, c).unwrap_or(GlyphId::NOTDEF),
+        size,
+        bold,
+    )
 }
 
 /// A sign at least this high, or this wide with `across`. One that the font has no larger form of stays as it is.
-pub fn grown(c: char, long: f64, size: f64, bold: bool, across: bool) -> Glyph {
-    let Some(glyph) = glyph_of(c) else {
-        return sign(c, size, bold);
+pub fn grown(kind: Kind, c: char, long: f64, size: f64, bold: bool, across: bool) -> Glyph {
+    let Some(glyph) = glyph_of(kind, c) else {
+        return sign(kind, c, size, bold);
     };
-    let Some(forms) = forms(glyph, across) else {
-        return outline(glyph, size, bold);
+    let Some(forms) = forms(kind, glyph, across) else {
+        return outline(kind, glyph, size, bold);
     };
-    let scale = size / signs().per_em;
+    let scale = size / signs(kind).per_em;
     let variants = forms.math_glyph_variant_records();
     for variant in variants {
         if f64::from(variant.advance_measurement().to_u16()) * scale >= long {
-            return outline(variant.variant_glyph().into(), size, bold);
+            return outline(kind, variant.variant_glyph().into(), size, bold);
         }
     }
-    built(&forms, long, size, bold, across).unwrap_or_else(|| {
+    built(kind, &forms, long, size, bold, across).unwrap_or_else(|| {
         let largest = variants.last().map(|v| v.variant_glyph().into());
-        outline(largest.unwrap_or(glyph), size, bold)
+        outline(kind, largest.unwrap_or(glyph), size, bold)
     })
 }
 
 /// The widest form that is not wider than this.
-pub fn within(c: char, wide: f64, size: f64, bold: bool) -> Glyph {
-    let Some(glyph) = glyph_of(c) else {
-        return sign(c, size, bold);
+pub fn within(kind: Kind, c: char, wide: f64, size: f64, bold: bool) -> Glyph {
+    let Some(glyph) = glyph_of(kind, c) else {
+        return sign(kind, c, size, bold);
     };
-    let scale = size / signs().per_em;
-    let forms = forms(glyph, true);
+    let scale = size / signs(kind).per_em;
+    let forms = forms(kind, glyph, true);
     let records = forms.iter().flat_map(|f| f.math_glyph_variant_records());
     let fits = records
         .take_while(|v| f64::from(v.advance_measurement().to_u16()) * scale <= wide)
         .last();
-    outline(fits.map_or(glyph, |v| v.variant_glyph().into()), size, bold)
+    outline(
+        kind,
+        fits.map_or(glyph, |v| v.variant_glyph().into()),
+        size,
+        bold,
+    )
 }
 
-fn forms(glyph: GlyphId, across: bool) -> Option<MathGlyphConstruction<'static>> {
+fn forms(kind: Kind, glyph: GlyphId, across: bool) -> Option<MathGlyphConstruction<'static>> {
     let axis = if across {
         StretchAxis::Horizontal
     } else {
         StretchAxis::Vertical
     };
-    let variants = signs().math.math_variants().ok()?;
+    let variants = signs(kind).math.math_variants().ok()?;
     variants.glyph_construction(glyph, axis)
 }
 
 /// A sign put together from its parts, with as many of those that repeat as it takes.
 fn built(
+    kind: Kind,
     forms: &MathGlyphConstruction,
     long: f64,
     size: f64,
@@ -147,8 +169,12 @@ fn built(
 ) -> Option<Glyph> {
     let parts = forms.glyph_assembly()?.ok()?;
     let parts = parts.part_records();
-    let scale = size / signs().per_em;
-    let least = signs().math.math_variants().ok()?.min_connector_overlap();
+    let scale = size / signs(kind).per_em;
+    let least = signs(kind)
+        .math
+        .math_variants()
+        .ok()?
+        .min_connector_overlap();
     let least = f64::from(least.to_u16()) * scale;
     let length = |v: skrifa::raw::types::UfWord| f64::from(v.to_u16()) * scale;
     // Long enough with the least overlap, and then as much more of it as takes what is too long.
@@ -180,7 +206,7 @@ fn built(
         };
         let (mut path, mut at, mut width) = (Path::new(), 0.0, 0.0_f64);
         for part in row {
-            let glyph = outline(part.glyph_id().into(), size, bold);
+            let glyph = outline(kind, part.glyph_id().into(), size, bold);
             // Parts go to the right, or up from the lowest.
             let b = glyph.bounds();
             path.extend(if across {
@@ -274,7 +300,7 @@ mod tests {
         for c in ['(', ']', '{', '|', '√', '∑', '↑'] {
             let mut last = 0.0;
             for high in [8.0, 15.0, 30.0, 60.0, 300.0] {
-                let glyph = grown(c, high, 10.0, false, false);
+                let glyph = grown(Kind::Sans, c, high, 10.0, false, false);
                 let h = glyph.bounds().h;
                 assert!(h >= last - 1e-6, "{c} {high}: {h} after {last}");
                 if c != '∑' {
@@ -283,7 +309,7 @@ mod tests {
                 last = h;
             }
         }
-        let arrow = grown('\u{20d7}', 80.0, 10.0, false, true);
+        let arrow = grown(Kind::Sans, '\u{20d7}', 80.0, 10.0, false, true);
         assert!(
             (arrow.bounds().w - 80.0).abs() < 8.0,
             "{:?}",

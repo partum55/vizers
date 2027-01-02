@@ -17,7 +17,7 @@ use crate::color::Color;
 use crate::error::{Error, Result};
 use crate::geom::{Path, Point, Step};
 use crate::scene::{Clip, Picture, Scene, Shape, Stroke};
-use crate::text::{CAP, Cut, Letters, Weight};
+use crate::text::{Face, Letters};
 
 /// From how many copies on a path is written once and placed many times.
 const MANY: usize = 4;
@@ -49,7 +49,7 @@ impl Used {
 struct Book {
     pdf: Pdf,
     last: i32,
-    fonts: BTreeMap<Cut, (Ref, Used)>,
+    fonts: BTreeMap<u32, (&'static Face, Ref, Used)>,
     /// The transparencies of fills and strokes.
     fades: BTreeMap<(u8, u8), Ref>,
     /// Pictures, and paths that stand at many places.
@@ -94,8 +94,8 @@ fn trace(path: &Path, by: Point, out: &mut Content) {
     }
 }
 
-fn font_name(cut: Cut) -> String {
-    format!("F{}{}", cut.weight as u8, u8::from(cut.italic))
+fn font_name(face: &Face) -> String {
+    format!("F{}", face.number())
 }
 
 fn rgb(c: Color) -> (f32, f32, f32) {
@@ -151,20 +151,20 @@ impl Book {
     }
 
     fn write(&mut self, letters: &Letters, out: &mut Content) {
-        let id = match self.fonts.get(&letters.cut) {
-            Some(font) => font.0,
+        let id = match self.fonts.get(&letters.face.number()) {
+            Some(font) => font.1,
             None => self.id(),
         };
         let used = &mut self
             .fonts
-            .entry(letters.cut)
-            .or_insert_with(|| (id, Used::default()))
-            .1;
-        let font = FontRef::new(letters.cut.font()).expect("the built-in font");
+            .entry(letters.face.number())
+            .or_insert_with(|| (letters.face, id, Used::default()))
+            .2;
+        let font = &letters.face.outlines;
         let metrics = font.glyph_metrics(Size::new(1.0), LocationRef::default());
         let (sin, cos) = letters.turn.to_radians().sin_cos();
         out.begin_text();
-        out.set_font(Name(font_name(letters.cut).as_bytes()), n(letters.size));
+        out.set_font(Name(font_name(letters.face).as_bytes()), n(letters.size));
         out.set_text_rendering_mode(if letters.hidden {
             TextRenderingMode::Invisible
         } else {
@@ -382,15 +382,21 @@ impl Book {
     }
 
     /// Embeds the letters that were used of a font.
-    fn font(&mut self, cut: Cut, id: Ref, used: &Used) -> Result<()> {
-        let wrong = |what: &str| Error::value(format!("the font can't be embedded: {what}"));
-        let font = FontRef::new(cut.font()).map_err(|e| wrong(&e.to_string()))?;
-        let small =
-            subsetter::subset(cut.font(), 0, &used.glyphs).map_err(|e| wrong(&e.to_string()))?;
-        let outlines = FontRef::new(&small)
-            .ok()
-            .and_then(|f| f.table_data(Tag::new(b"CFF ")))
-            .ok_or_else(|| wrong("it has no outlines"))?;
+    fn font(&mut self, face: &Face, id: Ref, used: &Used) -> Result<()> {
+        let wrong = |what: &str| {
+            let name = &face.about.name;
+            Error::value(format!("the font {name} can't be embedded: {what}"))
+        };
+        let font = &face.outlines;
+        let small = subsetter::subset(face.data, face.index, &used.glyphs)
+            .map_err(|e| wrong(&e.to_string()))?;
+        // OpenType has its outlines in a table that stands alone, and TrueType needs the whole file.
+        let parts = FontRef::new(&small).map_err(|e| wrong(&e.to_string()))?;
+        let outlines = parts.table_data(Tag::new(b"CFF "));
+        let (kind, program) = match &outlines {
+            Some(table) => (CidFontType::Type0, table.as_bytes()),
+            None => (CidFontType::Type2, &small[..]),
+        };
         // A subset has six letters before its name, which should tell it from others of the same font.
         let sum = used.glyphs.remapped_gids().fold(7_u32, |sum, g| {
             sum.wrapping_mul(31).wrapping_add(u32::from(g))
@@ -398,7 +404,7 @@ impl Book {
         let tag: String = (0..6)
             .map(|i| char::from(b'A' + (sum / 26_u32.pow(i) % 26) as u8))
             .collect();
-        let name = format!("{tag}+{}", cut.name());
+        let name = format!("{tag}+{}", face.about.name);
         let full = format!("{name}-Identity-H");
         let [cid, descriptor, words, file] = [(); 4].map(|()| self.id());
 
@@ -412,11 +418,14 @@ impl Book {
         let em = font.glyph_metrics(Size::new(1000.0), LocationRef::default());
         let mut inner = self.pdf.cid_font(cid);
         inner
-            .subtype(CidFontType::Type0)
+            .subtype(kind)
             .base_font(Name(name.as_bytes()))
             .system_info(IDENTITY)
             .font_descriptor(descriptor)
             .default_width(0.0);
+        if kind == CidFontType::Type2 {
+            inner.cid_to_gid_map_predefined(Name(b"Identity"));
+        }
         let widths = used
             .glyphs
             .remapped_gids()
@@ -426,8 +435,8 @@ impl Book {
 
         let all = font.metrics(Size::new(1000.0), LocationRef::default());
         let reach = all.bounds.unwrap_or_default();
-        self.pdf
-            .font_descriptor(descriptor)
+        let mut about = self.pdf.font_descriptor(descriptor);
+        about
             .name(Name(name.as_bytes()))
             .flags(FontFlags::SYMBOLIC)
             .bbox(Rect::new(
@@ -436,16 +445,20 @@ impl Book {
                 reach.x_max,
                 reach.y_max,
             ))
-            .italic_angle(if cut.italic { -9.4 } else { 0.0 })
+            .italic_angle(if face.about.italic { -9.4 } else { 0.0 })
             .ascent(all.ascent)
             .descent(all.descent)
-            .cap_height((CAP * 1000.0) as f32)
-            .stem_v(if cut.weight == Weight::Regular {
-                90.0
-            } else {
+            .cap_height((face.cap * 1000.0) as f32)
+            .stem_v(if face.about.weight.is_bold() {
                 130.0
-            })
-            .font_file3(file);
+            } else {
+                90.0
+            });
+        match kind {
+            CidFontType::Type0 => about.font_file3(file),
+            CidFontType::Type2 => about.font_file2(file),
+        };
+        about.finish();
 
         let mut map = UnicodeCmap::new(Name(b"Custom"), IDENTITY);
         for (glyph, words) in &used.words {
@@ -456,11 +469,13 @@ impl Book {
         let data = deflate(&map.finish());
         self.pdf.cmap(words, &data).filter(Filter::FlateDecode);
 
-        let data = deflate(outlines.as_bytes());
-        self.pdf
-            .stream(file, &data)
-            .filter(Filter::FlateDecode)
-            .pair(Name(b"Subtype"), Name(b"CIDFontType0C"));
+        let data = deflate(program);
+        let mut stream = self.pdf.stream(file, &data);
+        stream.filter(Filter::FlateDecode);
+        match kind {
+            CidFontType::Type0 => stream.pair(Name(b"Subtype"), Name(b"CIDFontType0C")),
+            CidFontType::Type2 => stream.pair(Name(b"Length1"), program.len() as i32),
+        };
         Ok(())
     }
 }
@@ -481,8 +496,8 @@ pub fn pdf(pages: &[Scene], info: &[(String, String)]) -> Result<Vec<u8>> {
     let [catalog, tree, about] = [(); 3].map(|()| book.id());
     let contents: Vec<Ref> = pages.iter().map(|scene| book.page(scene)).collect();
     let fonts = std::mem::take(&mut book.fonts);
-    for (cut, (id, used)) in &fonts {
-        book.font(*cut, *id, used)?;
+    for (face, id, used) in fonts.values() {
+        book.font(face, *id, used)?;
     }
     let ids: Vec<Ref> = pages.iter().map(|_| book.id()).collect();
     book.pdf.catalog(catalog).pages(tree);
@@ -503,8 +518,8 @@ pub fn pdf(pages: &[Scene], info: &[(String, String)]) -> Result<Vec<u8>> {
             .device_rgb();
         let mut resources = page.resources();
         let mut list = resources.fonts();
-        for (cut, (id, _)) in &fonts {
-            list.pair(Name(font_name(*cut).as_bytes()), *id);
+        for (face, id, _) in fonts.values() {
+            list.pair(Name(font_name(face).as_bytes()), *id);
         }
         list.finish();
         let mut list = resources.ext_g_states();
