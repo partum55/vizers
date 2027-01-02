@@ -198,7 +198,7 @@ impl Artist for Stairs {
         let key = self.common.zorder;
         let page = |line: &[[f64; 2]]| -> Vec<Point> {
             let mut line: Vec<[f64; 2]> = line.iter().map(|p| self.turn(*p)).collect();
-            if chart.space.is_round() {
+            if chart.is_bent() {
                 line = bent(&line, false);
             }
             let place = |p: &[f64; 2]| chart.place([p[0], p[1], 0.0], key).map(|p| p.0);

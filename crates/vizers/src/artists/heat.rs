@@ -290,7 +290,7 @@ impl Heat {
     fn draw_cells(&self, chart: &Chart, parted: bool, marks: &mut Marks) {
         let (rows, cols) = (self.z.rows, self.z.cols);
         let colors = self.cell_colors(chart.style);
-        let round = chart.space.is_round();
+        let round = chart.is_bent();
         let flat = chart.space.is_flat() && !round;
         for row in 0..rows {
             for col in 0..cols {
@@ -714,7 +714,7 @@ impl Artist for Heat {
             corner(self.corners(rows - 1, cols - 1)[2]),
         );
         let (true, false, (Some((a, key)), Some((b, _)))) = (
-            chart.space.is_flat() && !chart.space.is_round(),
+            chart.space.is_flat() && !chart.is_bent(),
             matches!(self.cells, Cells::Bent(..)),
             ends,
         ) else {

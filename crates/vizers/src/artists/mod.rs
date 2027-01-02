@@ -68,7 +68,7 @@ pub use line::{Every, Line};
 pub use mesh::Mesh;
 pub use nest::{Along, Item, Nest, Pack, Seat as NestSeat};
 pub use patch::Patch;
-pub use patches::{Patches, Pointer};
+pub use patches::{ArrowHalf, Patches, Pointer};
 pub use pie::{Pie, PieLabels, Shadow, Wedge, WedgeWords};
 pub use scale::{Shaded, Shades};
 pub use scatter::Scatter;

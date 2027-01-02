@@ -34,8 +34,8 @@ class Axes3D:
     decides between things at one place.
     """
 
-    def __init__(self, figure, index):
-        super().__init__(figure, index)
+    def _begin(self):
+        super()._begin()
         self.zaxis = Axis(self, 2)
         self.view_init()
 
@@ -464,7 +464,7 @@ class Axes3D:
 
     def sharez(self, other):
         """Gives this chart the limits of `z` of another one."""
-        self.figure._core.share(self._index, other._index, 2)
+        self.figure._core.share_axis(self._index, other._index, 2)
 
     def shareview(self, other):
         """Puts the camera where that of another chart is now."""

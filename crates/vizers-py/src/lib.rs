@@ -6,12 +6,14 @@ mod artists;
 mod axes;
 mod bins;
 mod convert;
+mod dividers;
 mod fields;
 mod fonts;
 mod images;
 mod layout;
 mod marks;
 mod nests;
+mod rails;
 mod settings;
 mod signals;
 mod signs;
@@ -233,6 +235,7 @@ impl Figure {
             "grid_over" => ax.grid_over = value.extract()?,
             "aspect" => ax.aspect = value.extract()?,
             "box_aspect" => ax.box_aspect = value.extract()?,
+            "anchor" => ax.anchor = value.extract()?,
             "hidden" => ax.hidden = value.extract()?,
             "face" => {
                 ax.face = match value.is_none() {
@@ -256,6 +259,38 @@ impl Figure {
         key: &str,
         value: &Bound<'_, PyAny>,
     ) -> PyResult<()> {
+        // Charts that share an axis have its marks together.
+        const TOGETHER: [&str; 5] = ["ticks", "find", "find_minor", "write", "write_minor"];
+        if TOGETHER.contains(&key) && axis < 2 {
+            let own = self.axis(ax, axis)?;
+            let mut changed = own.clone();
+            if key == "ticks" {
+                changed.set_ticks(value.extract::<Floats>()?.0);
+            } else {
+                axes::set(&mut changed, key, value)?;
+            }
+            self.0.on_axis(ax, axis, |axis| {
+                axis.ticks = changed.ticks.clone();
+                axis.minor = changed.minor.clone();
+                axis.writing = changed.writing.clone();
+                axis.minor_writing = changed.minor_writing.clone();
+            });
+            return Ok(());
+        }
+        if matches!(key, "limits" | "inverted") && axis < 2 {
+            let mut changed = self.axis(ax, axis)?.clone();
+            match key {
+                "limits" => {
+                    let (first, last) = value.extract()?;
+                    changed.set_limits(first, last);
+                }
+                _ => changed.inverted = value.extract()?,
+            }
+            self.0.on_axis(ax, axis, |axis| {
+                (axis.limits, axis.inverted) = (changed.limits, changed.inverted);
+            });
+            return Ok(());
+        }
         let axis = self.axis(ax, axis)?;
         match key {
             "label" => axis.label = value.extract::<Words>()?.0,
@@ -279,6 +314,10 @@ impl Figure {
     /// Words in place of the numbers at the ticks that an axis has.
     fn set_tick_labels(&mut self, ax: usize, axis: usize, names: Vec<String>) -> PyResult<()> {
         self.axes(ax)?.set_tick_labels(axis, names).map_err(wrong)?;
+        let own = self.axis(ax, axis)?.clone();
+        self.0.on_axis(ax, axis, |axis| {
+            (axis.ticks, axis.writing) = (own.ticks.clone(), own.writing.clone());
+        });
         Ok(())
     }
 
@@ -391,9 +430,11 @@ fn _vizers(m: &Bound<'_, PyModule>) -> PyResult<()> {
     bins::register(m)?;
     images::register(m)?;
     signals::register(m)?;
+    stats::register(m)?;
     space::register(m)?;
     state::register(m)?;
     transform::register(m)?;
+    rails::register(m)?;
     m.add_function(wrap_pyfunction!(split_format, m)?)?;
     m.add_function(wrap_pyfunction!(pdf, m)?)?;
     m.add_function(wrap_pyfunction!(axes::tick_values, m)?)?;
@@ -411,6 +452,9 @@ fn _vizers(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(window::run_windows, m)?)?;
     m.add_function(wrap_pyfunction!(window::closed_windows, m)?)?;
     m.add_function(wrap_pyfunction!(window::close_window, m)?)?;
+    m.add_function(wrap_pyfunction!(window::listen_to_window, m)?)?;
+    m.add_function(wrap_pyfunction!(window::play_window, m)?)?;
+    m.add_function(wrap_pyfunction!(window::window_events, m)?)?;
     m.add_function(wrap_pyfunction!(window::transition_frames, m)?)?;
     Ok(())
 }

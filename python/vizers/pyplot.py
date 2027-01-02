@@ -13,6 +13,26 @@ from .gridspec import GridSpec, SubplotSpec  # noqa: F401
 from .image import imread, imsave  # noqa: F401
 from .lines import Line2D  # noqa: F401
 from .patches import Circle, Polygon, Rectangle  # noqa: F401
+from .ticker import (  # noqa: F401
+    AutoLocator,
+    FixedFormatter,
+    FixedLocator,
+    FormatStrFormatter,
+    Formatter,
+    FuncFormatter,
+    IndexLocator,
+    LinearLocator,
+    Locator,
+    LogFormatter,
+    LogFormatterExponent,
+    LogFormatterMathtext,
+    LogLocator,
+    MaxNLocator,
+    MultipleLocator,
+    NullFormatter,
+    NullLocator,
+    ScalarFormatter,
+)
 
 # The open figures by number, in the order they were last used.
 _figures = {}
@@ -325,8 +345,9 @@ def figlegend(*args, **kwargs):
     return gcf().legend(*args, **kwargs)
 
 
-def tight_layout(**_):
-    """Does nothing: charts always make room for what is written."""
+def tight_layout(*, pad=None, h_pad=None, w_pad=None, rect=None):
+    """Other distances: charts always make room for what is written."""
+    gcf().tight_layout(pad=pad, h_pad=h_pad, w_pad=w_pad, rect=rect)
 
 
 def subplots_adjust(left=None, bottom=None, right=None, top=None, wspace=None, hspace=None):

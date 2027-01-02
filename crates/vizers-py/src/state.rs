@@ -4,9 +4,10 @@
 use pyo3::IntoPyObjectExt;
 use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
+use pyo3::types::PySlice;
 use vizers::{
-    Area, Artist, Axes, Bars, Boxes, Color, Dash, Every, Faces, Guide, Line, Marker, Paint, Patch,
-    Patches, Path, Point, Scatter, Steps, Strands, Style, Turn, Violins, Wedge,
+    Area, Artist, Axes, Bars, Boxes, Color, Contours, Dash, Every, Faces, Guide, Line, Marker,
+    Paint, Patch, Patches, Path, Point, Scatter, Steps, Strands, Style, Turn, Violins, Wedge,
 };
 
 use crate::artists::drop_ref;
@@ -72,6 +73,12 @@ fn filling(ax: &Axes, style: &Style, artist: &(dyn Artist + 'static)) -> Option<
             faces: (0..n).map(|i| a.color_of(i, style, &look)).collect(),
             edges: a.edges.iter().map(|e| e.fade(common.alpha)).collect(),
             widths: vec![a.edge_width],
+        });
+    }
+    if let Some(a) = artist.get::<Contours>() {
+        return Some(Filling {
+            widths: a.widths_in(style),
+            ..Filling::default()
         });
     }
     if let Some(a) = artist.get::<Strands>() {
@@ -186,6 +193,10 @@ fn line<'py>(
             Every::Nth { first: 0, step: 1 } => py.None().into_bound(py),
             Every::Nth { first: 0, step } => step.into_bound_py_any(py)?,
             Every::Nth { first, step } => (*first, *step).into_bound_py_any(py)?,
+            Every::Slice { from, to, step } => {
+                py.get_type::<PySlice>().call1((*from, *to, *step))?
+            }
+            Every::Along { first, step } => (*first, *step).into_bound_py_any(py)?,
             Every::At(places) => places.into_bound_py_any(py)?,
         },
         _ => return Ok(None),
@@ -225,6 +236,7 @@ pub fn markers(a: &mut Line, key: &str, value: &Bound<'_, PyAny>) -> PyResult<bo
         "face" => a.marker_face = paint()?,
         "edge" => a.marker_edge = paint()?,
         "edge_width" => a.marker_edge_width = Some(size(value)?),
+        "gap_color" => a.gap_color = paint()?,
         "hollow" => {
             if value.extract()? {
                 a.marker_face = Some(Paint::Fixed(crate::marks::CLEAR));
@@ -242,6 +254,18 @@ pub fn markers(a: &mut Line, key: &str, value: &Bound<'_, PyAny>) -> PyResult<bo
                 every(0, step)?
             } else if let Ok((first, step)) = value.extract::<(usize, usize)>() {
                 every(first, step)?
+            } else if let Ok((from, to, step)) = value.extract() {
+                if step == 0 {
+                    return Err(PyValueError::new_err("markevery counts from 1"));
+                }
+                Every::Slice { from, to, step }
+            } else if let Ok((first, step)) = value.extract::<(f64, f64)>() {
+                if !(first.is_finite() && step.is_finite() && step > 0.0) {
+                    return Err(PyValueError::new_err(
+                        "markers are some way from each other",
+                    ));
+                }
+                Every::Along { first, step }
             } else {
                 Every::At(value.extract()?)
             }

@@ -20,6 +20,8 @@ pub struct Scatter {
     pub colors: Vec<Paint>,
     pub edge: Option<Color>,
     pub edge_width: Option<f64>,
+    /// Lines around the points where each has its own: colour and width, one for all or one for each. They win over `edge`.
+    pub edges: Vec<(Color, f64)>,
     /// Diameters in points: one for all, or one for each.
     pub sizes: Vec<f64>,
     pub marker: Option<Marker>,
@@ -69,6 +71,13 @@ impl Scatter {
         self.numbers.as_deref()
     }
 
+    /// A line around each point: its colour, and its width in points.
+    pub fn edges(&mut self, edges: Vec<(Color, f64)>) -> Result<&mut Self> {
+        one_or_each("edges", edges.len(), self.x.len())?;
+        self.edges = edges;
+        Ok(self)
+    }
+
     /// The diameter in points.
     pub fn size(&mut self, size: f64) -> &mut Self {
         self.sizes = vec![size];
@@ -92,6 +101,7 @@ impl Scatter {
         same_length(("x", x.len()), ("y", y.len()))?;
         one_or_each("colours", self.colors.len(), x.len())?;
         one_or_each("sizes", self.sizes.len(), x.len())?;
+        one_or_each("edges", self.edges.len(), x.len())?;
         if let Some(numbers) = &self.numbers {
             same_length(("x", x.len()), ("the numbers", numbers.len()))?;
         }
@@ -133,6 +143,7 @@ impl Axes {
             colors,
             edge,
             edge_width,
+            edges: Vec::new(),
             sizes,
             marker,
             alphas: Vec::new(),
@@ -145,12 +156,19 @@ impl Axes {
 }
 
 impl Scatter {
-    fn look(&self, chart: &Chart, size: f64, color: Color, alpha: f64) -> MarkerLook {
+    fn look(
+        &self,
+        chart: &Chart,
+        size: f64,
+        color: Color,
+        alpha: f64,
+        edge: Option<(Color, f64)>,
+    ) -> MarkerLook {
         let look = chart.look(&self.common);
         let own = self.marker.as_ref().unwrap_or(&look.marker);
         let mut marker = chart.marker(own, size, color);
         let width = self.edge_width.unwrap_or(1.2);
-        if let Some(edge) = self.edge {
+        if let Some((edge, width)) = edge.or(self.edge.map(|edge| (edge, width))) {
             marker.stroke = Some(own.stroke(edge.fade(alpha), width));
         } else if look.hollow && self.marker.is_none() {
             marker.fill = None;
@@ -228,7 +246,8 @@ impl Artist for Scatter {
             (e.0.min(v), e.1.max(v))
         });
         // All points of one look are one shape.
-        let mut groups: Vec<((f64, Color, f64), Vec<Place>)> = Vec::new();
+        type One = (f64, Color, f64, Option<(Color, f64)>);
+        let mut groups: Vec<(One, Vec<Place>)> = Vec::new();
         for i in 0..self.x.len() {
             let at = [self.x[i], self.y[i], self.z.as_ref().map_or(0.0, |z| z[i])];
             let Some(place) = chart
@@ -251,16 +270,17 @@ impl Artist for Scatter {
             } else {
                 color
             };
-            if color.a == 0 && self.edge.is_none() {
+            let edge = pick(&self.edges, i);
+            if color.a == 0 && self.edge.is_none() && edge.is_none() {
                 continue;
             }
             match groups.last_mut() {
-                Some(g) if g.0 == (size, color, alpha) => g.1.push(place),
-                _ => groups.push(((size, color, alpha), vec![place])),
+                Some(g) if g.0 == (size, color, alpha, edge) => g.1.push(place),
+                _ => groups.push(((size, color, alpha, edge), vec![place])),
             }
         }
-        for ((size, color, alpha), places) in groups {
-            chart.markers(&self.look(chart, size, color, alpha), places, marks);
+        for ((size, color, alpha, edge), places) in groups {
+            chart.markers(&self.look(chart, size, color, alpha, edge), places, marks);
         }
     }
 
@@ -274,7 +294,7 @@ impl Artist for Scatter {
         };
         let middle = Point::new(area.x + area.w / 2.0, area.y + area.h / 2.0);
         out.extend(
-            self.look(chart, size, color, self.common.alpha)
+            self.look(chart, size, color, self.common.alpha, pick(&self.edges, 0))
                 .at(vec![middle]),
         );
     }

@@ -107,6 +107,30 @@ pub fn box_stats(data: &[f64], whiskers: Whiskers) -> Result<Option<BoxStats>> {
     }))
 }
 
+/// How the statistics of a box plot are found.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BoxRule {
+    pub whiskers: Whiskers,
+    /// Whether the whiskers go to the ends of a group whose quartiles are equal.
+    pub whole_if_flat: bool,
+    /// How many times samples are drawn again to find the notches; 0 takes them from the quartiles.
+    pub drawn_again: usize,
+}
+
+impl BoxRule {
+    /// The statistics of one group, or `None` when it has no finite value.
+    pub fn stats(&self, data: &[f64]) -> Result<Option<BoxStats>> {
+        let mut found = box_stats(data, self.whiskers)?;
+        if self.whole_if_flat && found.as_ref().is_some_and(|s| s.q1 == s.q3) {
+            found = box_stats(data, Whiskers::Percentiles(0.0, 100.0))?;
+        }
+        if let (Some(s), Some(ends)) = (&mut found, median_again(data, self.drawn_again)) {
+            (s.notch_low, s.notch_high) = ends;
+        }
+        Ok(found)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

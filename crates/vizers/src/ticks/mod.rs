@@ -2,6 +2,7 @@
 
 pub mod dates;
 pub mod find;
+pub mod rule;
 pub mod write;
 
 /// The step nearest to `raw` among 1, 2, 2.5 and 5 times a power of ten.

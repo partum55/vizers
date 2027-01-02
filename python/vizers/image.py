@@ -133,15 +133,18 @@ class Images:
         vmax=None,
         origin=None,
         resize=False,
+        zorder=0,
         **rest,
     ):
         """Puts a picture behind the charts, pixel by pixel, `xo` from the left and `yo` from the bottom.
 
-        `resize=True` makes the figure as large as the picture.
+        With a `zorder` over zero it is over the charts. `resize=True` makes the figure as large as the picture.
         """
         only("figimage", rest)
         parts = picture_parts(X, cmap, norm, vmin, vmax, origin)
-        index = self._core.figimage(parts, (float(xo), float(yo)), 1.0 if alpha is None else float(alpha), bool(resize))
+        index = self._core.figimage(
+            parts, (float(xo), float(yo)), 1.0 if alpha is None else float(alpha), bool(resize), zorder > 0
+        )
         return FigureImage(self, index)
 
 

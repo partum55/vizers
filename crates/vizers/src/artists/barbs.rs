@@ -35,6 +35,8 @@ pub struct Barbs {
     pub parts: [f64; 4],
     pub fill_calm: bool,
     pub color: Option<Paint>,
+    /// In place of it, in turn for the barbs.
+    pub colors: Vec<Paint>,
     /// Of the flags; `None` is that of the lines.
     pub flag_color: Option<Paint>,
     pub width: Option<f64>,
@@ -171,6 +173,7 @@ impl Axes {
             parts: [0.125, 0.4, 0.25, 0.12],
             fill_calm: false,
             color,
+            colors: Vec::new(),
             flag_color,
             width,
             numbers,
@@ -221,7 +224,7 @@ impl Artist for Barbs {
     }
 
     fn has_own_color(&self) -> bool {
-        self.color.is_some() || self.numbers.is_some()
+        self.color.is_some() || !self.colors.is_empty() || self.numbers.is_some()
     }
 
     fn extent(&self, axis: usize, _: Scope, extent: &mut Extent) {
@@ -249,7 +252,10 @@ impl Artist for Barbs {
                 Some(numbers) => map
                     .at(self.shades.fitted().apply(numbers[i]))
                     .fade(self.common.alpha),
-                None => chart.color(self.color, &self.common),
+                None => {
+                    let own = self.colors.get(i % self.colors.len().max(1)).copied();
+                    chart.color(own.or(self.color), &self.common)
+                }
             };
             let flag = match (&self.numbers, self.flag_color) {
                 (None, Some(paint)) => chart.color(Some(paint), &self.common),
@@ -282,7 +288,7 @@ impl Artist for Barbs {
     fn sample(&self, chart: &Chart, area: Rect, out: &mut Vec<Shape>) {
         let color = match &self.numbers {
             Some(_) => self.shades.map(chart.style).at(0.5).fade(self.common.alpha),
-            None => chart.color(self.color, &self.common),
+            None => chart.color(self.colors.first().copied().or(self.color), &self.common),
         };
         // A shaft across, with two barbs.
         let p = Point::new;

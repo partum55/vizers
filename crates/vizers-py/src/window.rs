@@ -2,9 +2,10 @@
 
 use std::time::Duration;
 
+use pyo3::IntoPyObjectExt;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use vizers::{Easing, Screen, Transition, Viewer};
+use vizers::{Did, Easing, Event, Screen, Transition, Viewer};
 
 use crate::Figure;
 use crate::convert::wrong;
@@ -61,6 +62,53 @@ pub fn run_windows(py: Python<'_>, seconds: f64) -> PyResult<bool> {
 pub fn closed_windows() -> PyResult<Vec<(usize, Figure)>> {
     let closed = Screen::with(|screen| Ok(screen.take_closed())).map_err(wrong)?;
     Ok(closed.into_iter().map(|(n, f)| (n, Figure(f))).collect())
+}
+
+/// Keeps what is done in a window for `window_events`, or no longer.
+#[pyfunction]
+pub fn listen_to_window(number: usize, on: bool) -> PyResult<()> {
+    Screen::with(|screen| {
+        screen.listen(number, on);
+        Ok(())
+    })
+    .map_err(wrong)
+}
+
+/// Stops what plays in a window, or lets it go on.
+#[pyfunction]
+pub fn play_window(number: usize, on: bool) -> PyResult<()> {
+    Screen::with(|screen| {
+        screen.play(number, on);
+        Ok(())
+    })
+    .map_err(wrong)
+}
+
+type Done = (
+    usize,
+    &'static str,
+    Py<PyAny>,
+    Option<(f64, f64)>,
+    Option<(usize, f64, f64)>,
+);
+
+/// What was done in the windows since this was asked last: the number of the window, what it was by matplotlib's name, the
+/// button, the steps or the key, the place on the page in points, and the chart there with the values of its axes.
+#[pyfunction]
+pub fn window_events(py: Python<'_>) -> PyResult<Vec<Done>> {
+    let events = Screen::with(|screen| Ok(screen.take_events())).map_err(wrong)?;
+    let told = |(number, event): (usize, Event)| {
+        let (what, how) = match event.what {
+            Did::Press(button) => ("button_press_event", button.into_py_any(py)?),
+            Did::Release(button) => ("button_release_event", button.into_py_any(py)?),
+            Did::Move => ("motion_notify_event", py.None()),
+            Did::Scroll(steps) => ("scroll_event", steps.into_py_any(py)?),
+            Did::KeyDown(key) => ("key_press_event", key.into_py_any(py)?),
+            Did::KeyUp(key) => ("key_release_event", key.into_py_any(py)?),
+        };
+        Ok((number, what, how, event.at, event.on))
+    };
+    events.into_iter().map(told).collect()
 }
 
 #[pyfunction]

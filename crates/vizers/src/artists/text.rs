@@ -11,7 +11,7 @@ use crate::error::{Error, Result};
 use crate::figure::Figure;
 use crate::font::Font;
 use crate::geom::{Path, Point, Rect};
-use crate::layout::{Chart, Extent, Limits, Marks};
+use crate::layout::{Chart, Extent, Limits, Marks, wrap};
 use crate::scene::{Clip, Shape, Stroke};
 use crate::style::{Dash, Style};
 use crate::text::{self, Weight};
@@ -38,12 +38,36 @@ pub struct Text {
     pub turn: f64,
     /// Whether they are turned about their place. If not, the box around the turned words is put there.
     pub turn_at_place: bool,
+    /// Whether they go to a new line where the page ends. They need no room around the chart then.
+    pub wrap: bool,
     /// Whether the angle is one of the data, and not one of the page: so words go along a line, however steep that is drawn.
     pub turn_in_data: bool,
     /// Whether words about a point beyond the chart are left out. `None` leaves them out if that is one of the data.
     pub only_inside: Option<bool>,
     pub panel: Option<Panel>,
     pub common: Common,
+}
+
+/// How long a line from this place can be before it leaves the page, the way that words with this turn go.
+fn free(at: Point, across: Across, turn: f64, page: Rect) -> f64 {
+    let (sin, cos) = turn.to_radians().sin_cos();
+    // `way` is 1 for where they go on, and -1 for where they come from.
+    let far = |way: f64| {
+        let (x, y) = (way * cos, -way * sin);
+        let side = |v: f64, step: f64, lo: f64, hi: f64| match step {
+            s if s > 1e-9 => (hi - v) / s,
+            s if s < -1e-9 => (lo - v) / s,
+            _ => f64::INFINITY,
+        };
+        let beside = side(at.x, x, page.x, page.right());
+        let along = side(at.y, y, page.y, page.bottom());
+        beside.min(along).max(0.0)
+    };
+    match across {
+        Across::Left => far(1.0),
+        Across::Center => 2.0 * far(1.0).min(far(-1.0)),
+        Across::Right => far(-1.0),
+    }
 }
 
 /// Which part of words is at their place, across.
@@ -250,6 +274,7 @@ impl Text {
             lines: None,
             turn: 0.0,
             turn_at_place: false,
+            wrap: false,
             turn_in_data: false,
             only_inside: None,
             panel: None,
@@ -528,14 +553,26 @@ impl Text {
             None => None,
         };
         let at = grounds.find(self, style, self.at.as_ref()?, about)?;
-        Some(self.set_at(
-            style,
-            at,
-            about,
-            self.across.unwrap_or(Across::Left),
-            self.up.unwrap_or(Up::Baseline),
-            grounds.turn(self),
-        ))
+        let across = self.across.unwrap_or(Across::Left);
+        let up = self.up.unwrap_or(Up::Baseline);
+        let turn = grounds.turn(self);
+        if !self.wrap {
+            return Some(self.set_at(style, at, about, across, up, turn));
+        }
+        let size = self.font.points(style.text_size, style);
+        let free = free(at, across, turn, grounds.page) - 2.0 * self.pad(size);
+        let lines = wrap(
+            &self.words,
+            size,
+            self.font.cut(Weight::Regular, style),
+            free,
+        );
+        let lines: Vec<&str> = lines.iter().map(|l| l.text.as_str()).collect();
+        let broken = Self {
+            words: lines.join("\n"),
+            ..self.clone()
+        };
+        Some(broken.set_at(style, at, about, across, up, turn))
     }
 
     /// Places about a point, the best first.
@@ -574,6 +611,33 @@ impl Text {
             }
         }
         out
+    }
+
+    /// How wide and high it is, with its panel.
+    pub(crate) fn size(&self, style: &Style) -> (f64, f64) {
+        let set = self.set_at(
+            style,
+            Point::default(),
+            None,
+            Across::Left,
+            Up::Baseline,
+            0.0,
+        );
+        let b = set.bounds();
+        (b.w, b.h)
+    }
+
+    /// It at its place in a chart, so many points under it.
+    pub(crate) fn standing(&self, style: &Style, chart: Rect, down: f64) -> Vec<Shape> {
+        let grounds = Grounds {
+            data: &|_| None,
+            through: &|_, p| p,
+            chart: Rect::new(chart.x, chart.y + down, chart.w, chart.h),
+            page: chart,
+            dpi: 72.0,
+        };
+        let set = self.set(style, &grounds);
+        set.map_or(Vec::new(), |set| self.shapes(&set, style))
     }
 
     pub(crate) fn shapes(&self, set: &Set, style: &Style) -> Vec<Shape> {
@@ -621,7 +685,7 @@ impl Text {
 
 impl Panel {
     /// Around a line that begins at `at` and is turned about it.
-    fn shape(
+    pub(crate) fn shape(
         &self,
         line: &text::Line,
         at: Point,
@@ -962,7 +1026,8 @@ impl Artist for Text {
         };
         let spots = self.at.iter().chain(&self.about);
         let moved = self.common.transform.as_ref();
-        if spots.flat_map(|s| &s.of).any(on_page) || moved.is_some_and(|t| !t.is_at_chart(own)) {
+        let on_page = spots.flat_map(|s| &s.of).any(on_page);
+        if self.wrap || on_page || moved.is_some_and(|t| !t.is_at_chart(own)) {
             return [0.0; 4];
         }
         let stage = Stage::of_one(limits, chart);

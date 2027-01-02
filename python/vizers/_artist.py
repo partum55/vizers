@@ -169,6 +169,8 @@ class Line2D(LineState, Artist):
         "color": "color",
         "linewidth": "width",
         "linestyle": "dash",
+        "dashes": "dashes",
+        "gapcolor": "gap_color",
         "marker": "marker",
         "markersize": "size",
         "markerfacecolor": "face",
@@ -215,6 +217,10 @@ class Line2D(LineState, Artist):
     def _put_all(self, given):
         if not given.pop("antialiased", True):
             raise NotImplementedError("vizers draws all edges smooth")
+        if "dashes" in given:
+            lengths = given.pop("dashes")
+            lengths = [] if lengths is None or None in tuple(lengths) else [float(v) for v in lengths]
+            given["dash"] = lengths or "-"
         for end in ("solid_cap", "solid_join", "dashed_cap", "dashed_join"):
             if end in given:
                 self.__dict__.setdefault("_ends", {})[end] = given[end] = str(getattr(given[end], "value", given[end]))
@@ -431,6 +437,9 @@ class PathCollection(PointsState, ScalarMappable):
     }
     _mapped = False
 
+    def _put_all(self, given):
+        super()._put_all(_edges(given))
+
     def set_array(self, data):
         """A number for each point that gives its colour."""
         self._put("numbers", numbers(data))
@@ -503,11 +512,23 @@ def scatter_look(n, s, c, marker, given):
         only("scatter with colours that are not numbers", [k for k in given if k in _SHADES and given[k] is not None])
         given = {"color": c} | given
     look = first | take("scatter", {"marker": marker} | given, PathCollection._keys)
-    if look.get("edge") == "face":
+    if isinstance(look.get("edge"), str) and look["edge"] == "face":
         del look["edge"]
     if s is not None:
         look["sizes"] = numbers(s) ** 0.5
     return look
+
+
+def _edges(given):
+    """Lines around things, where each has a colour or a width of its own."""
+    edge, width = given.get("edge"), given.get("edge_width")
+    each = None if edge is None else colors(edge)[1]
+    if each is not None or width is not None and many(width):
+        if edge is None:
+            raise NotImplementedError("widths for each edge need edgecolor too")
+        given["edges"] = (each or [given.pop("edge")], numbers(1.0 if width is None else width))
+        given.pop("edge", None), given.pop("edge_width", None)
+    return given
 
 
 class Rectangle:
@@ -563,18 +584,14 @@ class BarContainer(CollectionState, Artist):
         "edgecolor": "edge",
         "linewidth": "edge_width",
         "linestyle": "dash",
+        "fill": "hollow",
         "hatch": "hatch",
     }
 
     def _put_all(self, given):
-        edge, width = given.get("edge"), given.get("edge_width")
-        each = None if edge is None else colors(edge)[1]
-        if each is not None or width is not None and many(width):
-            if edge is None:
-                raise NotImplementedError("widths for the edges of bars need edgecolor too")
-            given["edges"] = (each or [given.pop("edge")], numbers(1.0 if width is None else width))
-            given.pop("edge", None), given.pop("edge_width", None)
-        super()._put_all(given)
+        if "hollow" in given:
+            given["hollow"] = not given["hollow"]
+        super()._put_all(_edges(given))
 
     def get_heights(self):
         return numbers(self.figure._core.data(self.axes._index, self._index)[1])

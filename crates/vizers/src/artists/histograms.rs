@@ -69,6 +69,8 @@ impl Axes {
                 if look.kind == HistKind::Filled {
                     stairs.filled();
                 }
+                // An outline on top of another one has only its upper side, and both keep their colours.
+                let below = below && look.kind == HistKind::Filled;
                 if !look.base.is_empty() || below {
                     let under = |i| base(i) + if below { counted.tops[g - 1][i] } else { 0.0 };
                     let under: Vec<f64> = (0..bins).map(under).collect();

@@ -72,6 +72,18 @@ impl Transform {
         Self(vizers::Transform::Figure(panel))
     }
 
+    /// An angle and a distance from the middle.
+    #[staticmethod]
+    fn polar() -> Self {
+        Self(vizers::Transform::polar())
+    }
+
+    /// Longitudes and latitudes on a map of the earth.
+    #[staticmethod]
+    fn globe(name: &str, middle: (f64, f64)) -> PyResult<Self> {
+        Ok(Self(crate::rails::globe(name, middle)?.transform()))
+    }
+
     #[staticmethod]
     fn inches() -> Self {
         Self(vizers::Transform::Inches)

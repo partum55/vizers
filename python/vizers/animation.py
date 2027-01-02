@@ -170,7 +170,8 @@ class Animation:
         raise NotImplementedError
 
     def pause(self):
-        """Lets a window show the first frame until the space bar is pressed. Files always play."""
+        """Stops a window where it is, until `resume` or the space bar. One that is not open yet waits at the first frame. Files
+        always play."""
         self._playing = False
 
     def resume(self):

@@ -10,15 +10,16 @@ use super::legend;
 use super::limits::Limits;
 use super::measure::{
     Head, Laid, Measure, PAD, Page, SIDE_GAP, TICK_GAP, arrange, bar_label, end_label, line_ends,
-    page_rect, written,
+    page_rect, title_words, written,
 };
 use super::numbers::Tick;
 use super::{around, polar};
-use crate::artists::{self, Artist, BarPlace, Bars, Common, Edge, Line, Nest, Region, Text};
-use crate::axes::{Align, Axes, Site};
+use crate::artists::{self, Artist, BarPlace, Bars, Common, Edge, Line, Nest, Region, Text, Up};
+use crate::axes::{Align, Axes, Inset, Site, Spine};
 use crate::axis::Mark;
 use crate::backend::Image;
 use crate::color::{Color, Paint};
+use crate::divider::{Anchored, Zoomed, part};
 use crate::effects;
 use crate::figure::{Figure, Pasted};
 use crate::geom::{Path, Point, Rect, Step};
@@ -26,18 +27,30 @@ use crate::hatch::Hatch;
 use crate::legend::Legend;
 use crate::scene::{Clip, Picture, Scene, Shape, Stroke};
 use crate::space::{Space, View};
-use crate::style::{Dash, Look, Marker, Style};
+use crate::style::{Look, Marker, Style};
 use crate::text::{self, CAP, LINE, Weight};
 use crate::transform::{Affine, Boxes, Route, Seat, Stage, Transform};
+
+/// A chart at its place.
+pub(super) fn seat<'a>(ax: &Axes, limits: &'a Limits, rect: Rect) -> Seat<'a> {
+    Seat {
+        limits,
+        space: match ax.view {
+            View::Polar(polar) => polar::space(polar, limits, rect),
+            view => Space::new(view, rect),
+        },
+    }
+}
 
 /// Everything within the edge of the page.
 fn within(figure: &Figure) -> Rect {
     let page = page_rect(figure);
+    let pad = figure.spacing.edge.unwrap_or(PAD);
     Rect::new(
-        PAD,
-        PAD,
-        (page.w - 2.0 * PAD).max(1.0),
-        (page.h - 2.0 * PAD).max(1.0),
+        pad,
+        pad,
+        (page.w - 2.0 * pad).max(1.0),
+        (page.h - 2.0 * pad).max(1.0),
     )
 }
 
@@ -56,13 +69,7 @@ pub(crate) struct Whole<'a> {
 impl<'a> Whole<'a> {
     fn new(figure: &'a Figure, limits: &'a [Limits], laid: &'a Laid, style: &'a Style) -> Self {
         let seats = figure.axes.iter().zip(limits).zip(&laid.charts);
-        let charts = seats.map(|((ax, limits), (rect, _))| Seat {
-            limits,
-            space: match ax.view {
-                View::Polar(polar) => polar::space(polar, limits, *rect),
-                view => Space::new(view, *rect),
-            },
-        });
+        let charts = seats.map(|((ax, limits), (rect, _))| seat(ax, limits, *rect));
         let panel = |i: usize| {
             let head = laid.heads.iter().find(|h| h.panel == Some(i));
             let r = head.map_or(Rect::default(), |h| h.outer);
@@ -77,6 +84,7 @@ impl<'a> Whole<'a> {
                 page: page_rect(figure),
                 dpi: figure.dpi,
                 charts: charts.collect(),
+                bends: figure.axes.iter().map(Axes::bend).collect(),
                 panels: (0..figure.panels.len()).map(panel).collect(),
                 only: None,
             },
@@ -87,7 +95,15 @@ impl<'a> Whole<'a> {
 
     fn chart<'b>(&'b self, number: usize) -> Chart<'b> {
         let seat = self.stage.charts[number];
+        let bent = self.stage.bends[number].is_some();
+        let route = || {
+            let data = Transform::Data(None);
+            self.stage.route_to_page(&data, Some(number), &|_, _| None)
+        };
         Chart {
+            bent,
+            route: bent.then(route),
+            edge: edge(self.figure, self.limits, number, seat.space.rect).map(Arc::new),
             ax: &self.figure.axes[number],
             number: Some(number),
             limits: &self.limits[number],
@@ -114,6 +130,8 @@ impl<'a> Whole<'a> {
             m: &self.nothing,
             texts: OnceCell::new(),
             route: None,
+            bent: false,
+            edge: None,
             open: false,
         }
     }
@@ -180,6 +198,33 @@ pub fn places(figure: &Figure, limits: &[Limits], style: &Style) -> Vec<Rect> {
     laid.map_or(Vec::new(), |laid| laid.charts.iter().map(|c| c.0).collect())
 }
 
+/// Where the colour bar of artist `i` in a chart is.
+pub fn bar_place(
+    figure: &Figure,
+    limits: &[Limits],
+    style: &Style,
+    chart: usize,
+    i: usize,
+) -> Option<Rect> {
+    let laid = arrange(&[(figure, limits)], style, within(figure)).pop()?;
+    let (rect, m) = laid.charts.get(chart)?;
+    let (_, area) = bar_rooms(*rect, m).into_iter().find(|b| b.0 == i)?;
+    let colors = figure.axes.get(chart)?.colors_of(i, style)?;
+    Some(colors.own()?.body(area))
+}
+
+/// The room of each bar that belongs to an artist of a chart, by the number of the artist, one further out than the other.
+fn bar_rooms(rect: Rect, m: &Measure) -> Vec<(usize, Rect)> {
+    let mut used = m.within;
+    let rooms = m.bars.iter().map(|&(i, side, room)| {
+        let used = &mut used[side.index()];
+        let area = strip(rect, side, *used, room);
+        *used += room + SIDE_GAP;
+        (i, area)
+    });
+    rooms.collect()
+}
+
 /// What stands along an axis of a chart.
 pub fn marks(
     figure: &Figure,
@@ -219,8 +264,11 @@ pub fn scenes(pages: &[Page], style: &Style) -> Vec<Scene> {
     (pages, laid)
         .into_par_iter()
         .map(|((figure, limits), laid)| {
-            let mut shapes: Vec<Shape> =
-                figure.pictures.iter().map(|p| pasted(p, figure)).collect();
+            let pictures = |over: bool| {
+                let some = figure.pictures.iter().filter(move |p| p.over == over);
+                some.map(|p| pasted(p, figure))
+            };
+            let mut shapes: Vec<Shape> = pictures(false).collect();
             let whole = Whole::new(figure, limits, &laid, style);
             let charts: Vec<Chart> = (0..figure.axes.len()).map(|i| whole.chart(i)).collect();
             for head in &laid.heads {
@@ -237,9 +285,18 @@ pub fn scenes(pages: &[Page], style: &Style) -> Vec<Scene> {
                 match chart.ax.place {
                     // It lies over another one on purpose.
                     _ if chart.ax.over.is_some() => {}
-                    Site::Inset(inset) => {
-                        let of = charts.get(inset.of).filter(|_| inset.marked);
-                        chart.over(of, &mut shapes);
+                    Site::Inset(Inset { of, .. }) | Site::Anchored(Anchored { of, .. }) => {
+                        let marked = matches!(chart.ax.place, Site::Inset(i) if i.marked);
+                        let under = charts.get(of);
+                        // Beside a chart nothing is under it.
+                        let covers = under.is_some_and(|c| c.rect.overlaps(&chart.rect));
+                        if let Some(zoomed) = &chart.ax.zoomed {
+                            if let Some(of) = charts.get(zoomed.of) {
+                                chart.zoomed(zoomed, of, &mut shapes);
+                            }
+                        } else if marked || covers {
+                            chart.over(under.filter(|_| marked), &mut shapes);
+                        }
                     }
                     Site::At(_) => {
                         let mut others = order[..i].iter().filter(|c| !c.ax.hidden);
@@ -247,13 +304,14 @@ pub fn scenes(pages: &[Page], style: &Style) -> Vec<Scene> {
                             chart.over(None, &mut shapes);
                         }
                     }
-                    Site::Cell(_) => {}
+                    Site::Cell(_) | Site::Divided(_) => {}
                 }
                 chart.draw(&mut shapes);
             }
             sheet.on_page(|zorder| zorder >= 0.0, &mut shapes);
             artists::on_figure(&figure.texts, &sheet, &mut shapes);
             shared_bars(figure, &charts, style, &mut shapes);
+            shapes.extend(pictures(true));
             Scene {
                 width: page.w,
                 height: page.h,
@@ -284,7 +342,7 @@ fn shared_bars(figure: &Figure, charts: &[Chart], style: &Style, out: &mut Vec<S
         match &shared.place {
             BarPlace::Inside(i) => {
                 if let Some(chart) = charts.get(*i) {
-                    colors.fill(&shared.bar, chart, chart.rect, out);
+                    colors.fill(&shared.dressed(figure), chart, chart.rect, out);
                 }
             }
             BarPlace::Beside(all) => {
@@ -422,6 +480,19 @@ pub(super) fn write_turned(
     shapes.extend(shape.map(|s| s.moved(1.0, 0.0, back).moved(1.0, degrees, at)));
 }
 
+/// A little of the slide around words that stand on the data, to go behind them.
+pub(super) fn halo(words: &Shape, style: &Style) -> Shape {
+    Shape {
+        fill: None,
+        stroke: Some(Stroke {
+            round: true,
+            ..Stroke::solid(style.paper.fade(0.85), 3.0)
+        }),
+        text: None,
+        ..words.clone()
+    }
+}
+
 /// Writes lines over each other from `top`, at the left, in the middle or at the right of a rectangle. Gives where they end.
 fn write_lines(
     shapes: &mut Vec<Shape>,
@@ -483,7 +554,7 @@ fn spread(wanted: &[f64], gap: f64, lo: f64, hi: f64) -> Vec<f64> {
 pub struct Chart<'a> {
     pub(crate) whole: &'a Whole<'a>,
     pub(crate) ax: &'a Axes,
-    figure: &'a Figure,
+    pub(crate) figure: &'a Figure,
     /// Of this chart in the figure. The page itself has none.
     pub(crate) number: Option<usize>,
     pub limits: &'a Limits,
@@ -491,6 +562,10 @@ pub struct Chart<'a> {
     /// Where the data is on the page.
     pub rect: Rect,
     pub space: Space,
+    /// Whether its data goes through a function of the plane to its rectangle.
+    bent: bool,
+    /// The line around the chart where it is not the rectangle.
+    pub(super) edge: Option<Arc<Path>>,
     /// The whole figure.
     pub page: Rect,
     pub(super) m: &'a Measure,
@@ -500,6 +575,28 @@ pub struct Chart<'a> {
     route: Option<Route<'a>>,
     /// Whether that artist goes on beyond the chart.
     open: bool,
+}
+
+/// The line around chart `i` if it is not a rectangle.
+fn edge(figure: &Figure, limits: &[Limits], i: usize, r: Rect) -> Option<Path> {
+    let base = figure.base(i);
+    let (ax, limits) = (&figure.axes[base], limits.get(base)?);
+    let units: Vec<[f64; 2]> = if let Some(projection) = &ax.projection {
+        let outline = projection.outline.as_ref()?;
+        outline.iter().map(|p| projection.unit(*p)).collect()
+    } else {
+        let curves = ax.curves.as_ref()?;
+        let outline = curves.outline(&curves.plane(limits))?;
+        outline
+            .iter()
+            .map(|p| [0, 1].map(|i| limits.unit(i, p[i])))
+            .collect()
+    };
+    let units = units
+        .iter()
+        .filter(|u| u[0].is_finite() && u[1].is_finite());
+    let points = units.map(|u| Point::new(r.x + u[0] * r.w, r.bottom() - u[1] * r.h));
+    Some(Path::polygon(&points.collect::<Vec<_>>()))
 }
 
 /// Where something is on the page, and the key to draw it by.
@@ -625,7 +722,12 @@ impl Chart<'_> {
             r.w + m[0] + m[2] + 2.0 * pad,
             r.h + m[1] + m[3] + 2.0 * pad,
         );
-        let line = Stroke::solid(self.style.muted, 1.0);
+        let look = match &self.ax.place {
+            Site::Inset(inset) => inset.look,
+            _ => Spine::default(),
+        };
+        let color = look.color.map_or(self.style.muted, |c| self.style.color(c));
+        let line = Stroke::solid(color, look.width.unwrap_or(1.0));
         let part = of.filter(|of| of.space.is_flat() && self.space.is_flat());
         let part = part.and_then(|of| {
             let [x, y, _] = self.limits.ends;
@@ -659,10 +761,45 @@ impl Chart<'_> {
         });
     }
 
+    /// Makes room for this chart on what is under it, and joins it to the part of the chart `of` that it shows.
+    fn zoomed(&self, look: &Zoomed, of: &Chart, out: &mut Vec<Shape>) {
+        let [x, y, _] = self.limits.ends;
+        let corner = |x, y| of.place([x, y, 0.0], 0.0).map(|p| p.0);
+        let (Some(a), Some(b)) = (corner(x.0, y.0), corner(x.1, y.1)) else {
+            return;
+        };
+        let (shown, own) = (Rect::from_corners(a, b), self.rect);
+        let line = Stroke {
+            dash: look.dash.lengths(look.width),
+            ..Stroke::solid(look.color.unwrap_or(self.style.muted), look.width)
+        };
+        let at = |r: Rect, (across, down): (Align, Align)| {
+            Point::new(r.x + part(across) * r.w, r.y + part(down) * r.h)
+        };
+        let mut lines = Path::new();
+        for corner in &look.corners {
+            lines.extend(Path::segment(at(shown, *corner), at(own, *corner)));
+        }
+        let frame = Shape {
+            fill: look.fill,
+            ..Shape::stroked(Path::rect(shown), line.clone())
+        };
+        out.push(frame);
+        out.push(Shape::stroked(lines, line.clone()));
+        out.push(Shape {
+            stroke: Some(line),
+            ..Shape::filled(Path::rect(own), self.style.paper)
+        });
+    }
+
     fn draw(&self, out: &mut Vec<Shape>) {
         let mut marks = Marks::default();
         if let Some(face) = self.face() {
-            out.push(Shape::filled(Path::rect(self.rect), face));
+            let around = self.edge.as_ref().map(|e| (**e).clone());
+            out.push(Shape::filled(
+                around.unwrap_or_else(|| Path::rect(self.rect)),
+                face,
+            ));
         }
         if !self.ax.hide_axes {
             if !self.space.is_flat() {
@@ -691,6 +828,14 @@ impl Chart<'_> {
                 }
             }
         }
+        if let Some((legend, block, at)) = self.legend_inside()
+            && let (Some(key), true) = (legend.zorder, self.space.is_flat())
+        {
+            let mut shapes = Vec::new();
+            block.draw(legend, self, &self.figure.axes, at, &mut shapes);
+            marks.next_layer();
+            shapes.into_iter().for_each(|shape| marks.push(key, shape));
+        }
         marks.flat.sort_by(|a, b| a.0.total_cmp(&b.0));
         out.extend(marks.flat.into_iter().map(|m| m.1));
         marks.bodies.into_shapes(out);
@@ -699,6 +844,14 @@ impl Chart<'_> {
             self.grid(out);
         }
         self.words(out);
+    }
+
+    /// The legend that is in the chart or beside it, and where its left top corner is.
+    fn legend_inside(&self) -> Option<(&Legend, legend::Block, Point)> {
+        let r = self.rect;
+        let (legend, block, at) =
+            legend::inside(self.figure, self.number?, self.style, (r.w, r.h))?;
+        Some((legend, block, Point::new(r.x + at.x, r.y + at.y)))
     }
 
     /// What a transform does here, down to points of the page.
@@ -716,7 +869,12 @@ impl Chart<'_> {
         }
         Some(Chart {
             texts: OnceCell::new(),
-            route: common.transform.as_ref().map(|t| self.route(t, boxes)),
+            route: match &common.transform {
+                Some(t) => Some(self.route(t, boxes)),
+                None => self.route.clone(),
+            },
+            bent: self.bent && common.transform.is_none(),
+            edge: self.edge.clone(),
             open,
             ..*self
         })
@@ -797,6 +955,7 @@ impl Chart<'_> {
             texts: OnceCell::new(),
             route: Some(route),
             open: true,
+            edge: None,
             space: Space::new(View::Flat, self.rect),
             ..*self
         };
@@ -876,18 +1035,13 @@ impl Chart<'_> {
         shown.any(|a| a.covers())
     }
 
-    /// The bars that belong to artists of this chart, one further out than the other.
+    /// The bars that belong to artists of this chart.
     fn color_bars(&self, out: &mut Vec<Shape>) {
-        let mut used = self.m.within;
-        for &(i, side, room) in &self.m.bars {
-            let Some(colors) = self.ax.colors_of(i, self.style) else {
-                continue;
-            };
-            let used = &mut used[side.index()];
-            if let Some(bar) = colors.own() {
-                colors.beside(bar, self, strip(self.rect, side, *used, room), out);
+        for (i, area) in bar_rooms(self.rect, self.m) {
+            let colors = self.ax.colors_of(i, self.style);
+            if let Some((colors, bar)) = colors.as_ref().and_then(|c| Some((c, c.own()?))) {
+                colors.beside(bar, self, area, out);
             }
-            *used += room + SIDE_GAP;
         }
     }
 
@@ -948,19 +1102,74 @@ impl Chart<'_> {
         Some(path)
     }
 
-    /// The look of the grid lines of an axis, where the style has them in this colour and so many times as wide.
-    pub(super) fn grid_line(&self, axis: usize, color: Color, times: f64) -> Option<Stroke> {
-        let pen = &self.ax.axis(axis).grid_pen;
-        let dash = pen.dash.as_ref().unwrap_or(&self.style.grid_dash);
-        let width = pen.width.unwrap_or(times * self.style.grid_width);
-        let line = Stroke {
-            dash: dash.lengths(width),
-            ..Stroke::solid(pen.paint(color), width)
+    /// Whether straight lines among the numbers are bent on the page, as around a polar chart and on a map of the earth.
+    pub fn is_bent(&self) -> bool {
+        self.space.is_round() || self.bent
+    }
+
+    /// Whether a line between two points of the data is not straight here either, as on a map of the earth.
+    pub(crate) fn bends_lines(&self) -> bool {
+        let bent = self.route.as_ref().is_some_and(|r| r.affine().is_none());
+        self.ax.projection.is_some() && bent
+    }
+
+    /// Points with others between them, so that a line through them bends as the chart does.
+    pub(crate) fn along(&self, x: &[f64], y: &[f64]) -> Vec<Option<Place>> {
+        const STEP: f64 = 6.0;
+        let at = |i: usize| self.place([x[i], y[i], 0.0], 0.0).map(|p| p.0);
+        let mut all = Vec::with_capacity(x.len());
+        for i in 0..x.len() {
+            all.push([x[i], y[i]]);
+            let (Some(a), Some(b)) = (at(i), (i + 1 < x.len()).then(|| at(i + 1)).flatten()) else {
+                continue;
+            };
+            let parts = ((b.x - a.x).hypot(b.y - a.y) / STEP).clamp(1.0, 100.0) as usize;
+            for k in 1..parts {
+                let t = k as f64 / parts as f64;
+                all.push([x[i] + t * (x[i + 1] - x[i]), y[i] + t * (y[i + 1] - y[i])]);
+            }
+        }
+        let place = |p: [f64; 2]| self.place([p[0], p[1], 0.0], 0.0);
+        all.into_iter().map(place).collect()
+    }
+
+    /// The line where `axis` has this value, from one part of the other axis to another.
+    pub(crate) fn line_across(&self, axis: usize, value: f64, [from, to]: [f64; 2]) -> Path {
+        let at = |i: u32| {
+            let along = self
+                .limits
+                .value(1 - axis, from + (to - from) * f64::from(i) / 120.0);
+            let p = if axis == 0 {
+                [value, along, 0.0]
+            } else {
+                [along, value, 0.0]
+            };
+            self.place(p, 0.0).map(|p| p.0)
         };
-        (width > 0.0 && *dash != Dash::None).then_some(line)
+        let points: Vec<Option<Point>> = (0..=120).map(at).collect();
+        let mut path = Path::new();
+        for run in points.split(Option::is_none) {
+            path.line_through(&run.iter().flatten().copied().collect::<Vec<_>>());
+        }
+        path
+    }
+
+    /// What to clip a shape to that goes beyond the chart.
+    pub(crate) fn whole_clip(&self) -> Clip {
+        match (&self.space.disc, &self.edge) {
+            (Some(disc), _) => Clip::Path(Arc::new(disc.outline())),
+            (_, Some(edge)) => Clip::Path(Arc::clone(edge)),
+            _ => Clip::Rect(self.rect),
+        }
     }
 
     fn grid(&self, out: &mut Vec<Shape>) {
+        if let Some(curves) = &self.ax.curves {
+            return self.curves(curves, out);
+        }
+        if let Some(projection) = &self.ax.projection {
+            return self.meridians(projection, self.covered(), out);
+        }
         let r = self.rect;
         // Lines across help to read heights. Lines up are for points, where both coordinates matter.
         let points = self.ax.artists.iter().any(|a| a.wants_full_grid());
@@ -983,14 +1192,15 @@ impl Chart<'_> {
             // A style without a grid still has a colour for one that is asked for.
             let forced = axis.grid == Some(true) || axis.minor_grid;
             let faint = forced.then(|| self.style.muted.fade(0.2));
-            let Some(color) = self.style.grid.or(faint).or(axis.grid_pen.color) else {
+            let Some(color) = self.style.grid.or(faint) else {
                 continue;
             };
+            let [look, small] = &axis.grid_look;
             let rows = [
-                (&self.m.minor[i], axis.minor_grid, 0.5),
-                (&self.m.ticks[i], wanted[i], 1.0),
+                (&self.m.minor[i], axis.minor_grid, 0.5, small),
+                (&self.m.ticks[i], wanted[i], 1.0, look),
             ];
-            for (ticks, wanted, width) in rows {
+            for (ticks, wanted, thick, look) in rows {
                 let mut path = Path::new();
                 for t in ticks.iter().filter(|_| wanted) {
                     path.extend(if i == 0 {
@@ -1001,13 +1211,7 @@ impl Chart<'_> {
                         Path::segment(Point::new(r.x, y), Point::new(r.right(), y))
                     });
                 }
-                let drawn = out.len();
-                let line = self.grid_line(i, color, width);
-                out.extend(
-                    line.filter(|_| !path.is_empty())
-                        .map(|l| Shape::stroked(path, l)),
-                );
-                effects::over(out, drawn, &axis.grid_effects);
+                look.draw(out, path, None, self.style, (color, thick));
             }
         }
     }
@@ -1020,6 +1224,18 @@ impl Chart<'_> {
         if let Some(disc) = &self.space.disc {
             if let Some(rim) = self.rim(disc, self.covered()) {
                 marks.push(1.5, rim);
+            }
+            return;
+        }
+        if let Some(projection) = &self.ax.projection {
+            if let Some(around) = self.around(projection, self.covered()) {
+                marks.push(1.5, around);
+            }
+            return;
+        }
+        if self.ax.rails.is_some() {
+            for (key, shape) in self.rails(self.covered()) {
+                marks.push(key, shape);
             }
             return;
         }
@@ -1060,9 +1276,8 @@ impl Chart<'_> {
                     path.extend(along(3 - i - wall, from));
                 }
             }
-            if !path.is_empty() {
-                out.push(Shape::stroked(path, Stroke::solid(color, 1.0)));
-            }
+            let look = &self.ax.axis(i).grid_look[0];
+            look.draw(out, path, None, self.style, (color, 1.0));
         }
         // Where the walls meet, and around the floor.
         let mut corners = Path::new();
@@ -1142,10 +1357,9 @@ impl Chart<'_> {
     /// its full width.
     pub fn clip(&self, mut points: impl Iterator<Item = [f64; 2]>) -> Option<Clip> {
         let out = |p: [f64; 2]| p[0].is_finite() && p[1].is_finite() && !self.shown(p[0], p[1]);
-        points.any(out).then(|| match &self.space.disc {
-            Some(disc) => Clip::Path(Arc::new(disc.outline())),
-            None => Clip::Rect(self.rect),
-        })
+        // What is within the limits can still be beyond a line around the chart that the limits know nothing of.
+        let round = self.edge.is_some() && !self.ax.projection.is_some();
+        (round || points.any(out)).then(|| self.whole_clip())
     }
 
     /// A marker with a thin edge in the colour of the slide, which parts it from its neighbours.
@@ -1269,16 +1483,41 @@ impl Chart<'_> {
                     self.words_around(&disc, polar, out);
                 }
             }
-            (_, View::Flat) => self.axis_words(out),
+            (_, View::Flat) => match &self.ax.projection {
+                Some(projection) if !self.ax.hide_axes => {
+                    self.degrees(projection, out);
+                }
+                _ if self.ax.is_plain() => self.axis_words(out),
+                _ => {}
+            },
             _ => {}
         }
 
-        let font = self.ax.title_font.over(&style.fonts.title);
-        let color = font.paint(style.ink, style);
-        let align = self.ax.title_align.unwrap_or(style.title_align);
-        let drawn = out.len();
-        write_lines(out, &m.title, r, m.title_top, align, color);
-        effects::over(out, drawn, &font.effects);
+        for (title, lines, room) in &m.titles {
+            let top = m.title_top + m.title_high - room;
+            if title.look.panel.is_none() {
+                let color = title.font.paint(style.ink, style);
+                let x = title.look.x.map_or(r, |x| {
+                    let part = match title.align {
+                        Align::Left => 0.0,
+                        Align::Center => 0.5,
+                        Align::Right => 1.0,
+                    };
+                    Rect::new(r.x + (x - part) * r.w, r.y, r.w, r.h)
+                });
+                let drawn = out.len();
+                write_lines(out, lines, x, top, title.align, color);
+                effects::over(out, drawn, &title.font.effects);
+                continue;
+            }
+            let (mut text, gap) = title_words(title, r.w, style);
+            text.up = Some(Up::Bottom);
+            out.extend(text.standing(style, r, top + room - gap - r.y));
+        }
+        for title in &m.placed {
+            let (text, gap) = title_words(title, r.w, style);
+            out.extend(text.standing(style, r, -gap));
+        }
         let all = &self.figure.axes;
         if let (Some(block), Some(legend)) = (
             &m.legend,
@@ -1288,9 +1527,9 @@ impl Chart<'_> {
             let at = Point::new(r.x, r.y - m.margin[1] + m.title_high);
             block.draw(legend, self, all, at, out);
         }
-        let inside = |i| legend::inside(self.figure, i, style, (r.w, r.h));
-        if let Some((legend, block, at)) = self.number.and_then(inside) {
-            block.draw(legend, self, all, Point::new(r.x + at.x, r.y + at.y), out);
+        let over = |found: &(&Legend, _, _)| found.0.zorder.is_none() || !self.space.is_flat();
+        if let Some((legend, block, at)) = self.legend_inside().filter(over) {
+            block.draw(legend, self, all, at, out);
         }
         for legend in &self.ax.more_legends {
             if let Some((block, at)) = legend::alone(legend, self.ax, all, style, (r.w, r.h)) {

@@ -194,11 +194,6 @@ impl Effect {
 }
 
 impl Pen {
-    /// Its colour and its alpha in place of these.
-    pub(crate) fn paint(&self, usual: Color) -> Color {
-        self.alpha(self.color.unwrap_or(usual))
-    }
-
     fn alpha(&self, color: Color) -> Color {
         match self.alpha {
             Some(alpha) => Color { a: 255, ..color }.fade(alpha),

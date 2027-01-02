@@ -12,9 +12,14 @@ import numpy as np
 import pytest
 
 import vizers.pyplot as plt
-from vizers import colors, patches, ticker
+from vizers import axisartist, colors, patches, ticker
 from vizers import dates as days
 from vizers.animation import FuncAnimation, Transition
+from vizers.axes_grid1 import make_axes_locatable
+from vizers.axes_grid1.inset_locator import inset_axes
+from vizers.axisartist import angle_helper, grid_finder
+from vizers.projections import PolarAxes
+from vizers.transforms import Affine2D
 
 ROOT = pathlib.Path(__file__).parent.parent
 CHARTS = {}
@@ -275,6 +280,37 @@ def surfaces():
     ax = fig.add_subplot(1, 2, 2, projection="3d")
     ax.plot_wireframe(at, at, z, rcount=10, ccount=5)
     ax.set_aspect("equal")
+    return fig
+
+
+@chart
+def maps_and_curves():
+    fig = plt.figure()
+    ax = fig.add_subplot(1, 2, 1, projection="mollweide")
+    ax.plot(spaced(-2, 2, 5), [0.2, 0.9, 0, -0.9, 0.4], label="шлях")
+    grid = axisartist.GridHelperCurveLinear(
+        Affine2D().scale(math.pi / 180, 1) + PolarAxes.PolarTransform(),
+        extreme_finder=angle_helper.ExtremeFinderCycle(20, 20, lat_minmax=(0, math.inf)),
+        grid_locator1=angle_helper.LocatorDMS(12),
+        tick_formatter1=angle_helper.FormatterDMS(),
+        grid_locator2=grid_finder.MaxNLocator(5),
+    )
+    ax = fig.add_subplot(1, 2, 2, axes_class=axisartist.Axes, grid_helper=grid, aspect=1, xlim=(-5, 12), ylim=(-5, 10))
+    ax.axis["r = 6"] = axis = ax.new_floating_axis(1, 6)
+    axis.label.set_text("r = 6")
+    return fig
+
+
+@chart
+def charts_beside_charts():
+    fig, ax = one()
+    x, y = chance(30, 1), chance(30, 2)
+    ax.scatter(x, y)
+    ax.set_aspect(1)
+    divider = make_axes_locatable(ax)
+    divider.append_axes("top", 0.6, pad=0.1).hist(x)
+    divider.append_axes("right", 0.6, pad=0.1).plot(y, x)
+    inset_axes(ax, width="30%", height=0.5)
     return fig
 
 

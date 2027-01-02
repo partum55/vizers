@@ -414,7 +414,7 @@ impl<'a> Route<'a> {
         }
     }
 
-    fn back(self) -> Self {
+    pub(crate) fn back(self) -> Self {
         let one = |leg| match leg {
             Leg::Affine(affine) => affine.inverse().map_or(Leg::Nowhere, Leg::Affine),
             Leg::Data(seat, back) => Leg::Data(seat, !back),
@@ -521,6 +521,8 @@ pub struct Stage<'a> {
     /// Pixels in an inch.
     pub dpi: f64,
     pub charts: Vec<Seat<'a>>,
+    /// What the data of those goes through that are not charts of straight lines.
+    pub bends: Vec<Option<Transform>>,
     /// Of the panels, by their numbers.
     pub panels: Vec<Rect>,
     /// The number of the chart, if there is only one of several here: others are not known yet.
@@ -540,6 +542,7 @@ impl<'a> Stage<'a> {
                 limits,
                 space: Space::new(View::Flat, rect),
             }],
+            bends: Vec::new(),
             panels: Vec::new(),
             only: Some(limits.chart),
         }
@@ -549,6 +552,10 @@ impl<'a> Stage<'a> {
     fn to_pixels(&self) -> Affine {
         let size = self.dpi / 72.0;
         Affine([size, 0.0, 0.0, -size, 0.0, self.page.bottom() * size])
+    }
+
+    fn bend(&self, i: usize) -> Option<&Transform> {
+        self.bends.get(i)?.as_ref()
     }
 
     fn seat(&self, i: usize) -> Option<Seat<'a>> {
@@ -576,6 +583,11 @@ impl<'a> Stage<'a> {
         match transform {
             Transform::Affine(live) => live.get().into(),
             Transform::Data(of) => match seat(of) {
+                _ if of.or(own).is_some_and(|i| self.bend(i).is_some()) => {
+                    let chart = of.or(own);
+                    let bend = chart.and_then(|i| self.bend(i));
+                    bend.map_or_else(nowhere, |bend| self.route(bend, chart, boxes))
+                }
                 Some(seat) => self.data(seat),
                 None => nowhere(),
             },

@@ -4,8 +4,9 @@ use pyo3::exceptions::{PyIndexError, PyKeyError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use vizers::{
-    Area, Artist, Bandwidth, Baseline, BoxPart, BoxStats, Boxes, Color, ErrorBars, LineLook, Paint,
-    Pie, Shadow, Side, Stems, Steps, ViolinPart, ViolinStats, Violins, Wedge, Whiskers,
+    Area, Artist, Bandwidth, Baseline, BoxPart, BoxRule, BoxStats, Boxes, Color, ErrorBars,
+    LineLook, Paint, Pie, Shadow, Side, Stems, Steps, ViolinPart, ViolinStats, Violins, Wedge,
+    Whiskers,
 };
 
 use crate::artists::{drop_ref, set_line};
@@ -58,6 +59,29 @@ fn line_look(look: &mut LineLook, key: &str, value: &Bound<'_, PyAny>) -> PyResu
     Ok(true)
 }
 
+/// How far whiskers reach: a number, or two percentiles.
+fn whiskers(value: &Bound<'_, PyAny>) -> PyResult<Whiskers> {
+    Ok(match value.extract::<(f64, f64)>() {
+        Ok((lo, hi)) => Whiskers::Percentiles(lo, hi),
+        Err(_) => Whiskers::Iqr(value.extract()?),
+    })
+}
+
+/// How wide the kernels of violins are: the name of a rule, a number, or one for each.
+fn bandwidths(value: &Bound<'_, PyAny>) -> PyResult<Vec<Bandwidth>> {
+    match value.extract::<String>().as_deref() {
+        Ok("scott") => Ok(vec![Bandwidth::Scott]),
+        Ok("silverman") => Ok(vec![Bandwidth::Silverman]),
+        Ok(other) => Err(PyValueError::new_err(format!(
+            "bw_method is 'scott', 'silverman' or a number, not {other:?}"
+        ))),
+        Err(_) => Ok(match value.extract::<Vec<f64>>() {
+            Ok(each) => each.into_iter().map(Bandwidth::Factor).collect(),
+            Err(_) => vec![Bandwidth::Factor(value.extract()?)],
+        }),
+    }
+}
+
 pub fn boxes(
     artist: &mut (dyn Artist + 'static),
     key: &str,
@@ -91,13 +115,7 @@ pub fn boxes(
         "ticks" => a.ticks = value.extract()?,
         "at" => drop_ref(a.at(value.extract::<Floats>()?.0).map_err(wrong)?),
         "widths" => drop_ref(a.widths(value.extract::<Floats>()?.0).map_err(wrong)?),
-        "whiskers" => {
-            let whiskers = match value.extract::<(f64, f64)>() {
-                Ok((lo, hi)) => Whiskers::Percentiles(lo, hi),
-                Err(_) => Whiskers::Iqr(value.extract()?),
-            };
-            a.whiskers(whiskers).map_err(wrong)?;
-        }
+        "whiskers" => drop_ref(a.whiskers(whiskers(value)?).map_err(wrong)?),
         "whole_if_flat" => drop_ref(a.whole_if_flat().map_err(wrong)?),
         "drawn_again" => drop_ref(a.draw_again(value.extract()?).map_err(wrong)?),
         "medians" => drop_ref(a.medians(value.extract()?).map_err(wrong)?),
@@ -140,6 +158,15 @@ pub fn boxes(
         "mean_edge" => drop(set_markers(&mut a.mean_markers, "marker_edge", value)?),
         "median_color" => a.median_color = Some(value.extract::<Painted>()?.0),
         "outlier_color" => a.outlier_color = Some(value.extract::<Painted>()?.0),
+        "edge_dash" => a.edge_dash = dash(value)?,
+        "one_hollow" => a.hollow.push(value.extract()?),
+        "one_marker" => {
+            let (i, kind): (usize, Bound<'_, PyAny>) = value.extract()?;
+            a.own_markers.push((i, marker(&kind)?));
+        }
+        "outlier_fill" => drop(set_markers(&mut a.markers, "marker_fill", value)?),
+        "outlier_edge" => drop(set_markers(&mut a.markers, "marker_edge", value)?),
+        "outlier_edge_width" => drop(set_markers(&mut a.markers, "marker_edge_width", value)?),
         "median_width" => a.median_width = Some(size(value)?),
         "marker" => a.marker = Some(marker(value)?),
         "size" => a.marker_size = Some(size(value)?),
@@ -182,22 +209,7 @@ pub fn violins(
         "at" => drop_ref(a.at(value.extract::<Floats>()?.0).map_err(wrong)?),
         "widths" => drop_ref(a.widths(value.extract::<Floats>()?.0).map_err(wrong)?),
         "line_color" => a.line_color = Some(value.extract::<Painted>()?.0),
-        "bandwidth" => {
-            let bandwidth = match value.extract::<String>().as_deref() {
-                Ok("scott") => vec![Bandwidth::Scott],
-                Ok("silverman") => vec![Bandwidth::Silverman],
-                Ok(other) => {
-                    return Err(PyValueError::new_err(format!(
-                        "bw_method is 'scott', 'silverman' or a number, not {other:?}"
-                    )));
-                }
-                Err(_) => match value.extract::<Vec<f64>>() {
-                    Ok(each) => each.into_iter().map(Bandwidth::Factor).collect(),
-                    Err(_) => vec![Bandwidth::Factor(value.extract()?)],
-                },
-            };
-            a.bandwidths(bandwidth).map_err(wrong)?;
-        }
+        "bandwidth" => drop_ref(a.bandwidths(bandwidths(value)?).map_err(wrong)?),
         "one_line" => {
             let (part, key, value): (String, String, Bound<'_, PyAny>) = value.extract()?;
             let part = match part.as_str() {
@@ -343,6 +355,78 @@ fn number(stats: &Bound<'_, PyDict>, key: &str) -> PyResult<f64> {
         .extract()
 }
 
+/// What was found in one group, by matplotlib's names.
+fn told<'py>(py: Python<'py>, s: &BoxStats) -> PyResult<Bound<'py, PyDict>> {
+    let d = PyDict::new(py);
+    for (key, value) in [
+        ("mean", s.mean),
+        ("med", s.median),
+        ("q1", s.q1),
+        ("q3", s.q3),
+        ("whislo", s.whisker_low),
+        ("whishi", s.whisker_high),
+        ("cilo", s.notch_low),
+        ("cihi", s.notch_high),
+    ] {
+        d.set_item(key, value)?;
+    }
+    d.set_item("fliers", s.outliers.clone())?;
+    Ok(d)
+}
+
+/// What a box plot would draw for each group, without a chart. `None` is a group without a value.
+#[pyfunction]
+fn box_stats<'py>(
+    py: Python<'py>,
+    groups: Vec<Floats>,
+    whis: &Bound<'py, PyAny>,
+    drawn_again: Option<usize>,
+    whole_if_flat: bool,
+) -> PyResult<Vec<Option<Bound<'py, PyDict>>>> {
+    let rule = BoxRule {
+        whiskers: whiskers(whis)?,
+        whole_if_flat,
+        drawn_again: drawn_again.unwrap_or(0),
+    };
+    let found = groups.iter().map(|group| {
+        let found = rule.stats(&group.0).map_err(wrong)?;
+        found.map(|s| told(py, &s)).transpose()
+    });
+    found.collect()
+}
+
+/// What a violin would draw for one group, with its density as it is. `None` if the group has no value.
+#[pyfunction]
+fn violin_stats<'py>(
+    py: Python<'py>,
+    group: Floats,
+    bandwidth: &Bound<'py, PyAny>,
+    points: usize,
+    quantiles: Floats,
+) -> PyResult<Option<Bound<'py, PyDict>>> {
+    let bandwidth = bandwidths(bandwidth)?[0];
+    let found = vizers::violin_stats(&group.0, bandwidth, points, &quantiles.0).map_err(wrong)?;
+    let Some(s) = found else { return Ok(None) };
+    let d = PyDict::new(py);
+    for (key, value) in [
+        ("mean", s.mean),
+        ("median", s.median),
+        ("min", s.min),
+        ("max", s.max),
+    ] {
+        d.set_item(key, value)?;
+    }
+    d.set_item("vals", s.density())?;
+    d.set_item("coords", s.at)?;
+    d.set_item("quantiles", s.quantiles)?;
+    Ok(Some(d))
+}
+
+pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(box_stats, m)?)?;
+    m.add_function(wrap_pyfunction!(violin_stats, m)?)
+}
+
 #[pymethods]
 impl Figure {
     fn boxes(&mut self, ax: usize, groups: Vec<Floats>) -> PyResult<usize> {
@@ -393,6 +477,7 @@ impl Figure {
             Ok(ViolinStats {
                 at: row("coords")?,
                 width: row("vals")?,
+                peak: 1.0,
                 mean: number(d, "mean")?,
                 median: number(d, "median")?,
                 q1: number(d, "q1").unwrap_or(f64::NAN),
@@ -488,9 +573,15 @@ impl Figure {
                 "hatches" => pie.hatches = hatches(&value)?,
                 "turned" => pie.turned = value.extract()?,
                 "shadow" => {
-                    let [x, y, dark, alpha]: [f64; 4] = value.extract()?;
-                    let by = [x, y];
-                    pie.shadow = Some(Shadow { by, dark, alpha });
+                    type Given<'a> = ([f64; 4], Option<Bound<'a, PyAny>>, f64);
+                    let ([x, y, dark, alpha], edge, width): Given = value.extract()?;
+                    let edge = edge.map(|e| fixed(&e)).transpose()?;
+                    pie.shadow = Some(Shadow {
+                        by: [x, y],
+                        dark,
+                        alpha,
+                        edge: edge.map(|e| (e, width)),
+                    });
                 }
                 "share_distance" => pie.share_distance = value.extract()?,
                 key => {
@@ -504,6 +595,18 @@ impl Figure {
         Ok(wedges.start)
     }
 
+    /// Where each box stands, and half of the width of the box, of its median and of the ends of its whiskers.
+    fn box_spans(&mut self, ax: usize, artist: usize) -> PyResult<Vec<[f64; 4]>> {
+        let style = self.0.style.clone();
+        let boxes = self.axes(ax)?.artist::<Boxes>(artist);
+        let boxes = boxes.ok_or_else(|| PyIndexError::new_err("this is no box plot"))?;
+        let of = |i: usize| {
+            let [half, waist, cap] = boxes.spans(i, &style);
+            [boxes.at[i], half, waist, cap]
+        };
+        Ok((0..boxes.at.len()).map(of).collect())
+    }
+
     /// What a box plot found in each group, by matplotlib's names.
     fn box_stats<'py>(
         &mut self,
@@ -513,24 +616,9 @@ impl Figure {
     ) -> PyResult<Vec<Option<Bound<'py, PyDict>>>> {
         let boxes = self.axes(ax)?.artist::<Boxes>(artist);
         let boxes = boxes.ok_or_else(|| PyIndexError::new_err("this is no box plot"))?;
-        let found = boxes.stats().iter().map(|s| {
-            let Some(s) = s else { return Ok(None) };
-            let d = PyDict::new(py);
-            for (key, value) in [
-                ("mean", s.mean),
-                ("med", s.median),
-                ("q1", s.q1),
-                ("q3", s.q3),
-                ("whislo", s.whisker_low),
-                ("whishi", s.whisker_high),
-                ("cilo", s.notch_low),
-                ("cihi", s.notch_high),
-            ] {
-                d.set_item(key, value)?;
-            }
-            d.set_item("fliers", s.outliers.clone())?;
-            Ok(Some(d))
-        });
-        found.collect()
+        let found = boxes.stats().iter();
+        found
+            .map(|s| s.as_ref().map(|s| told(py, s)).transpose())
+            .collect()
     }
 }

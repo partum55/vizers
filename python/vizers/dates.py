@@ -12,7 +12,29 @@ from . import ticker as _ticker
 from ._data import many, number, numbers
 from ._moments import get_language, set_language  # noqa: F401 - both are for people to call
 
-MO, TU, WE, TH, FR, SA, SU = range(7)
+
+class weekday(int):
+    """A day of the week, from Monday as 0. `FR(-1)` is the last Friday of a month or of a year, for a rule."""
+
+    n = None
+
+    @property
+    def weekday(self):
+        return int(self)
+
+    def __call__(self, n):
+        if not n:
+            raise ValueError("days of the week are counted from 1, or from the end as -1")
+        day = weekday(self)
+        day.n = int(n)
+        return day
+
+    def __repr__(self):
+        name = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")[self]
+        return name if self.n is None else f"{name}({self.n:+d})"
+
+
+MO, TU, WE, TH, FR, SA, SU = map(weekday, range(7))
 MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY, SATURDAY, SUNDAY = range(7)
 YEARLY, MONTHLY, WEEKLY, DAILY, HOURLY, MINUTELY, SECONDLY, MICROSECONDLY = range(8)
 HOURS_PER_DAY, MIN_PER_HOUR, SEC_PER_MIN, MONTHS_PER_YEAR = 24.0, 60.0, 60.0, 12.0
@@ -69,6 +91,10 @@ def _list(value, usual=None):
     return [int(v) for v in value] if many(value) or isinstance(value, range) else [int(value)]
 
 
+def _days(value):
+    return list(value) if many(value) or isinstance(value, range) else [value]
+
+
 class DateLocator(_ticker.Locator):
     """Marks by the calendar."""
 
@@ -98,6 +124,82 @@ class AutoDateLocator(DateLocator):
         return ("auto",)
 
 
+# What a rule may say, by the names that it has here and in the core.
+_RULE = {
+    "interval": "every",
+    "bymonth": "months",
+    "bymonthday": "month_days",
+    "byyearday": "year_days",
+    "byweekno": "weeks",
+    "byweekday": "weekdays",
+    "byeaster": "easter",
+    "byhour": "hours",
+    "byminute": "minutes",
+    "bysecond": "seconds",
+    "bysetpos": "places",
+    "wkst": "week_start",
+    "dtstart": "from",
+    "until": "until",
+    "count": "count",
+}
+_OFTEN = ("year", "month", "week", "day", "hour", "minute", "second")
+
+
+def _rule(freq, given):
+    """A rule as the core takes it."""
+    rule = {}
+    for name, value in given.items():
+        if name not in _RULE:
+            raise TypeError(f"rules of dates have no {name!r}: they have {', '.join(_RULE)}")
+        if value is None:
+            continue
+        if name in ("dtstart", "until"):
+            value = number(value)
+        elif name == "byweekday":
+            days = _days(value)
+            # Those of dateutil know their day by the name `weekday`.
+            value = [(int(getattr(d, "weekday", d)), getattr(d, "n", None)) for d in days]
+        elif name in ("interval", "wkst", "count"):
+            value = int(getattr(value, "weekday", value))
+        else:
+            value = _list(value)
+        rule[_RULE[name]] = value
+    if freq not in range(len(_OFTEN)):
+        raise NotImplementedError("rules go from YEARLY to SECONDLY: for less take MicrosecondLocator")
+    return "rule", _OFTEN[freq], rule
+
+
+class rrulewrapper:
+    """A rule of iCalendar for dates that come back: `rrulewrapper(MONTHLY, byweekday=FR, bysetpos=-1)`.
+
+    The names are those of `dateutil.rrule`, which is not needed. Without `dtstart`, steps of several are counted from the year 0
+    or from 1970, so that the marks stay where they are when the axis moves.
+    """
+
+    def __init__(self, freq, tzinfo=None, **kwargs):
+        self._tz, self._given = tzinfo, {}
+        self.set(freq=freq, **kwargs)
+
+    def set(self, **kwargs):
+        given = self._given | kwargs
+        _rule(given["freq"], {k: v for k, v in given.items() if k != "freq"})
+        self._given = given
+
+    def _spec(self):
+        return _rule(self._given["freq"], {k: v for k, v in self._given.items() if k != "freq"})
+
+
+class RRuleLocator(DateLocator):
+    """Marks by a rule, which is an `rrulewrapper`."""
+
+    def __init__(self, o, tz=None):
+        super().__init__(o._tz if tz is None else tz)
+        self.rule = o
+
+    def _spec(self):
+        return self.rule._spec()
+
+
 class YearLocator(DateLocator):
     def __init__(self, base=1, month=1, day=1, tz=None):
         super().__init__(tz)
@@ -108,15 +210,19 @@ class MonthLocator(DateLocator):
     def __init__(self, bymonth=None, bymonthday=1, interval=1, tz=None):
         super().__init__(tz)
         days = _list(bymonthday)
-        if len(days) != 1 or days[0] < 1:
-            raise NotImplementedError("vizers marks months at one day: for several take DayLocator")
         self._unit, self._every, self._only, self._start = "month", interval, _list(bymonth), (1, days[0])
+        self._rule = None
+        if len(days) != 1 or days[0] < 1:
+            self._rule = _rule(MONTHLY, {"interval": interval, "bymonth": bymonth, "bymonthday": days})
+
+    def _spec(self):
+        return self._rule or super()._spec()
 
 
 class WeekdayLocator(DateLocator):
     def __init__(self, byweekday=1, interval=1, tz=None):
         super().__init__(tz)
-        self._every, self._weekdays = interval, _list(byweekday)
+        self._every, self._weekdays = interval, [int(getattr(day, "weekday", day)) for day in _days(byweekday)]
 
 
 class DayLocator(DateLocator):

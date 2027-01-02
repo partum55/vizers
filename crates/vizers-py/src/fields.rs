@@ -2,7 +2,7 @@
 
 use pyo3::exceptions::{PyIndexError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::PyBytes;
+use pyo3::types::{PyBytes, PyDict};
 use vizers::{
     ArrowHead, ArrowUnit, Arrows, Artist, BarOf, BarPlace, Barbs, Blend, Color, ColorBar, Colormap,
     Contours, Edge, Faces, Heat, Hexes, Length, Levels, LineLabels, Matrix, Mesh, Norm, Paint,
@@ -11,7 +11,9 @@ use vizers::{
 
 use crate::Figure;
 use crate::added;
-use crate::convert::{Floats, Painted, Values, dash, fixed, paints, size, wrong};
+use crate::axes::{font, guarded, ticks};
+use crate::convert::{Floats, Painted, Values, align, dash, fixed, paints, size, wrong};
+use crate::text::known;
 
 /// The artist as one that draws numbers as colours, if its kind is in this list.
 fn shaded<'a>(artist: &'a mut (dyn Artist + 'static)) -> Option<&'a mut dyn Shaded> {
@@ -42,7 +44,11 @@ impl From<vizers::Colormap> for Map {
     }
 }
 
-pub fn parts(c: Color) -> (f64, f64, f64, f64) {
+/// Red, green, blue and alpha from 0 to 1.
+type Parts = (f64, f64, f64, f64);
+type Band = (f64, f64, Parts);
+
+pub fn parts(c: Color) -> Parts {
     let part = |v: u8| f64::from(v) / 255.0;
     (part(c.r), part(c.g), part(c.b), part(c.a))
 }
@@ -51,7 +57,7 @@ pub fn parts(c: Color) -> (f64, f64, f64, f64) {
 type Row = (f64, f64, f64, f64);
 
 /// The turns of red, green, blue and opacity of a map.
-type Parts = (Turns, Turns, Turns, Turns);
+type Curves = (Turns, Turns, Turns, Turns);
 
 #[pymethods]
 impl Map {
@@ -90,7 +96,7 @@ impl Map {
 
     /// A map whose parts turn at places of their own.
     #[staticmethod]
-    fn by_parts(name: &str, parts: Parts, steps: usize, gamma: f64) -> PyResult<Self> {
+    fn by_parts(name: &str, parts: Curves, steps: usize, gamma: f64) -> PyResult<Self> {
         let parts = [&parts.0, &parts.1, &parts.2, &parts.3];
         Colormap::by_parts(name, parts, steps, gamma)
             .map(Self::from)
@@ -361,37 +367,49 @@ fn normed(norm_: &Bound<'_, PyAny>, values: Floats, back: bool) -> PyResult<Vec<
 
 /// A colour bar by all that it has, or nothing.
 fn bar(value: &Bound<'_, PyAny>) -> PyResult<Option<ColorBar>> {
-    type Parts = (
-        String,
-        Option<Floats>,
-        Option<Vec<String>>,
-        f64,
-        Option<(bool, bool)>,
-        String,
-        bool,
-        bool,
-    );
-    let parts: Option<Parts> = value.extract()?;
-    let Some((label, ticks, names, length, pointed, side, lines, proportional)) = parts else {
+    if value.is_none() {
         return Ok(None);
-    };
-    let side = match side.as_str() {
-        "left" => Edge::Left,
-        "top" => Edge::Above,
-        "right" => Edge::Right,
-        "bottom" => Edge::Below,
-        _ => return Err(PyValueError::new_err(format!("no side {side:?}"))),
-    };
-    Ok(Some(ColorBar {
-        label,
-        ticks: ticks.map(|t| t.0),
-        names,
-        length,
-        pointed,
-        side,
-        lines,
-        proportional,
-    }))
+    }
+    let mut bar = ColorBar::default();
+    for (key, value) in value.cast::<PyDict>()? {
+        match key.extract::<String>()?.as_str() {
+            "label" => bar.label = value.extract()?,
+            "ticks" => bar.ticks = value.extract::<Option<Floats>>()?.map(|t| t.0),
+            "names" => bar.names = value.extract()?,
+            "shrink" => bar.length = value.extract()?,
+            "anchor" => bar.anchor = value.extract::<f64>()?.clamp(0.0, 1.0),
+            "extend" => bar.pointed = value.extract()?,
+            "side" => {
+                bar.side = match value.extract::<String>()?.as_str() {
+                    "left" => Edge::Left,
+                    "top" => Edge::Above,
+                    "right" => Edge::Right,
+                    "bottom" => Edge::Below,
+                    side => return Err(PyValueError::new_err(format!("no side {side:?}"))),
+                }
+            }
+            "lines" => bar.lines = value.extract()?,
+            "even" => bar.proportional = value.extract()?,
+            "small_marks" => bar.small_marks = value.extract()?,
+            "numbers" => bar.numbers = value.extract()?,
+            "number_size" if !value.is_none() => drop(font(&mut bar.font, "size", &value)?),
+            "number_color" if !value.is_none() => drop(font(&mut bar.font, "color", &value)?),
+            "number_size" | "number_color" => {}
+            "lean" => bar.lean = value.extract()?,
+            "contours" => bar.contours = value.extract()?,
+            "label_align" => bar.label_align = align(&value.extract::<String>()?)?,
+            "label_down" => bar.label_down = value.extract()?,
+            "label_gap" => bar.label_gap = value.extract()?,
+            "label_font" => {
+                for (key, value) in value.cast::<PyDict>()? {
+                    let key = key.extract::<String>()?;
+                    known(crate::text::font(&mut bar.label_font, &key, &value)?, &key)?;
+                }
+            }
+            key => return Err(PyValueError::new_err(format!("a bar has no {key:?}"))),
+        }
+    }
+    Ok(Some(bar))
 }
 
 /// Sets one thing of an artist that draws numbers as colours.
@@ -461,7 +479,7 @@ pub fn contours(
             a.dashes = all.collect::<PyResult<_>>()?;
         }
         "corners" => a.corners = value.extract()?,
-        "negative_dash" => a.negative_dash = dash(value)?,
+        "negative_dash" => a.negative_dash = Some(dash(value)?),
         "levels" => {
             let levels = match value.extract::<usize>() {
                 Ok(count) => Levels::About(count),
@@ -469,6 +487,7 @@ pub fn contours(
             };
             a.set_levels(levels).map_err(wrong)?;
         }
+        "marks" => drop(a.set_levels(Levels::Marks(ticks(value)?)).map_err(wrong)?),
         "beyond" => {
             let (below, above) = value.extract()?;
             a.set_beyond(below, above).map_err(wrong)?;
@@ -478,12 +497,14 @@ pub fn contours(
         "widths" => a.widths = value.extract::<Floats>()?.0,
         "dash" => a.dash = Some(dash(value)?),
         "line_labels" => {
-            let (size, levels, words): (Option<f64>, Vec<f64>, Vec<String>) = value.extract()?;
+            let (size, levels, words, near, colors) = value.extract()?;
             a.labels = Some(LineLabels {
                 size,
                 levels,
                 words,
                 effects: Vec::new(),
+                near,
+                colors: paints(&colors)?,
             });
         }
         "label_effects" => {
@@ -605,12 +626,7 @@ impl Figure {
 
     /// What is on a bar, or `None` to hide it.
     fn set_bar(&mut self, index: usize, value: &Bound<'_, PyAny>) -> PyResult<()> {
-        let parts = bar(value)?;
-        let shared = self.0.bars.get_mut(index);
-        let shared = shared.ok_or_else(|| PyIndexError::new_err("there is no such bar"))?;
-        shared.visible = parts.is_some();
-        shared.bar = parts.unwrap_or_default();
-        Ok(())
+        self.0.set_bar(index, bar(value)?).map_err(wrong)
     }
 
     /// A matrix as a picture. `extent` is left, right, bottom and top, and `down` puts the first row on top.
@@ -713,6 +729,28 @@ impl Figure {
         Ok(added(ax))
     }
 
+    /// Contours of the same field as those of artist `i` in chart `of`.
+    fn contours_of(&mut self, ax: usize, of: usize, i: usize, filled: bool) -> PyResult<usize> {
+        let others = self.axes(of)?.artist::<Contours>(i).cloned();
+        let others = others.ok_or_else(|| PyIndexError::new_err("these are no contours"))?;
+        let ax = self.axes(ax)?;
+        ax.contour_of(&others, filled).map_err(wrong)?;
+        Ok(added(ax))
+    }
+
+    /// Where the colour bar of an artist is: left, top, width and height in parts of the page.
+    fn bar_place(
+        &self,
+        py: Python<'_>,
+        ax: usize,
+        artist: usize,
+    ) -> PyResult<Option<(f64, f64, f64, f64)>> {
+        let (w, h) = (self.0.size.0 * 72.0, self.0.size.1 * 72.0);
+        let figure = &self.0;
+        let place = guarded(py, || figure.bar_place(ax, artist))?;
+        Ok(place.map(|r| (r.x / w, r.y / h, r.w / w, r.h / h)))
+    }
+
     /// Where the columns and rows of contours are, if they were given no places.
     #[staticmethod]
     fn contour_places(
@@ -780,6 +818,30 @@ impl Figure {
         fitted
             .map(|n| (n.min(), n.max()))
             .ok_or_else(|| PyTypeError::new_err("this does not draw numbers as colours"))
+    }
+
+    /// The bands of filled contours: where each begins and ends, and its colour.
+    fn contour_bands(&mut self, ax: usize, artist: usize) -> PyResult<Vec<Band>> {
+        let style = self.0.style.clone();
+        let contours = self.axes(ax)?.artist::<Contours>(artist);
+        let contours = contours.ok_or_else(|| PyIndexError::new_err("these are no contours"))?;
+        let bands = contours.bands(&style).into_iter();
+        Ok(bands.map(|(a, b, color)| (a, b, parts(color))).collect())
+    }
+
+    /// The lines of contours: their levels, colours, widths and dashes.
+    fn contour_lines(
+        &mut self,
+        ax: usize,
+        artist: usize,
+    ) -> PyResult<Vec<(f64, Parts, f64, String)>> {
+        let style = self.0.style.clone();
+        let contours = self.axes(ax)?.artist::<Contours>(artist);
+        let contours = contours.ok_or_else(|| PyIndexError::new_err("these are no contours"))?;
+        let lines = contours.lines_in(&style).into_iter();
+        Ok(lines
+            .map(|(level, color, width, dash)| (level, parts(color), width, dash.name().into()))
+            .collect())
     }
 
     fn contour_levels(&mut self, ax: usize, artist: usize) -> PyResult<Vec<f64>> {

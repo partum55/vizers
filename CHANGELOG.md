@@ -9,6 +9,12 @@ All notable changes to this project will be documented in this file.
 - Places in other coordinates: `vizers.transforms`, `transform=` on everything that has places, `ax.transData` and its like, which
   also answer what pixel a number is at, and `fig.add_artist`.
 - `vizers.path`, and `set_clip_path`, `set_clip_box` and `set_clip_on`.
+- Charts beside charts with sizes of their own: `vizers.axes_grid1` with dividers, `ImageGrid`, `RGBAxes`, insets that are zoomed,
+  and hosts with a third axis.
+- Axes along lines of their own: `vizers.axisartist` with axes through zero, arrows at their ends, grids of curves, and charts with the
+  shape of a sector.
+- Maps of the earth: `aitoff`, `hammer`, `lambert` and `mollweide`; and projections of your own with `vizers.projections`.
+- `set_anchor`, `legend(labelcolor="linecolor")`, and the colours of the cycle for spines.
 - Lines, points, bars and histograms, in grids of charts with shared axes.
 - Titles, labels of axes, ticks, legends above or inside a chart, and Cyrillic with the built-in font Inter.
 - The styles `simple`, `dark`, `mono` and `minimal`, and styles of your own.
@@ -84,6 +90,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- `set_xlim` and `invert_xaxis` of one of several charts with a shared axis are for all of them, also where each has a picture.
 - The style `minimal` keeps the axes of nets and spirals, which have no end that says what they came to.
 - No thin lines show between the faces of a surface in small pictures.
 - `linewidth` before `edgecolor` among the arguments of a bar is no longer lost.

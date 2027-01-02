@@ -2,10 +2,11 @@ use std::path::Path as FilePath;
 use std::sync::Arc;
 
 use crate::artists::{SharedBar, Text};
-use crate::axes::{Align, Axes, Cell, Inset, Over, Places, Site};
+use crate::axes::{Align, Axes, Cell, Inset, Over, Places, Site, Spine, Through};
 use crate::axis::{Axis, AxisSide, Mark};
 use crate::backend::{About, FileFormat, Image};
 use crate::color::Color;
+use crate::divider::Divider;
 use crate::error::{Error, Result};
 use crate::font::Font;
 use crate::geom::Rect;
@@ -97,6 +98,8 @@ pub struct Pasted {
     pub at: [f64; 2],
     /// How much of it is seen, from 0 to 1.
     pub alpha: f64,
+    /// Whether it is over the charts, and not behind them.
+    pub over: bool,
 }
 
 /// A page with one or more charts.
@@ -132,6 +135,10 @@ pub struct Figure {
     pub pictures: Vec<Pasted>,
     /// Parts of the page that divide their own room.
     pub panels: Vec<Subfigure>,
+    /// Rows and columns with sizes of their own.
+    pub dividers: Vec<Divider>,
+    /// Charts whose labels stand on one line with those of the charts in their row (`x`, 0) or in their column (`y`, 1).
+    pub aligned: Vec<(usize, Vec<usize>)>,
 }
 
 impl Default for Figure {
@@ -154,6 +161,8 @@ impl Default for Figure {
             bars: Vec::new(),
             pictures: Vec::new(),
             panels: Vec::new(),
+            dividers: Vec::new(),
+            aligned: Vec::new(),
         }
     }
 }
@@ -214,6 +223,7 @@ impl Figure {
             image: Arc::new(image),
             at: [x, y],
             alpha: 1.0,
+            over: false,
         });
         let last = self.pictures.len() - 1;
         &mut self.pictures[last]
@@ -234,13 +244,14 @@ impl Figure {
             return Err(Error::value("the figure has no such chart to lie over"));
         }
         let (view, panel) = (self.axes[of].view, self.axes[of].panel);
-        if view != View::Flat {
+        if matches!(view, View::Orbit(_)) {
             return Err(Error::value("a chart can't lie over one in space"));
         }
         let ax = self.add_axes(Site::Inset(Inset {
             of,
             rect,
             marked: false,
+            look: Spine::default(),
         }));
         ax.panel = panel;
         Ok(ax)
@@ -257,16 +268,31 @@ impl Figure {
 
     /// Whether a panel is another one or somewhere in it.
     pub(crate) fn is_within(&self, mut panel: Option<usize>, other: Option<usize>) -> bool {
-        loop {
+        // No more steps than there are panels, since nothing stops one from being in itself.
+        for _ in 0..=self.panels.len() {
             if panel == other {
                 return true;
             }
-            // A parent comes before what is in it.
-            match panel.and_then(|i| self.panels.get(i).map(|p| (i, p.parent))) {
-                Some((i, parent)) if parent.is_none_or(|p| p < i) => panel = parent,
-                _ => return false,
+            match panel.and_then(|i| self.panels.get(i)) {
+                Some(p) => panel = p.parent,
+                None => return false,
             }
         }
+        false
+    }
+
+    /// Another place for a panel, with all that is in it.
+    pub fn move_panel(&mut self, panel: usize, parent: Option<usize>, cell: Cell) -> Result<()> {
+        let count = self.panels.len();
+        if panel >= count || parent.is_some_and(|p| p >= count) {
+            return Err(Error::value("the figure has no such panel"));
+        }
+        if self.is_within(parent, Some(panel)) {
+            return Err(Error::value("a panel can't be in itself"));
+        }
+        self.panels[panel].parent = parent;
+        self.panels[panel].cell = cell;
+        Ok(())
     }
 
     /// The figure itself and its panels, in the order in which the layout comes to them.
@@ -274,7 +300,7 @@ impl Figure {
         fn down(figure: &Figure, panel: Option<usize>, out: &mut Vec<Option<usize>>) {
             out.push(panel);
             for (i, p) in figure.panels.iter().enumerate() {
-                if p.parent == panel && panel.is_none_or(|p| p < i) {
+                if p.parent == panel {
                     down(figure, Some(i), out);
                 }
             }
@@ -286,16 +312,25 @@ impl Figure {
 
     /// About how much of the page a chart has, across and down.
     pub(crate) fn part_of(&self, ax: &Axes) -> (f64, f64) {
+        self.part_at(&ax.place, ax.panel)
+    }
+
+    /// The same for a place.
+    pub(crate) fn part_at(&self, place: &Site, mut panel: Option<usize>) -> (f64, f64) {
         let size = |cell: Cell| (cell.columns.1 - cell.columns.0, cell.rows.1 - cell.rows.0);
-        let (mut w, mut h) = match ax.place {
-            Site::Cell(cell) => size(cell),
+        let (mut w, mut h) = match place {
+            Site::Cell(cell) => size(*cell),
             Site::At(rect) => (rect.w, rect.h),
             Site::Inset(inset) => (0.5 * inset.rect.w, 0.5 * inset.rect.h),
+            // The layout finds these from their lengths.
+            Site::Anchored(_) | Site::Divided(_) => (0.3, 0.3),
         };
-        let mut panel = ax.panel;
-        while let Some((i, p)) = panel.and_then(|i| self.panels.get(i).map(|p| (i, p))) {
+        for _ in 0..self.panels.len() {
+            let Some(p) = panel.and_then(|i| self.panels.get(i)) else {
+                break;
+            };
             (w, h) = (w * size(p.cell).0, h * size(p.cell).1);
-            panel = p.parent.filter(|p| *p < i);
+            panel = p.parent;
         }
         (w, h)
     }
@@ -427,6 +462,55 @@ impl Figure {
         self.lay_over(of, 1, Some(warp))
     }
 
+    /// A chart over chart `of`, in the same place. It has an axis for itself along `x` and along `y` where `own` says so, and else that
+    /// of the other one. Its data goes through `by` to the numbers of the other chart; its axes then show where that is in its
+    /// own numbers if `numbers` says so, which makes sense where each axis goes with one side. Gives its number.
+    pub fn lay_through(
+        &mut self,
+        of: usize,
+        own: [bool; 2],
+        by: Option<Transform>,
+        numbers: bool,
+    ) -> Result<usize> {
+        let under = (self.axes.get(of)).ok_or_else(|| Error::value("there is no such chart"))?;
+        if under.view != View::Flat || under.projection.is_some() {
+            return Err(Error::value(
+                "only a flat chart can have another one in its numbers",
+            ));
+        }
+        if under.over.is_some() {
+            return Err(Error::value(
+                "take the chart at the bottom, and not one that lies over it",
+            ));
+        }
+        let mut ax = Axes {
+            place: under.place.clone(),
+            panel: under.panel,
+            next_series: under.next_series,
+            over: Some(Over {
+                of,
+                axis: match own {
+                    [true, false] => 0,
+                    [false, true] => 1,
+                    [false, false] => 2,
+                    [true, true] => 3,
+                },
+                warp: None,
+            }),
+            through: by.map(|by| Through {
+                by,
+                own_numbers: numbers,
+            }),
+            hide_axes: true,
+            ..Axes::default()
+        };
+        if ax.through.is_none() {
+            ax.share = own.map(|own| (!own).then_some(of));
+        }
+        self.axes.push(ax);
+        Ok(self.axes.len() - 1)
+    }
+
     fn lay_over(&mut self, of: usize, axis: usize, warp: Option<Warp>) -> Result<usize> {
         let under = (self.axes.get(of)).ok_or_else(|| Error::value("there is no such chart"))?;
         if under.view != crate::space::View::Flat {
@@ -456,7 +540,7 @@ impl Figure {
         let mut ax = Axes {
             x,
             y,
-            place: under.place,
+            place: under.place.clone(),
             panel: under.panel,
             next_series: under.next_series,
             over: Some(Over {
@@ -529,9 +613,14 @@ impl Figure {
 
     /// Gives an axis of chart `i`, 0 for `x`, a scale: in all charts that have it together.
     pub fn set_scale(&mut self, i: usize, axis: usize, scale: Scale) -> &mut Self {
+        self.on_axis(i, axis, |axis| axis.scale = scale.clone())
+    }
+
+    /// Changes an axis of chart `i`, 0 for `x`, in all charts that have it together: `figure.on_axis(0, 0, |x| x.ticks = ...)`.
+    pub fn on_axis(&mut self, i: usize, axis: usize, change: impl Fn(&mut Axis)) -> &mut Self {
         if i < self.axes.len() {
             for k in layout::together(self, i, axis) {
-                self.axes[k].axis_mut(axis).scale = scale.clone();
+                change(self.axes[k].axis_mut(axis));
             }
         }
         self
@@ -545,6 +634,11 @@ impl Figure {
     /// Where the data of each chart is on the page, in points.
     pub fn places(&self) -> Vec<Rect> {
         layout::places(self, &self.limits(&self.style), &self.style)
+    }
+
+    /// Where the colour bar beside chart `chart` is that belongs to its artist `i`, in points.
+    pub fn bar_place(&self, chart: usize, i: usize) -> Option<Rect> {
+        layout::bar_place(self, &self.limits(&self.style), &self.style, chart, i)
     }
 
     /// Where points come to on their way through a transform, in pixels from the left lower corner of the page. What has no

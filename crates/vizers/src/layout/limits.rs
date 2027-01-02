@@ -7,7 +7,8 @@ use crate::axes::{Axes, Over};
 use crate::axis::Axis;
 use crate::calendar::Calendar;
 use crate::figure::Figure;
-use crate::scale::{Scale, log, power};
+use crate::plane::Plane;
+use crate::scale::{Scale, Warp, log, power};
 use crate::space::View;
 use crate::style::Style;
 use crate::transform::{Affine, Transform};
@@ -52,6 +53,31 @@ impl Limits {
             round,
             chart: 0,
         }
+    }
+
+    /// Makes an axis that of another chart in other units.
+    fn follow(&mut self, under: &Self, axis: usize, warp: &Warp) {
+        let (lo, hi) = under.ends[axis];
+        let (there, back) = (under.scales[axis].clone(), under.scales[axis].clone());
+        let (forward, undo) = (warp.clone(), warp.clone());
+        self.scales[axis] = Scale::custom(
+            move |v| there.forward(undo.back(v)),
+            move |u| forward.forward(back.back(u)),
+        );
+        self.ends[axis] = (warp.forward(lo), warp.forward(hi));
+        self.places[axis] = under.places[axis];
+        self.marks[axis] = Some(under.scales[axis].clone());
+        self.whole[axis] = false;
+    }
+
+    /// The same with other ends of `x` and `y`.
+    pub(crate) fn reaching(&self, ends: [(f64, f64); 2]) -> Self {
+        let mut other = self.clone();
+        for (axis, ends) in ends.into_iter().enumerate() {
+            other.ends[axis] = ends;
+            other.places[axis] = on(&other.scales[axis], ends);
+        }
+        other
     }
 
     /// Those of a page, which goes from 0 to 1 both ways.
@@ -488,6 +514,33 @@ fn ends(figure: &Figure, extents: &[[Extent; 3]]) -> Vec<Limits> {
         }
     };
     let mut all: Vec<Limits> = (0..figure.axes.len()).map(one).collect();
+    // Of what goes through a function of the plane, each axis goes with its side of the chart under it.
+    for i in 0..all.len() {
+        let ax = &figure.axes[i];
+        let (Some(through), Some(over)) = (&ax.through, &ax.over) else {
+            continue;
+        };
+        if !through.own_numbers {
+            continue;
+        }
+        let under = all[over.of].clone();
+        let (plane, ends) = (Plane::free(&through.by), under.ends);
+        let first = plane.inverted().at([ends[0].0, ends[1].0]);
+        for axis in 0..2 {
+            let (there, back) = (plane.clone(), plane.inverted());
+            let corner = [ends[0].0, ends[1].0];
+            let along = move |plane: &Plane, from: [f64; 2], v: f64| {
+                let mut p = from;
+                p[axis] = v;
+                plane.at(p)[axis]
+            };
+            let warp = Warp::new(
+                move |v| along(&back, corner, v),
+                move |v| along(&there, first, v),
+            );
+            all[i].follow(&under, axis, &warp);
+        }
+    }
     // Axes in other units follow the one that they are of.
     for i in 0..all.len() {
         let Some(Over {
@@ -499,18 +552,7 @@ fn ends(figure: &Figure, extents: &[[Extent; 3]]) -> Vec<Limits> {
             continue;
         };
         let under = all[of].clone();
-        let (lo, hi) = under.ends[axis];
-        let (there, back) = (under.scales[axis].clone(), under.scales[axis].clone());
-        let (forward, undo) = (warp.clone(), warp.clone());
-        let own = &mut all[i];
-        own.scales[axis] = Scale::custom(
-            move |v| there.forward(undo.back(v)),
-            move |u| forward.forward(back.back(u)),
-        );
-        own.ends[axis] = (warp.forward(lo), warp.forward(hi));
-        own.places[axis] = under.places[axis];
-        own.marks[axis] = Some(under.scales[axis].clone());
-        own.whole[axis] = false;
+        all[i].follow(&under, axis, &warp);
     }
     all
 }

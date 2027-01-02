@@ -235,8 +235,7 @@ class LineState:
 
     def set_dashes(self, seq):
         """Lengths of dashes and gaps in turn, per width of the line. None is a whole line."""
-        seq = [float(v) for v in seq]
-        self._put("dash", seq or "-")
+        self.set(dashes=seq)
 
     def get_marker(self):
         found = self._get("marker")
@@ -303,13 +302,16 @@ class LineState:
         return self._get("every")
 
     def set_markevery(self, every):
-        """Markers at every so many points, at `(first, every)`, or at the points with these numbers."""
+        """Markers at every so many points, at `(first, every)`, at a slice of them, or at the points with these numbers.
+
+        `0.1` and `(0.05, 0.1)` put them as far from each other on the page, in parts of the diagonal of the chart.
+        """
         if isinstance(every, slice):
-            if every.stop is not None:
-                raise NotImplementedError("vizers takes markevery=slice(first, None, every)")
-            every = (every.start or 0, every.step or 1)
-        elif isinstance(every, float) or many(every) and any(isinstance(v, float) for v in every):
-            raise NotImplementedError("vizers counts points for markevery: whole numbers, not parts of the chart")
+            every = (every.start, every.stop, every.step or 1)
+        elif isinstance(every, float):
+            every = (0.0, every)
+        elif isinstance(every, tuple) and len(every) == 2 and isinstance(every[1], float):
+            every = (float(every[0]), every[1])
         elif many(every):
             pair = isinstance(every, tuple) and len(every) == 2
             marked = [type(v).__name__ in ("bool", "bool_") for v in every]
@@ -445,9 +447,14 @@ def _own(name, doc):
     """A transform that belongs to a chart."""
 
     def get(self):
-        return Transform._of(getattr(_vizers.Transform, name)(self._index), self.figure._root)
+        own = self.__dict__.get("_ways", {}).get(name)
+        return Transform._of(getattr(_vizers.Transform, name)(self._index), self.figure._root) if own is None else own
 
-    return property(get, doc=doc)
+    def put(self, transform):
+        # For the class of a projection, which makes them in `_set_lim_and_transforms`.
+        self.__dict__.setdefault("_ways", {})[name] = transform
+
+    return property(get, put, doc=doc)
 
 
 class AxesState:
@@ -561,8 +568,7 @@ class AxesState:
     # ------------------------------------------------------------------------------------------------------- words
 
     def get_title(self, loc="center"):
-        """The title. vizers has one, so that `loc` changes nothing."""
-        return _core(self).get_axes(self._index, "title")
+        return self._title(loc).get_text()
 
     def get_xlabel(self):
         return _core(self).axis_label(self._index, 0)

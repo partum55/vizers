@@ -1,15 +1,23 @@
-use crate::artists::{Artist, Colors, same_length};
+use std::f64::consts::{FRAC_PI_2, PI};
+use std::sync::Arc;
+
+use crate::artists::{Artist, Colors, Panel, Up, same_length};
 use crate::axis::Axis;
-use crate::color::Color;
+use crate::color::{Color, Paint};
 use crate::data::Data;
+use crate::divider::{Anchored, Divided, Zoomed};
 use crate::error::{Error, Result};
-use crate::font::Font;
+use crate::font::{Font, FontSize};
 use crate::geom::Rect;
 use crate::grid::GridSpec;
 use crate::legend::Legend;
+use crate::plane::{Globe, Projection};
+use crate::rail::{Course, Curves, Extremes, Rail};
 use crate::scale::{Scale, Warp};
 use crate::space::{Polar, View};
 use crate::style::{Dash, Look, Style, Turn};
+use crate::text::Weight;
+use crate::transform::Transform;
 
 /// One chart of a figure.
 #[derive(Clone, Debug, Default)]
@@ -20,11 +28,23 @@ pub struct Axes {
     pub title_font: Font,
     /// Points between the title and the chart or its legend.
     pub title_gap: Option<f64>,
+    /// Where the title is, and what is behind it, if it does not stand above the chart as others do.
+    pub title_look: TitleLook,
+    /// More titles beside the first one, each at a side of its own.
+    pub more_titles: Vec<Title>,
     pub x: Axis,
     pub y: Axis,
     /// Up, in a 3D chart.
     pub z: Axis,
     pub view: View,
+    /// What `x` and `y` go through in a flat chart that is not one of straight lines, such as a map of the earth.
+    pub projection: Option<Arc<Projection>>,
+    /// Lines with marks, numbers and names, in place of the usual axes.
+    pub rails: Option<Vec<Rail>>,
+    /// A grid of curves in place of the usual one. See [`set_curves`](Self::set_curves).
+    pub curves: Option<Arc<Curves>>,
+    /// What the data goes through before it is in the numbers of the chart that this one lies over.
+    pub(crate) through: Option<Through>,
     pub legend: Option<Legend>,
     /// Others that lie on the chart besides it.
     pub more_legends: Vec<Legend>,
@@ -49,8 +69,13 @@ pub struct Axes {
     /// The axes over which this one lies.
     pub(crate) over: Option<Over>,
     pub place: Site,
+    /// Frames the part of another chart that this one shows.
+    pub zoomed: Option<Zoomed>,
     /// The [`Subfigure`](crate::Subfigure) that it is in, or `None` for the figure itself.
     pub panel: Option<usize>,
+    /// Where a chart that has an aspect or a shape of its own is in its room: 0 is left and above, 1 right and below. `None` is
+    /// at the left, under its title, and in the middle from above to below.
+    pub anchor: Option<[f64; 2]>,
     /// Takes up its place, and shows nothing.
     pub hidden: bool,
     /// What is behind the data: nothing, unless the chart lies over another one.
@@ -61,15 +86,43 @@ pub struct Axes {
     pub(crate) fresh: usize,
 }
 
-/// One of the lines around a chart. The numbers of an axis go with the line at their side.
+/// A title that stands beside the first one.
 #[derive(Clone, Debug, Default, PartialEq)]
+pub struct Title {
+    pub words: String,
+    pub align: Align,
+    pub font: Font,
+    /// Points under it; `None` leaves it to the style.
+    pub gap: Option<f64>,
+    pub look: TitleLook,
+}
+
+/// What a title has that is not usual.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TitleLook {
+    /// Where it is across, as a part of the chart, in place of its side.
+    pub x: Option<f64>,
+    /// How high the line that it stands on is, as a part of the chart; the points under it come on top. Without it, the title
+    /// has room of its own above everything.
+    pub y: Option<f64>,
+    /// Which part of it is at `y`; `None` is the line that it stands on.
+    pub up: Option<Up>,
+    pub panel: Option<Panel>,
+    /// Where short lines of it stand under long ones, from 0 at the left to 1. `None` goes by its side.
+    pub lines: Option<f64>,
+}
+
+/// One of the lines around a chart. The numbers of an axis go with the line at their side.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Spine {
     /// Whether it is drawn; `None` leaves it to the style, which has one line under the chart at most.
     pub shown: Option<bool>,
-    pub color: Option<Color>,
+    pub color: Option<Paint>,
     /// In points.
     pub width: Option<f64>,
     pub at: EdgeAt,
+    /// Where it begins and ends, as values of its axis. `None` goes along the whole side.
+    pub bounds: Option<(f64, f64)>,
 }
 
 /// Where a line around a chart is.
@@ -90,14 +143,22 @@ pub enum EdgeAt {
 #[derive(Clone, Debug)]
 pub(crate) struct Over {
     pub of: usize,
-    /// The axis that it has for itself: 0 or 1. The other is that of the chart under it.
+    /// The axis that it has for itself: 0 or 1. The other is that of the chart under it. With 2 both are.
     pub axis: usize,
     /// From the numbers of the chart under it to its own, if it is the same axis in other units.
     pub warp: Option<Warp>,
 }
 
+/// What the data of a chart goes through to the numbers of the one that it lies over.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Through {
+    pub by: Transform,
+    /// Whether its axes say where the chart is in its own numbers, and not in those of the other one.
+    pub own_numbers: bool,
+}
+
 /// Where a chart is.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Site {
     /// Among others, with room for all that is written around them.
     Cell(Cell),
@@ -105,6 +166,10 @@ pub enum Site {
     At(Rect),
     /// Over another chart.
     Inset(Inset),
+    /// Over another chart, in a corner of it or beside it, with sides of their own.
+    Anchored(Anchored),
+    /// In rows and columns of their own sizes: see [`Divider`](crate::Divider).
+    Divided(Divided),
 }
 
 impl Default for Site {
@@ -119,6 +184,12 @@ impl From<Cell> for Site {
     }
 }
 
+impl From<Rect> for Site {
+    fn from(rect: Rect) -> Self {
+        Self::At(rect)
+    }
+}
+
 /// The place of a chart over another one.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Inset {
@@ -128,6 +199,8 @@ pub struct Inset {
     pub rect: Rect,
     /// Frames the part of the other one that this shows, and joins the two by lines.
     pub marked: bool,
+    /// The look of these lines; only colour and width matter.
+    pub look: Spine,
 }
 
 /// A part of the page: where it begins and ends, from 0 to 1, from the top and from the left. Charts that begin or end at the
@@ -211,13 +284,27 @@ pub enum Align {
 pub type Corner = (Align, Align);
 
 impl Axes {
+    /// Where it is over chart `of`, if it reaches out of that.
+    pub(crate) fn outside_of(&self, of: usize) -> Option<Rect> {
+        match self.place {
+            Site::Inset(Inset { of: o, rect, .. }) if o == of && !self.hidden => {
+                let beyond = |from: f64, to: f64| from < -1e-9 || to > 1.0 + 1e-9;
+                let out = beyond(rect.x, rect.right()) || beyond(rect.y, rect.bottom());
+                out.then_some(rect)
+            }
+            _ => None,
+        }
+    }
+
     /// Takes everything out. The place in the figure stays.
     pub fn clear(&mut self) {
         *self = Self {
-            place: self.place,
+            place: self.place.clone(),
             panel: self.panel,
             share: self.share,
             over: self.over.clone(),
+            through: self.through.clone(),
+            projection: self.projection.clone(),
             view: match self.view {
                 View::Orbit(_) => View::Flat,
                 view => view,
@@ -292,6 +379,32 @@ impl Axes {
         artist.colors(style, &self.look(style, artist.common().series))
     }
 
+    /// All titles as they are in this style. One that was not told where to stand leaves its side to others that were.
+    pub(crate) fn titles(&self, style: &Style) -> Vec<Title> {
+        let asked: Vec<Align> = self.more_titles.iter().map(|t| t.align).collect();
+        let usual = style.title_align;
+        let free = [usual, Align::Center, Align::Left, Align::Right];
+        let free = free.into_iter().find(|a| !asked.contains(a));
+        let first = Title {
+            words: self.title.clone(),
+            align: self.title_align.or(free).unwrap_or(usual),
+            font: self.title_font.clone(),
+            gap: self.title_gap,
+            look: self.title_look.clone(),
+        };
+        let all = std::iter::once(first).chain(self.more_titles.iter().cloned());
+        let all = all.filter(|t| !t.words.is_empty()).map(|mut t| {
+            t.font = t.font.over(&style.fonts.title);
+            t.font.weight.get_or_insert(Weight::SemiBold);
+            t.look.y = t.look.y.or(style.title_y);
+            let size = t.font.points(style.title_size, style);
+            t.font.size = Some(FontSize::Points(size));
+            t.gap = t.gap.or(style.title_gap);
+            t
+        });
+        all.collect()
+    }
+
     /// The axis in this direction: 0, 1 or 2.
     pub(crate) fn axis(&self, i: usize) -> &Axis {
         [&self.x, &self.y, &self.z][i]
@@ -336,6 +449,62 @@ impl Axes {
             View::Polar(polar) => polar,
             _ => unreachable!("it was just made one"),
         }
+    }
+
+    /// Makes it a chart whose `x` and `y` go through a function of the plane.
+    pub fn project(&mut self, projection: Projection) -> &mut Self {
+        self.view = View::Flat;
+        self.projection = Some(Arc::new(projection));
+        self
+    }
+
+    /// Makes it a map of the whole earth: `x` is a longitude and `y` a latitude, both in radians.
+    pub fn globe(&mut self, globe: Globe) -> &mut Self {
+        self.project(Projection::globe(globe));
+        self.x.limits = (Some(-PI), Some(PI));
+        self.y.limits = (Some(-FRAC_PI_2), Some(FRAC_PI_2));
+        self.box_aspect = Some(globe.aspect());
+        self
+    }
+
+    /// Puts a grid of curves under the chart, and rails along its four sides that say where they are. A grid with fixed ends gives
+    /// the chart its shape and its limits, and the rails run along its curved sides.
+    pub fn set_curves(&mut self, curves: Curves) -> &mut Self {
+        // Another grid in place of the first one leaves the look of the rails.
+        let known = self
+            .rails
+            .take()
+            .filter(|r| self.curves.is_some() && r.len() >= 4);
+        let mut rails = known.unwrap_or_else(|| Rail::sides().into());
+        if let (Extremes::Fixed([a, b]), Ok([x, y])) = (&curves.extremes, curves.limits()) {
+            self.x.limits = (Some(x.0), Some(x.1));
+            self.y.limits = (Some(y.0), Some(y.1));
+            // Left, right, below and above.
+            let sides = [(0, a.0), (0, a.1), (1, b.0), (1, b.1)];
+            for (rail, (fixed, value)) in rails.iter_mut().zip(sides) {
+                rail.course = Course::Curve {
+                    fixed,
+                    value,
+                    ends: (f64::NEG_INFINITY, f64::INFINITY),
+                };
+            }
+        }
+        self.rails = Some(rails);
+        self.curves = Some(Arc::new(curves));
+        self
+    }
+
+    /// What the numbers of its data go through to the page, if not that of most charts.
+    pub(crate) fn bend(&self) -> Option<Transform> {
+        if let (Some(through), Some(over)) = (&self.through, &self.over) {
+            return Some(through.by.shared().then(Transform::Data(Some(over.of))));
+        }
+        self.projection.as_ref().map(|p| p.to_page())
+    }
+
+    /// Whether `x` goes across and `y` up, as in most charts, with the usual axes beside it.
+    pub(crate) fn is_plain(&self) -> bool {
+        self.view == View::Flat && self.projection.is_none() && self.rails.is_none()
     }
 
     /// Makes `x` and `y` logarithmic.

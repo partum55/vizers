@@ -106,12 +106,14 @@ impl Figure {
         at: (f64, f64),
         alpha: f64,
         resize: bool,
+        over: bool,
     ) -> PyResult<usize> {
         let image = picture(data, &self.0.style)?;
         if resize {
             self.0.fit(&image);
         }
-        self.0.figimage(image, at.0, at.1).alpha = alpha;
+        let picture = self.0.figimage(image, at.0, at.1);
+        (picture.alpha, picture.over) = (alpha, over);
         Ok(self.0.pictures.len() - 1)
     }
 
