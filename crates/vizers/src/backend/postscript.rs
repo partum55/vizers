@@ -79,16 +79,13 @@ fn picture(picture: &Picture, paper: Color, out: &mut String) {
         let _ = data.write_all(&[c.r, c.g, c.b]);
     }
     let data = data.finish().unwrap_or_default();
-    let (a, w, h) = (picture.area, image.width, image.height);
+    let (w, h) = (image.width, image.height);
+    let [a, b, c, d, e, f] = picture.place().0.map(N);
     let _ = writeln!(
         out,
-        "{} {} translate {} {} scale /DeviceRGB setcolorspace\n\
+        "[{a} {b} {c} {d} {e} {f}] concat /DeviceRGB setcolorspace\n\
          << /ImageType 1 /Width {w} /Height {h} /BitsPerComponent 8 /Decode [0 1 0 1 0 1] /Interpolate {}\n\
          /ImageMatrix [{w} 0 0 {h} 0 0] /DataSource currentfile /ASCIIHexDecode filter /FlateDecode filter >> image",
-        N(a.x),
-        N(a.y),
-        N(a.w),
-        N(a.h),
         picture.smooth
     );
     for row in data.chunks(40) {
@@ -109,9 +106,11 @@ fn write(shape: &Shape, paper: Color, out: &mut String) {
     out.push_str("gsave\n");
     if let Some(Clip::Rect(c)) = &shape.clip {
         let _ = writeln!(out, "{} {} {} {} rectclip", N(c.x), N(c.y), N(c.w), N(c.h));
-    } else if let Some(Clip::Path(path)) = &shape.clip {
-        trace(path, Point::default(), out);
-        out.push_str("eoclip newpath\n");
+    } else if let Some(clip) = &shape.clip {
+        for path in clip.paths() {
+            trace(&path, Point::default(), out);
+            out.push_str("clip newpath\n");
+        }
     }
     if let Some(image) = &shape.picture {
         picture(image, paper, out);

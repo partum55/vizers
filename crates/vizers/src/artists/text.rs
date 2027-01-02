@@ -1,5 +1,7 @@
 //! Words at a place of a chart or of the figure, alone or with an arrow to what they are about.
 
+use std::cell::RefCell;
+
 use super::{Artist, Common, Scope, common_setters, ink_on};
 use crate::arrow::{Arrow, Hull, rounded};
 use crate::axes::Axes;
@@ -9,9 +11,10 @@ use crate::figure::Figure;
 use crate::font::Font;
 use crate::geom::{Path, Point, Rect};
 use crate::layout::{Chart, Extent, Limits, Marks};
-use crate::scene::{Shape, Stroke};
+use crate::scene::{Clip, Shape, Stroke};
 use crate::style::{Dash, Style};
 use crate::text::{self, Weight};
+use crate::transform::{Stage, Transform};
 
 /// Words, and what belongs to them.
 #[derive(Clone, Debug, PartialEq)]
@@ -34,6 +37,10 @@ pub struct Text {
     pub turn: f64,
     /// Whether they are turned about their place. If not, the box around the turned words is put there.
     pub turn_at_place: bool,
+    /// Whether the angle is one of the data, and not one of the page: so words go along a line, however steep that is drawn.
+    pub turn_in_data: bool,
+    /// Whether words about a point beyond the chart are left out. `None` leaves them out if that is one of the data.
+    pub only_inside: Option<bool>,
     pub panel: Option<Panel>,
     pub common: Common,
 }
@@ -57,14 +64,14 @@ pub enum Up {
 }
 
 /// A place, and what its numbers mean.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Spot {
     pub at: [f64; 3],
     pub of: [Ground; 2],
 }
 
 /// What a number of a place is counted in.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub enum Ground {
     #[default]
     Data,
@@ -72,11 +79,19 @@ pub enum Ground {
     Axes,
     /// Points from the left or lower edge of the chart, or from the other if the number is under 0.
     AxesPoints,
+    /// The same in pixels.
+    AxesPixels,
     /// Parts of the figure.
     Figure,
     FigurePoints,
+    FigurePixels,
     /// Points from what the words are about.
     Offset,
+    OffsetPixels,
+    /// Sizes of the letters from what the words are about.
+    OffsetLetters,
+    /// Whatever this makes of both numbers of the place.
+    Through(Transform),
 }
 
 impl Ground {
@@ -89,10 +104,14 @@ impl Ground {
             "figure fraction" | "subfigure fraction" => Self::Figure,
             "figure points" | "subfigure points" => Self::FigurePoints,
             "offset points" => Self::Offset,
+            "axes pixels" => Self::AxesPixels,
+            "figure pixels" | "subfigure pixels" => Self::FigurePixels,
+            "offset pixels" => Self::OffsetPixels,
+            "offset fontsize" => Self::OffsetLetters,
             _ => {
                 return Err(Error::value(format!(
                     "{name:?} says nothing of a place here: take 'data', 'axes fraction', 'axes points', 'figure fraction', \
-                     'figure points' or 'offset points'"
+                     'figure points', 'offset points', 'offset fontsize', or pixels in place of points"
                 )));
             }
         })
@@ -103,7 +122,7 @@ impl From<[f64; 2]> for Spot {
     fn from([x, y]: [f64; 2]) -> Self {
         Self {
             at: [x, y, 0.0],
-            of: [Ground::Data; 2],
+            of: [Ground::Data, Ground::Data],
         }
     }
 }
@@ -111,17 +130,22 @@ impl From<[f64; 2]> for Spot {
 impl Spot {
     pub fn of(at: [f64; 2], ground: Ground) -> Self {
         Self {
-            of: [ground; 2],
+            of: [ground.clone(), ground],
             ..at.into()
         }
     }
 
+    /// Whether both numbers are of the data.
+    fn is_of_data(&self) -> bool {
+        self.of == [Ground::Data, Ground::Data]
+    }
+
     /// The same place some of the way to another, if their numbers mean the same.
-    fn toward(self, to: Self, t: f64) -> Option<Self> {
+    fn toward(&self, to: &Self, t: f64) -> Option<Self> {
         let mix = |i: usize| self.at[i] + (to.at[i] - self.at[i]) * t;
         (self.of == to.of).then(|| Self {
             at: [mix(0), mix(1), mix(2)],
-            of: self.of,
+            of: self.of.clone(),
         })
     }
 }
@@ -222,6 +246,8 @@ impl Text {
             lines: None,
             turn: 0.0,
             turn_at_place: false,
+            turn_in_data: false,
+            only_inside: None,
             panel: None,
             common: Common::plain(4.0),
         }
@@ -265,21 +291,27 @@ impl Text {
 
 /// Where the places of a chart or a figure are on the page.
 struct Grounds<'a> {
-    /// A point of the data.
+    /// A point of the data, for words that say nothing else of their numbers.
     data: &'a dyn Fn([f64; 3]) -> Option<Point>,
+    /// A point through a transform.
+    through: &'a dyn Fn(&Transform, [f64; 2]) -> [f64; 2],
     chart: Rect,
     page: Rect,
+    dpi: f64,
 }
 
 impl Grounds<'_> {
-    fn find(&self, spot: Spot, about: Option<Point>) -> Option<Point> {
+    fn find(&self, text: &Text, style: &Style, spot: &Spot, about: Option<Point>) -> Option<Point> {
         // Where the numbers mean different things, the other one of the data does not matter.
-        let data = spot.of.contains(&Ground::Data);
-        let data = if data {
-            (self.data)(spot.at)?
+        let data = if spot.of.contains(&Ground::Data) {
+            match &text.common.transform {
+                Some(way) => (self.through)(way, [spot.at[0], spot.at[1]]).into(),
+                None => (self.data)(spot.at)?,
+            }
         } else {
             Point::default()
         };
+        let pixel = 72.0 / self.dpi;
         let one = |i: usize| -> Option<f64> {
             let v = spot.at[i];
             let along = |r: Rect, part: f64| {
@@ -289,22 +321,47 @@ impl Grounds<'_> {
                     r.bottom() - part * r.h
                 }
             };
+            let up = |v: f64| if i == 0 { v } else { -v };
             let points =
-                |r: Rect| along(r, if v < 0.0 { 1.0 } else { 0.0 }) + if i == 0 { v } else { -v };
-            let at = match spot.of[i] {
+                |r: Rect, unit: f64| along(r, if v < 0.0 { 1.0 } else { 0.0 }) + up(v * unit);
+            let off = |unit: f64| about.map(|from| [from.x, from.y][i] + up(v * unit));
+            let at = match &spot.of[i] {
                 Ground::Data => [data.x, data.y][i],
                 Ground::Axes => along(self.chart, v),
-                Ground::AxesPoints => points(self.chart),
+                Ground::AxesPoints => points(self.chart, 1.0),
+                Ground::AxesPixels => points(self.chart, pixel),
                 Ground::Figure => along(self.page, v),
-                Ground::FigurePoints => points(self.page),
-                Ground::Offset => {
-                    let from = about?;
-                    if i == 0 { from.x + v } else { from.y - v }
-                }
+                Ground::FigurePoints => points(self.page, 1.0),
+                Ground::FigurePixels => points(self.page, pixel),
+                Ground::Offset => off(1.0)?,
+                Ground::OffsetPixels => off(pixel)?,
+                Ground::OffsetLetters => off(text.font.points(style.text_size, style))?,
+                Ground::Through(way) => (self.through)(way, [spot.at[0], spot.at[1]])[i],
             };
             at.is_finite().then_some(at)
         };
         Some(Point::new(one(0)?, one(1)?))
+    }
+
+    /// Degrees against the clock on the page for the words.
+    fn turn(&self, text: &Text) -> f64 {
+        let spot = text
+            .at
+            .as_ref()
+            .filter(|s| text.turn_in_data && s.is_of_data());
+        let Some(Spot { at: [x, y, z], .. }) = spot else {
+            return text.turn;
+        };
+        let place = |x: f64, y: f64| match &text.common.transform {
+            Some(way) => Some((self.through)(way, [x, y]).into()),
+            None => (self.data)([x, y, *z]),
+        };
+        let (sin, cos) = text.turn.to_radians().sin_cos();
+        let step = 1e-5 * x.abs().max(y.abs()).max(1.0);
+        match (place(*x, *y), place(x + step * cos, y + step * sin)) {
+            (Some(a), Some(b)) => (a.y - b.y).atan2(b.x - a.x).to_degrees(),
+            _ => text.turn,
+        }
     }
 }
 
@@ -317,17 +374,31 @@ pub(crate) struct Set {
     about: Option<Point>,
     /// The corners of the box around them, with its panel.
     pub hull: Hull,
+    /// The same without the panel.
+    own: Hull,
+    /// Degrees against the clock.
+    turn: f64,
+}
+
+/// The box around four corners.
+fn around(hull: &Hull) -> Rect {
+    let of = |f: fn(f64, f64) -> f64, g: fn(&Point) -> f64| {
+        hull.iter().map(g).reduce(f).unwrap_or_default()
+    };
+    Rect::from_corners(
+        Point::new(of(f64::min, |p| p.x), of(f64::min, |p| p.y)),
+        Point::new(of(f64::max, |p| p.x), of(f64::max, |p| p.y)),
+    )
 }
 
 impl Set {
     fn bounds(&self) -> Rect {
-        let of = |f: fn(f64, f64) -> f64, g: fn(&Point) -> f64| {
-            self.hull.iter().map(g).reduce(f).unwrap_or_default()
-        };
-        Rect::from_corners(
-            Point::new(of(f64::min, |p| p.x), of(f64::min, |p| p.y)),
-            Point::new(of(f64::max, |p| p.x), of(f64::max, |p| p.y)),
-        )
+        around(&self.hull)
+    }
+
+    /// The box around the words alone.
+    pub fn inner(&self) -> Rect {
+        around(&self.own)
     }
 }
 
@@ -350,6 +421,7 @@ impl Text {
         about: Option<Point>,
         across: Across,
         up: Up,
+        turn: f64,
     ) -> Set {
         let part = match across {
             Across::Left => 0.0,
@@ -360,7 +432,7 @@ impl Text {
         let cut = self.font.cut(Weight::Regular);
         let line = text::block(&self.words, size, cut, self.lines.unwrap_or(part));
         let (rise, fall) = (line.rise, line.fall + UNDER * size);
-        let (sin, cos) = self.turn.to_radians().sin_cos();
+        let (sin, cos) = turn.to_radians().sin_cos();
         let turned = |x: f64, y: f64| Point::new(x * cos + y * sin, -x * sin + y * cos);
         // Corners about the left end of the line.
         let pad = self.pad(size);
@@ -368,7 +440,7 @@ impl Text {
             let (l, t, r, b) = (-pad, -rise - pad, line.width + pad, fall + pad);
             [turned(l, t), turned(r, t), turned(r, b), turned(l, b)]
         };
-        let origin = if self.turn == 0.0 || self.turn_at_place {
+        let origin = if turn == 0.0 || self.turn_at_place {
             let x = part * line.width;
             let y = match up {
                 Up::Top => -rise,
@@ -390,28 +462,31 @@ impl Text {
             };
             Point::new(at.x - (least(xs) + part * (most(xs) - least(xs))), at.y - y)
         };
-        let hull = corners(pad).map(|p| Point::new(p.x + origin.x, p.y + origin.y));
+        let here = |pad: f64| corners(pad).map(|p| Point::new(p.x + origin.x, p.y + origin.y));
         Set {
+            hull: here(pad),
+            own: here(0.0),
             line,
             at: origin,
             about,
-            hull,
+            turn,
         }
     }
 
     /// Lays out words that have a place. `None` for those that have none, or one that can't be seen.
     fn set(&self, style: &Style, grounds: &Grounds) -> Option<Set> {
-        let about = match self.about {
-            Some(spot) => Some(grounds.find(spot, None)?),
+        let about = match &self.about {
+            Some(spot) => Some(grounds.find(self, style, spot, None)?),
             None => None,
         };
-        let at = grounds.find(self.at?, about)?;
+        let at = grounds.find(self, style, self.at.as_ref()?, about)?;
         Some(self.set_at(
             style,
             at,
             about,
             self.across.unwrap_or(Across::Left),
             self.up.unwrap_or(Up::Baseline),
+            grounds.turn(self),
         ))
     }
 
@@ -447,7 +522,7 @@ impl Text {
                     y * far
                 };
                 let at = Point::new(about.x + x * far, about.y + y);
-                out.push(self.set_at(style, at, Some(about), across, up));
+                out.push(self.set_at(style, at, Some(about), across, up, self.turn));
             }
         }
         out
@@ -475,7 +550,7 @@ impl Text {
         }
         let mut ink = style.ink;
         if let Some(panel) = &self.panel {
-            let panel = panel.shape(&set.line, set.at, self.turn, size, alpha, style);
+            let panel = panel.shape(&set.line, set.at, set.turn, size, alpha, style);
             ink = ink_on(panel.fill.unwrap_or(style.paper), style);
             out.push(panel);
         }
@@ -483,7 +558,7 @@ impl Text {
         out.extend(
             set.line
                 .shape(color)
-                .map(|s| s.moved(1.0, self.turn, set.at)),
+                .map(|s| s.moved(1.0, set.turn, set.at)),
         );
         out
     }
@@ -566,7 +641,7 @@ impl Axes {
         let about = about.into();
         self.add(Text {
             at: None,
-            about: Some(about),
+            about: Some(about.clone()),
             ..Text::new(words, about)
         })
     }
@@ -581,16 +656,24 @@ impl Figure {
     }
 }
 
-/// What is written on a figure and not in one of its charts.
-pub(crate) fn on_figure(texts: &[Text], style: &Style, page: Rect, out: &mut Vec<Shape>) {
+/// Words that are on the figure and in no chart, at their place. `page` is the figure as a chart.
+pub(crate) fn set_on_figure(text: &Text, page: &Chart) -> Option<Set> {
+    let boxes = |of: usize, i: usize| page.box_of(of, i);
     let grounds = Grounds {
         data: &|_| None,
-        chart: page,
-        page,
+        through: &|way, p| page.route(way, &boxes).apply(p),
+        chart: page.rect,
+        page: page.page,
+        dpi: page.dpi(),
     };
+    text.set(page.style, &grounds)
+}
+
+/// What is written on a figure and not in one of its charts.
+pub(crate) fn on_figure(texts: &[Text], page: &Chart, out: &mut Vec<Shape>) {
     for text in texts.iter().filter(|t| t.common.visible) {
-        if let Some(set) = text.set(style, &grounds) {
-            out.extend(text.shapes(&set, style));
+        if let Some(set) = set_on_figure(text, page) {
+            out.extend(text.shapes(&set, page.style));
         }
     }
 }
@@ -622,26 +705,48 @@ fn mistaken(b: &Rect, own: Point, points: &[Point], clear: f64) -> f64 {
 /// Gives all words of a chart their places: first to those that have one, and then to the others where nothing is in the
 /// way. By the numbers of the artists.
 pub(crate) fn places(chart: &Chart, artists: &[Box<dyn Artist>]) -> Vec<Option<Set>> {
+    // Some stand beside others that came before them.
+    let out: RefCell<Vec<Option<Set>>> = RefCell::default();
+    let boxes = |of: usize, i: usize| match artists.get(i).and_then(|a| a.get::<Text>()) {
+        Some(_) if Some(of) == chart.number => {
+            out.borrow().get(i).and_then(|s| s.as_ref().map(Set::inner))
+        }
+        _ => chart.box_of(of, i),
+    };
     let data = |v: [f64; 3]| chart.place(v, 0.0).map(|p| p.0);
     let grounds = Grounds {
         data: &data,
+        through: &|way, p| chart.route(way, &boxes).apply(p),
         chart: chart.rect,
         page: chart.page,
+        dpi: chart.dpi(),
     };
+    let style = chart.style;
     let text = |i: usize| artists[i].get::<Text>().filter(|t| t.common.visible);
     // What is about a point of the data goes with it beyond the limits.
     let seen = |t: &Text| {
-        t.about
-            .is_none_or(|a| a.of != [Ground::Data; 2] || chart.holds(a.at))
+        let Some(about) = &t.about else { return true };
+        let of_data = about.is_of_data() && t.common.transform.is_none();
+        match t.only_inside.unwrap_or(of_data) {
+            false => true,
+            true if of_data => chart.holds(about.at),
+            true => {
+                let at = grounds.find(t, style, about, None);
+                at.is_some_and(|p| chart.is_inside(p))
+            }
+        }
     };
-    let mut out: Vec<Option<Set>> = (0..artists.len())
-        .map(|i| text(i).filter(|t| seen(t))?.set(chart.style, &grounds))
-        .collect();
+    for i in 0..artists.len() {
+        let set = text(i)
+            .filter(|t| seen(t))
+            .and_then(|t| t.set(style, &grounds));
+        out.borrow_mut().push(set);
+    }
     let free: Vec<usize> = (0..artists.len())
         .filter(|&i| text(i).is_some_and(|t| t.at.is_none() && seen(t)))
         .collect();
     if free.is_empty() {
-        return out;
+        return out.into_inner();
     }
     let (mut in_the_way, mut points) = (Vec::new(), Vec::new());
     for artist in artists.iter().filter(|a| a.common().visible) {
@@ -649,17 +754,16 @@ pub(crate) fn places(chart: &Chart, artists: &[Box<dyn Artist>]) -> Vec<Option<S
         artist.points(chart, &mut points);
     }
     // What has words of its own is a point too, marker or not.
-    let named = free.iter().filter_map(|&i| text(i)?.about);
-    points.extend(named.filter_map(|a| grounds.find(a, None)));
+    let about = |t: &Text| grounds.find(t, style, t.about.as_ref()?, None);
+    points.extend(free.iter().filter_map(|&i| about(text(i)?)));
     // Twice, so that the first ones know of the last.
     for _ in 0..2 {
         for &i in &free {
             let Some(t) = text(i) else { continue };
-            let about = t.about.and_then(|a| grounds.find(a, None));
-            let Some(about) = about else { continue };
-            let others: Vec<Rect> = (0..out.len())
-                .filter(|&k| k != i)
-                .filter_map(|k| out[k].as_ref().map(Set::bounds))
+            let Some(about) = about(t) else { continue };
+            let others: Vec<Rect> = (out.borrow().iter().enumerate())
+                .filter(|(k, _)| *k != i)
+                .filter_map(|(_, set)| set.as_ref().map(Set::bounds))
                 .collect();
             // An arrow shows what the words are about, wherever they stand.
             let clear = 0.6 * t.font.points(chart.style.text_size, chart.style);
@@ -681,10 +785,10 @@ pub(crate) fn places(chart: &Chart, artists: &[Box<dyn Artist>]) -> Vec<Option<S
             };
             let sets = t.around(about, chart.style).into_iter().enumerate();
             let best = sets.map(|(rank, set)| (cost(rank, &set), set));
-            out[i] = best.min_by(|a, b| a.0.total_cmp(&b.0)).map(|b| b.1);
+            out.borrow_mut()[i] = best.min_by(|a, b| a.0.total_cmp(&b.0)).map(|b| b.1);
         }
     }
-    out
+    out.into_inner()
 }
 
 impl Artist for Text {
@@ -699,7 +803,8 @@ impl Artist for Text {
     fn extent(&self, axis: usize, _: Scope, extent: &mut Extent) {
         // Words do not move the limits, but there has to be a depth in a flat chart.
         if axis == 2 {
-            extent.add(self.at.or(self.about).map_or(0.0, |s| s.at[2]));
+            let spot = self.at.as_ref().or(self.about.as_ref());
+            extent.add(spot.map_or(0.0, |s| s.at[2]));
         }
     }
 
@@ -707,7 +812,8 @@ impl Artist for Text {
         let Some(set) = chart.words_of(self) else {
             return;
         };
-        let place = self.about.or(self.at).filter(|s| s.of == [Ground::Data; 2]);
+        let place = self.about.as_ref().or(self.at.as_ref());
+        let place = place.filter(|s| s.is_of_data() && self.common.transform.is_none());
         let key = place.and_then(|s| chart.place(s.at, self.common.zorder));
         // In space words are in front of everything: they would be cut where a surface goes through them.
         let key = match key {
@@ -715,9 +821,20 @@ impl Artist for Text {
             _ if chart.space.is_flat() => self.common.zorder,
             _ => f64::MAX / 4.0,
         };
+        let clip = (self.common.clipping.on == Some(true)).then_some(Clip::Rect(chart.rect));
         for shape in self.shapes(set, chart.style) {
-            marks.push(key, shape);
+            marks.push(
+                key,
+                Shape {
+                    clip: clip.clone(),
+                    ..shape
+                },
+            );
         }
+    }
+
+    fn places_itself(&self) -> bool {
+        true
     }
 
     fn sample(&self, chart: &Chart, area: Rect, out: &mut Vec<Shape>) {
@@ -741,23 +858,33 @@ impl Artist for Text {
             let (x, y) = (limits.unit(0, v[0]), limits.unit(1, v[1]));
             (x.is_finite() && y.is_finite()).then(|| Point::new(x * w, (1.0 - y) * h))
         };
-        let on_page = |s: &Spot| {
-            s.of.iter()
-                .any(|g| matches!(g, Ground::Figure | Ground::FigurePoints))
+        // What does not move with the chart asks for no room beside it.
+        let own = limits.chart;
+        let on_page = |g: &Ground| match g {
+            Ground::Figure | Ground::FigurePoints | Ground::FigurePixels => true,
+            Ground::Through(way) => !way.is_at_chart(own),
+            _ => false,
         };
-        if self.at.iter().chain(&self.about).any(on_page) {
+        let spots = self.at.iter().chain(&self.about);
+        let moved = self.common.transform.as_ref();
+        if spots.flat_map(|s| &s.of).any(on_page) || moved.is_some_and(|t| !t.is_at_chart(own)) {
             return [0.0; 4];
         }
+        let stage = Stage::of_one(limits, chart);
         let grounds = Grounds {
             data: &data,
+            through: &|way, p| stage.route_to_page(way, Some(own), &|_, _| None).apply(p),
             chart,
             page: chart,
+            dpi: stage.dpi,
         };
         let Some(set) = self.set(style, &grounds) else {
             return [0.0; 4];
         };
         if set.about.is_some_and(|p| {
-            self.about.is_some_and(|a| a.of == [Ground::Data; 2])
+            self.about.as_ref().is_some_and(Spot::is_of_data)
+                && moved.is_none()
+                && self.only_inside != Some(false)
                 && !(p.x >= -1e-6 && p.x <= w + 1e-6 && p.y >= -1e-6 && p.y <= h + 1e-6)
         }) {
             return [0.0; 4];
@@ -780,14 +907,14 @@ impl Artist for Text {
         if to.words != self.words {
             return None;
         }
-        let way = |a: Option<Spot>, b: Option<Spot>| match (a, b) {
+        let way = |a: &Option<Spot>, b: &Option<Spot>| match (a, b) {
             (Some(a), Some(b)) => a.toward(b, t).map(Some),
             (None, None) => Some(None),
             _ => None,
         };
         let mut now = if t < 0.5 { self.clone() } else { to.clone() };
-        now.at = way(self.at, to.at)?;
-        now.about = way(self.about, to.about)?;
+        now.at = way(&self.at, &to.at)?;
+        now.about = way(&self.about, &to.about)?;
         now.turn = self.turn + (to.turn - self.turn) * t;
         now.common.alpha = self.common.alpha + (to.common.alpha - self.common.alpha) * t;
         Some(Box::new(now))

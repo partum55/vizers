@@ -21,7 +21,7 @@ What is not there raises an error that says so. vizers never ignores an argument
 | `show`, `pause`, `draw`, `ion`, `ioff` | see [Windows](#windows); in a notebook, a picture |
 | `gca`, `gcf`, `sca`, `gci`, `close`, `clf`, `cla` | yes |
 | `setp`, `getp`, `get`, `findobj`, and `get_...` of charts, lines, points, areas, bars and shapes | `line.get_color()` is `"C0"` while the line follows the style: `colors.to_rgb` makes numbers of it. Points that were given no edge say that they have none |
-| `patches` | `Rectangle`, `Circle`, `Ellipse`, `Polygon`, `Wedge`, `Arc`, `RegularPolygon`; the axes follow them, which matplotlib does not do. `hatch` is there, `transform` is not |
+| `patches` | `Rectangle`, `Circle`, `Ellipse`, `Polygon`, `Wedge`, `Arc`, `RegularPolygon`; the axes follow them, which matplotlib does not do. `hatch`, `transform` |
 
 `docs/matplotlib.toml` has every public name of matplotlib with its state in vizers, and a test checks it.
 
@@ -64,7 +64,7 @@ What differs in them:
 
 | Function | Works | Not yet |
 | --- | --- | --- |
-| `streamplot` | `density`, `color` and `linewidth` as one or as a field, `cmap`, `norm`, `arrowsize`, `minlength`, `maxlength`, `start_points`, `integration_direction`, `broken_streamlines`, `num_arrows`, `arrowstyle` `-\|>`, `->` or `-`. Gives `lines`, for a colour bar | other arrow styles, `transform` |
+| `streamplot` | `density`, `color` and `linewidth` as one or as a field, `cmap`, `norm`, `arrowsize`, `minlength`, `maxlength`, `start_points`, `integration_direction`, `broken_streamlines`, `num_arrows`, `arrowstyle` `-\|>`, `->` or `-`, `transform`. Gives `lines`, for a colour bar | other arrow styles |
 | `triplot`, `tripcolor`, `tricontour`, `tricontourf` | points with or without `triangles` and `mask`, `vizers.tri.Triangulation`, `facecolors`, `shading` `flat` or `gouraud`, and what `pcolormesh` and `contour` take | the finders and smoothers of `matplotlib.tri` |
 | `psd`, `csd`, `cohere`, `specgram` | `NFFT`, `Fs`, `Fc`, `detrend`, `window`, `noverlap`, `pad_to`, `sides`, `scale_by_freq`, `mode`, `scale` | |
 | `magnitude_spectrum`, `angle_spectrum`, `phase_spectrum`, `acorr`, `xcorr` | all their own arguments | |
@@ -175,6 +175,20 @@ What differs in them:
 - On a polar axis bars start at the middle. Numbers of `r` stand where there is room between the angles.
 - Numbers at the `y` axis can't be turned.
 
+## Other coordinates
+
+`transform=` works for everything that has places, and things count for the limits where they end up.
+
+| | What is there | Not there |
+| --- | --- | --- |
+| `vizers.transforms` | `Affine2D`, `Bbox`, `TransformedBbox`, `blended_transform_factory`, `composite_transform_factory`, `ScaledTranslation`, `offset_copy`, the `BboxTransform`s, `AffineDeltaTransform`, `TransformedPath`, and classes of your own with `transform_non_affine` and `inverted` | `TransformNode` and how changes are passed on: a transform is asked anew for each picture |
+| A chart | `transData`, `transAxes`, `transScale`, `transLimits`, `get_xaxis_transform`, `get_yaxis_transform`, `bbox`, `viewLim`, and for a figure `transFigure`, `transSubfigure`, `dpi_scale_trans`, `bbox` | |
+| An artist | `get_transform`, `set_transform`, `get_window_extent`, `set_clip_path`, `set_clip_box`, `set_clip_on` | `hexbin` and `quiver` go by the axes of their chart and refuse a transform |
+| `fig.add_artist` | lines and patches on the page, behind the charts with a `zorder` below 0 | |
+| `vizers.path` | `Path` with codes, known shapes, arcs, `contains_points`, `intersects_path`, `to_polygons`, `clip_to_bbox`, `interpolated` | |
+
+`ax.transData.transform(...)` lays out the figure as it is then. matplotlib can be wrong before the first `draw`.
+
 ## Statistical charts
 
 | Function | Works | Not yet |
@@ -282,9 +296,9 @@ not tried in the programs themselves:
 
 ## What is not there yet
 
-- **Places:** `matplotlib.transforms` and `transform=` other than of words, `clip_path`, scales and projections of your own, and
+- **Places:** scales and projections of your own, and
   the maps of the earth (`aitoff`, `hammer` and their like).
-- **Shapes:** `matplotlib.path`, `PathPatch`, `FancyArrowPatch`, `FancyBboxPatch`, `ConnectionPatch`, `MarkerStyle`, `patheffects`,
+- **Shapes:** `PathPatch`, `FancyArrowPatch`, `FancyBboxPatch`, `ConnectionPatch`, `MarkerStyle`, `patheffects`,
   `offsetbox`, `sankey`.
 - **Fonts:** another than Inter.
 - **Toolkits:** `axes_grid1` and `axisartist`.

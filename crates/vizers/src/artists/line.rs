@@ -262,6 +262,10 @@ impl Artist for Line {
         self.color.is_some()
     }
 
+    fn corners(&self) -> Option<Vec<[f64; 2]>> {
+        Some(self.x.iter().zip(&self.y).map(|(x, y)| [*x, *y]).collect())
+    }
+
     fn extent(&self, axis: usize, scope: Scope, extent: &mut Extent) {
         match [Some(&self.x), Some(&self.y), self.z.as_ref()][axis] {
             Some(values) => values.iter().for_each(|&v| extent.add(v)),

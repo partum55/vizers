@@ -7,6 +7,10 @@ use crate::backend::Image;
 use crate::color::Color;
 use crate::geom::{Path, Point, Rect};
 use crate::text::Spelled;
+use crate::transform::Affine;
+
+/// Parts of a curve that are as good as straight.
+const FLAT: usize = 24;
 
 /// A page full of shapes, in points.
 #[derive(Clone, Debug, PartialEq)]
@@ -57,13 +61,17 @@ pub enum Clip {
     Rect(Rect),
     /// What is inside of a line, such as the circle of a polar chart.
     Path(Arc<Path>),
+    /// What is inside of both.
+    Both(Box<Clip>, Box<Clip>),
 }
 
 impl Clip {
-    pub fn path(&self) -> Path {
+    /// One line after the other: what is seen is inside of all of them.
+    pub fn paths(&self) -> Vec<Path> {
         match self {
-            Self::Rect(rect) => Path::rect(*rect),
-            Self::Path(path) => (**path).clone(),
+            Self::Rect(rect) => vec![Path::rect(*rect)],
+            Self::Path(path) => vec![(**path).clone()],
+            Self::Both(a, b) => [a.paths(), b.paths()].concat(),
         }
     }
 }
@@ -76,6 +84,17 @@ pub struct Picture {
     pub area: Rect,
     /// Blends neighbouring pixels where it is enlarged, in place of sharp squares.
     pub smooth: bool,
+    /// What happens to the page under it, for one that is turned or slanted.
+    pub turned: Option<Affine>,
+}
+
+impl Picture {
+    /// From the square from 0 to 1, with `y` down, to the page.
+    pub fn place(&self) -> Affine {
+        let a = self.area;
+        let straight = Affine([a.w, 0.0, 0.0, a.h, a.x, a.y]);
+        self.turned.map_or(straight, |turned| straight.then(turned))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -105,6 +124,18 @@ impl Shape {
             stroke: Some(stroke),
             ..Self::default()
         }
+    }
+
+    /// The box around it, without the width of its line.
+    pub fn bounds(&self) -> Option<Rect> {
+        if let Some(picture) = &self.picture {
+            let unit = Path::rect(Rect::new(0.0, 0.0, 1.0, 1.0));
+            let place = picture.place();
+            return unit.map(|p| place.apply([p.x, p.y]).into()).bounds();
+        }
+        let own = self.path.flat(FLAT).bounds()?;
+        let all = self.at.iter().map(|at| own.moved(at.x, at.y));
+        all.reduce(|a, b| a.union(&b))
     }
 
     /// The shape made larger about the origin of the page, then turned about it against the clock, then moved by `to`.

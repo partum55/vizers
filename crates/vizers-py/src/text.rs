@@ -10,6 +10,7 @@ use vizers::{
 
 use crate::Figure;
 use crate::convert::{Painted, align, dash, fixed, size, wrong};
+use crate::transform::{self, Transform};
 
 /// Words as the core takes them: a mistake in a formula is an error here, and not a formula that stays as it was written.
 pub struct Words(pub String);
@@ -232,6 +233,18 @@ fn set_text(a: &mut Text, key: &str, value: &Bound<'_, PyAny>) -> PyResult<bool>
                 }
             }
         }
+        "turn_in_data" => a.turn_in_data = value.extract()?,
+        "only_inside" => a.only_inside = value.extract()?,
+        "about" => {
+            let [x, y]: [f64; 2] = value.extract()?;
+            if let Some(spot) = &mut a.about {
+                spot.at = [x, y, spot.at[2]];
+            }
+        }
+        "transform" => a.common.transform = transform::transform(value)?,
+        "clip_on" | "clip_box" | "clip_path" => {
+            return transform::clipping(&mut a.common.clipping, key, value);
+        }
         "panel" => a.panel = Some(panel(value.cast::<PyDict>()?)?),
         "arrow" => a.arrow = Some(arrow(value.cast::<PyDict>()?)?),
         // That of the artist, which fades its frame and its arrow too.
@@ -262,13 +275,29 @@ enum Coordinate {
 }
 
 /// Numbers of a place, and what they mean.
-type Place = (Coordinate, Coordinate, f64, String, String);
+type Place<'py> = (Coordinate, Coordinate, f64, Meaning<'py>, Meaning<'py>);
+
+/// What a number of a place is counted in: a name of matplotlib's, or a transform of both numbers.
+#[derive(FromPyObject)]
+enum Meaning<'py> {
+    Name(String),
+    Through(PyRef<'py, Transform>),
+}
+
+impl Meaning<'_> {
+    fn ground(&self) -> PyResult<Ground> {
+        match self {
+            Self::Name(name) => Ground::parse(name).map_err(wrong),
+            Self::Through(way) => Ok(Ground::Through(way.0.shared())),
+        }
+    }
+}
 
 /// A name in a legend, and the figure, the axes and the number of the artist that it is of.
 type Named<'py> = (Words, Bound<'py, Figure>, usize, usize);
 
 impl Figure {
-    fn spot(&mut self, ax: usize, (x, y, z, of_x, of_y): Place) -> PyResult<Spot> {
+    fn spot(&mut self, ax: usize, (x, y, z, of_x, of_y): Place<'_>) -> PyResult<Spot> {
         let ax = self.axes(ax)?;
         let mut number = |c, i| match c {
             Coordinate::Number(v) => v,
@@ -276,10 +305,7 @@ impl Figure {
         };
         Ok(Spot {
             at: [number(x, 0), number(y, 1), z],
-            of: [
-                Ground::parse(&of_x).map_err(wrong)?,
-                Ground::parse(&of_y).map_err(wrong)?,
-            ],
+            of: [of_x.ground()?, of_y.ground()?],
         })
     }
 }
@@ -296,8 +322,8 @@ impl Figure {
         &mut self,
         ax: usize,
         words: Words,
-        place: Place,
-        at: Option<Place>,
+        place: Place<'_>,
+        at: Option<Place<'_>>,
         about: bool,
     ) -> PyResult<usize> {
         let place = self.spot(ax, place)?;
@@ -319,6 +345,11 @@ impl Figure {
 
     fn set_figure_text(&mut self, i: usize, key: &str, value: &Bound<'_, PyAny>) -> PyResult<()> {
         let text = self.0.texts.get_mut(i).ok_or_else(missing)?;
+        if let ("transform", Some(spot)) = (key, &mut text.at) {
+            let way = transform::transform(value)?.unwrap_or(vizers::Transform::Figure(None));
+            spot.of = [Ground::Through(way.shared()), Ground::Through(way.shared())];
+            return Ok(());
+        }
         known(set_text(text, key, value)?, key)
     }
 

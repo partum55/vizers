@@ -7,6 +7,7 @@ from ._artist import only
 from ._data import many
 from ._fields import FigureFields
 from ._text import FigureWriting
+from .transforms import Bbox
 
 
 def _edges(given):
@@ -21,15 +22,6 @@ def _over(place):
         place = place.bounds
     left, bottom, width, height = (float(v) for v in place)
     return left, 1 - bottom - height, width, height
-
-
-class Bbox(tuple):
-    """A place on the page, as parts of it: left, bottom, right and top."""
-
-    x0, y0, x1, y1 = (property(lambda self, i=i: self[i]) for i in range(4))
-    width = property(lambda self: self[2] - self[0])
-    height = property(lambda self: self[3] - self[1])
-    bounds = property(lambda self: (self[0], self[1], self.width, self.height))
 
 
 class GridSpecBase:
@@ -582,7 +574,7 @@ class Placed:
     def get_position(self, original=False):
         """Where the data is on the page, in parts of it from the left bottom corner."""
         x, y, w, h = self.figure._core.places()[self._index]
-        return Bbox((x, 1 - y - h, x + w, 1 - y))
+        return Bbox.from_extents(x, 1 - y - h, x + w, 1 - y)
 
     def set_position(self, pos, which="both"):
         """Takes the chart out of its grid, to `[left, bottom, width, height]` in parts of the figure."""
@@ -603,7 +595,7 @@ class Placed:
 
     def inset_axes(self, bounds, *, transform=None, zorder=None, projection=None, polar=False, **rest):
         """A chart over this one, at `[left, bottom, width, height]` in parts of it."""
-        if transform is not None and transform is not getattr(self, "transAxes", None):
+        if transform is not None and transform != self.transAxes:
             raise NotImplementedError("vizers takes the place of an inset in parts of the chart: leave `transform` out")
         xlim, ylim = rest.pop("xlim", None), rest.pop("ylim", None)
         index = self.figure._core.add_inset(self._index, _over(bounds))
