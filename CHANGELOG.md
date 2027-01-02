@@ -6,6 +6,22 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- `vizers.cbook`, and matplotlib's sample data if matplotlib is installed or `VIZERS_DATA_PATH` names a folder with it.
+- Several titles for a chart, frames around titles and names of axes, places of your own for names, and `fig.align_labels`,
+  `align_xlabels`, `align_ylabels` and `align_titles`.
+- The look of a grid, words that `wrap`, dashes with a `gapcolor`, markers at even distances along a line (`markevery=0.1`), half of an
+  arrow, and hollow bars and histograms.
+- Edges, hatches and links for each point, hatches in a colour of their own, and links in SVG and PDF.
+- Legends outside of the charts (`"outside right upper"`), with a shadow and a `zorder`.
+- Contours with a `locator` or as the edges of others, labels of contours at places of your own, and colour bars with small marks,
+  lines, an anchor and a look of their numbers.
+- `canvas.mpl_connect` for the pointer, keys, drawing and closing, and `ax.callbacks`. In Rust `Screen::listen` and `Event`.
+- Layout engines, `tight_layout(pad=, rect=)`, grids that change after their charts are made, and room for insets that stand
+  beside a chart.
+- Marks by rules of the calendar, such as the last working day of each month: `RRuleLocator`, and in Rust `Ticks::Rule`.
+- `SymmetricalLogLocator`, limits that give way to an aspect (`set_adjustable("datalim")`), and limits at round numbers.
+- `plt.xkcd`, `path.sketch` and `set_sketch_params`: lines as if drawn by hand. In Rust `Sketch`.
+- In space, words along an axis, errors that are limits, `axlim_clip` and `zsort`.
 - Places in other coordinates: `vizers.transforms`, `transform=` on everything that has places, `ax.transData` and its like, which
   also answer what pixel a number is at, and `fig.add_artist`.
 - `vizers.path`, and `set_clip_path`, `set_clip_box` and `set_clip_on`.
@@ -79,6 +95,9 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- `BoundaryNorm` with `ncolors` gives whole numbers, as in matplotlib.
+- The title of a chart that is narrower than its place goes on over the free room beside it, and a chart makes way for notes that
+  would begin before the page.
 - A pie with a `startangle` goes against the clock from there, as in matplotlib. Without one it starts at twelve o'clock and goes
   with the clock, as before.
 - A chart in a grid that lies over another one makes room for itself, as one at a place of its own does.
