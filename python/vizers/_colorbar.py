@@ -1,12 +1,12 @@
 """The bars that say which colour is which number."""
 
 from ._artist import ScalarMappable, only, take
-from .transforms import Bbox
 from ._data import many, numbers
 from ._text import FONT
 from .cm import ScalarMappable as Free
 from .colors import colormap_parts, norm_parts
 from .ticker import ScalarFormatter
+from .transforms import Bbox
 
 _EXTEND = {"neither": (False, False), "min": (True, False), "max": (False, True), "both": (True, True)}
 _SIDES = {"right": "vertical", "left": "vertical", "top": "horizontal", "bottom": "horizontal"}

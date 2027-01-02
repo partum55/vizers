@@ -230,6 +230,7 @@ impl Figure {
             "grid_over" => ax.grid_over = value.extract()?,
             "aspect" => ax.aspect = value.extract()?,
             "box_aspect" => ax.box_aspect = value.extract()?,
+            "anchor" => ax.anchor = value.extract()?,
             "hidden" => ax.hidden = value.extract()?,
             "face" => {
                 ax.face = match value.is_none() {
@@ -404,6 +405,9 @@ fn _vizers(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(window::run_windows, m)?)?;
     m.add_function(wrap_pyfunction!(window::closed_windows, m)?)?;
     m.add_function(wrap_pyfunction!(window::close_window, m)?)?;
+    m.add_function(wrap_pyfunction!(window::listen_to_window, m)?)?;
+    m.add_function(wrap_pyfunction!(window::play_window, m)?)?;
+    m.add_function(wrap_pyfunction!(window::window_events, m)?)?;
     m.add_function(wrap_pyfunction!(window::transition_frames, m)?)?;
     Ok(())
 }

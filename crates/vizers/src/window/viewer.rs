@@ -78,6 +78,30 @@ pub enum Act {
     Close,
 }
 
+/// Something that a person did in a window.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Event {
+    pub what: Did,
+    /// Where the pointer was, in points from the left lower corner of the page.
+    pub at: Option<(f64, f64)>,
+    /// The chart that it was in, and the values of its axes there.
+    pub on: Option<(usize, f64, f64)>,
+}
+
+/// See [`Event`].
+#[derive(Clone, Debug, PartialEq)]
+pub enum Did {
+    /// 1 is the left button, 2 the middle one and 3 the right one.
+    Press(u8),
+    Release(u8),
+    Move,
+    /// So many steps, up if they are over zero.
+    Scroll(f64),
+    /// A key by its name, such as `a`, `enter` or `ctrl+left`.
+    KeyDown(String),
+    KeyUp(String),
+}
+
 /// What was changed in one chart by looking at it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Look {
@@ -137,6 +161,8 @@ pub struct Viewer {
     picture: Option<Image>,
     help: bool,
     note: Option<String>,
+    /// What was done since it was asked for last, if anybody wants to know.
+    events: Option<Vec<Event>>,
 }
 
 impl Viewer {
@@ -163,6 +189,7 @@ impl Viewer {
             picture: None,
             help: false,
             note: None,
+            events: None,
         }
     }
 
@@ -207,6 +234,46 @@ impl Viewer {
         if (self.size, self.dpi) != (size, dpi) {
             (self.size, self.dpi) = (size, dpi);
             self.changed();
+        }
+    }
+
+    /// Keeps what is done in the window for [`take_events`](Self::take_events), or no longer.
+    pub fn listen(&mut self, on: bool) {
+        match on {
+            true => drop(self.events.get_or_insert_default()),
+            false => self.events = None,
+        }
+    }
+
+    /// What was done since this was asked last.
+    pub fn take_events(&mut self) -> Vec<Event> {
+        self.events.as_mut().map(std::mem::take).unwrap_or_default()
+    }
+
+    /// Something was done where the pointer is.
+    pub fn did(&mut self, what: Did) {
+        // Of many moves in a row only the last one matters.
+        match self.events.as_mut() {
+            None => return,
+            Some(all) if what == Did::Move && all.last().is_some_and(|e| e.what == Did::Move) => {
+                all.pop();
+            }
+            Some(_) => {}
+        }
+        let high = f64::from(self.size.1) * 72.0 / self.dpi;
+        let on = self.pointer.and_then(|p| {
+            let (chart, [true, true]) = self.hit(p)? else {
+                return None;
+            };
+            let laid = self.laid();
+            let r = laid.places[chart];
+            let (x, y) = ((p.x - r.x) / r.w, (r.bottom() - p.y) / r.h);
+            let value = |axis, unit| laid.limits[chart].value(axis, unit);
+            Some((chart, value(0, x), value(1, y)))
+        });
+        let at = self.pointer.map(|p| (p.x, high - p.y));
+        if let Some(all) = &mut self.events {
+            all.push(Event { what, at, on });
         }
     }
 

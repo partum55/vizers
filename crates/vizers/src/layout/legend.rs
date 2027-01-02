@@ -258,15 +258,20 @@ impl Block {
                 .opacity
                 .or(usual.opacity)
                 .unwrap_or(if own.is_some() { 1.0 } else { 0.85 });
+            let frame = Rect::new(at.x, at.y, self.w, self.h);
+            if let Some(shadow) = legend.shadow {
+                let [right, up] = shadow.by;
+                let under = Rect::new(frame.x + right, frame.y - up, frame.w, frame.h);
+                let color = shadow.color.map_or(style.ink, |paint| style.color(paint));
+                let color = color.fade(shadow.alpha);
+                out.push(Shape::filled(Path::rect(under), color));
+            }
             out.push(Shape {
                 stroke: edge.map(|c| Stroke {
                     round: true,
                     ..Stroke::solid(c, 1.0)
                 }),
-                ..Shape::filled(
-                    Path::rect(Rect::new(at.x, at.y, self.w, self.h)),
-                    fill.fade(opacity),
-                )
+                ..Shape::filled(Path::rect(frame), fill.fade(opacity))
             });
         }
         if let Some((line, from)) = &self.title {
@@ -324,6 +329,11 @@ impl Block {
     /// The room that it needs left of the charts, above, right of and below them, if it does not lie on them.
     pub fn sides(&self, legend: &Legend, size: f64) -> [f64; 4] {
         let (wide, high) = (self.w + 1.3 * size, self.h + 0.9 * size);
+        if let (Some(edge), None) = (legend.outside, legend.anchor) {
+            let mut sides = [0.0; 4];
+            sides[edge.index()] = if edge.is_upright() { wide } else { high };
+            return sides;
+        }
         match (legend.inside, legend.anchor) {
             (None, _) | (Some((Align::Center, Align::Left)), None) => [0.0, high, 0.0, 0.0],
             (Some((Align::Right, Align::Center)), None) => [0.0, 0.0, wide, 0.0],

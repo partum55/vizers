@@ -15,7 +15,7 @@ use super::measure::{
 use super::numbers::Tick;
 use super::{around, polar};
 use crate::artists::{self, Artist, BarPlace, Bars, Common, Edge, Line, Region, Text, Up};
-use crate::axes::{Align, Axes, Site};
+use crate::axes::{Align, Axes, Site, Spine};
 use crate::axis::Mark;
 use crate::backend::Image;
 use crate::color::{Color, Paint};
@@ -242,8 +242,11 @@ pub fn scenes(pages: &[Page], style: &Style) -> Vec<Scene> {
     (pages, laid)
         .into_par_iter()
         .map(|((figure, limits), laid)| {
-            let mut shapes: Vec<Shape> =
-                figure.pictures.iter().map(|p| pasted(p, figure)).collect();
+            let pictures = |over: bool| {
+                let some = figure.pictures.iter().filter(move |p| p.over == over);
+                some.map(|p| pasted(p, figure))
+            };
+            let mut shapes: Vec<Shape> = pictures(false).collect();
             let whole = Whole::new(figure, limits, &laid, style);
             let charts: Vec<Chart> = (0..figure.axes.len()).map(|i| whole.chart(i)).collect();
             for head in &laid.heads {
@@ -277,6 +280,7 @@ pub fn scenes(pages: &[Page], style: &Style) -> Vec<Scene> {
             sheet.on_page(|zorder| zorder >= 0.0, &mut shapes);
             artists::on_figure(&figure.texts, &sheet, &mut shapes);
             shared_bars(figure, &charts, style, &mut shapes);
+            shapes.extend(pictures(true));
             Scene {
                 width: page.w,
                 height: page.h,
@@ -637,7 +641,12 @@ impl Chart<'_> {
             r.w + m[0] + m[2] + 2.0 * pad,
             r.h + m[1] + m[3] + 2.0 * pad,
         );
-        let line = Stroke::solid(self.style.muted, 1.0);
+        let look = match &self.ax.place {
+            Site::Inset(inset) => inset.look,
+            _ => Spine::default(),
+        };
+        let color = look.color.unwrap_or(self.style.muted);
+        let line = Stroke::solid(color, look.width.unwrap_or(1.0));
         let part = of.filter(|of| of.space.is_flat() && self.space.is_flat());
         let part = part.and_then(|of| {
             let [x, y, _] = self.limits.ends;
@@ -703,6 +712,14 @@ impl Chart<'_> {
                 }
             }
         }
+        if let Some((legend, block, at)) = self.legend_inside() {
+            if let (Some(key), true) = (legend.zorder, self.space.is_flat()) {
+                let mut shapes = Vec::new();
+                block.draw(legend, self, &self.figure.axes, at, &mut shapes);
+                marks.next_layer();
+                shapes.into_iter().for_each(|shape| marks.push(key, shape));
+            }
+        }
         marks.flat.sort_by(|a, b| a.0.total_cmp(&b.0));
         out.extend(marks.flat.into_iter().map(|m| m.1));
         marks.bodies.into_shapes(out);
@@ -711,6 +728,14 @@ impl Chart<'_> {
             self.grid(out);
         }
         self.words(out);
+    }
+
+    /// The legend that is in the chart or beside it, and where its left top corner is.
+    fn legend_inside(&self) -> Option<(&Legend, legend::Block, Point)> {
+        let r = self.rect;
+        let (legend, block, at) =
+            legend::inside(self.figure, self.number?, self.style, (r.w, r.h))?;
+        Some((legend, block, Point::new(r.x + at.x, r.y + at.y)))
     }
 
     /// What a transform does here, down to points of the page.
@@ -1230,9 +1255,9 @@ impl Chart<'_> {
             let at = Point::new(r.x, r.y - m.margin[1] + m.title_high);
             block.draw(legend, self, all, at, out);
         }
-        let inside = |i| legend::inside(self.figure, i, style, (r.w, r.h));
-        if let Some((legend, block, at)) = self.number.and_then(inside) {
-            block.draw(legend, self, all, Point::new(r.x + at.x, r.y + at.y), out);
+        let over = |found: &(&Legend, _, _)| found.0.zorder.is_none() || !self.space.is_flat();
+        if let Some((legend, block, at)) = self.legend_inside().filter(over) {
+            block.draw(legend, self, all, at, out);
         }
     }
 

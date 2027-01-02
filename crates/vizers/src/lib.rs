@@ -72,7 +72,7 @@ pub use geom::{Path, Point, Rect, Step};
 pub use grid::{Gaps, GridSpec, Subfigure, Tile, tiles};
 pub use hatch::Hatch;
 pub use layout::{Chart, Extent, FaceLook, Light, Limits, MarkerLook, MarkerStyle, Marks, Place};
-pub use legend::{Handle, Legend, Sample, Spacing};
+pub use legend::{Dropped, Handle, Legend, Sample, Spacing};
 pub use light::{LightBlend, LightSource};
 pub use matrix::Matrix;
 pub use norm::{FittedNorm, Norm, Spread};
@@ -97,5 +97,5 @@ pub use triangles::Triangles;
 pub use value::Value;
 #[cfg(feature = "window")]
 pub use window::Screen;
-pub use window::{Act, Button, Key, Viewer};
+pub use window::{Act, Button, Did, Event, Key, Viewer};
 pub use written::Written;

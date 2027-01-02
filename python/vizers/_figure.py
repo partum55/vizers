@@ -7,6 +7,7 @@ from . import _charts, _layout, _table, _vizers
 from ._artist import BarContainer, Line2D, PathCollection, only, scatter_look, take
 from ._axis import Spines
 from ._data import flat, numbers, parse_format, values
+from ._events import Events
 from ._settings import rcParams
 from ._stats import _bar_errors
 
@@ -132,9 +133,29 @@ class Axes(*_charts.MIXINS):
         """`"equal"` makes circles round; a number is how long a unit of `y` is, in units of `x`."""
         if adjustable is not None:
             self.set_adjustable(adjustable)
-        if anchor not in (None, "W"):
-            raise NotImplementedError("vizers puts a chart with an aspect at the left of its room, under its title")
+        if anchor is not None:
+            self.set_anchor(anchor)
         self._set("aspect", {"equal": 1.0, "auto": None}.get(aspect, aspect))
+
+    def set_anchor(self, anchor, share=False):
+        """Where a chart with an aspect is in its room: `"C"`, `"N"`, `"NE"` and the like, or parts of it from the left and from
+        below. By itself it is at the left, under its title."""
+        if isinstance(anchor, str) and anchor not in _ANCHORS:
+            raise ValueError(f"an anchor is one of {', '.join(map(repr, _ANCHORS))}, or two numbers")
+        at = _ANCHORS[anchor] if isinstance(anchor, str) else tuple(anchor)
+        self._anchor = anchor
+        self._set("anchor", (float(at[0]), 1.0 - float(at[1])))
+
+    def get_anchor(self):
+        return getattr(self, "_anchor", "W")
+
+    def set_visible(self, b):
+        """An axes that is not visible takes up its place, and shows nothing."""
+        self._visible = bool(b)
+        self._set("hidden", not b)
+
+    def get_visible(self):
+        return getattr(self, "_visible", True)
 
     def set_facecolor(self, color):
         """What is behind the data; `None` is as the style has it, and `"none"` is nothing."""
@@ -196,6 +217,9 @@ class Page:
 
 
 # Axes by the name of their projection.
+# Parts of the room from the left and from below.
+_ANCHORS = {"C": (0.5, 0.5), "N": (0.5, 1), "S": (0.5, 0), "W": (0, 0.5), "E": (1, 0.5)}
+_ANCHORS |= {"NW": (0, 1), "NE": (1, 1), "SW": (0, 0), "SE": (1, 0)}
 _KINDS = {None: Axes, "rectilinear": Axes} | {
     name: type(cls.__name__, (cls, Axes), {"__doc__": cls.__doc__}) for name, cls in _charts.PROJECTIONS.items()
 }
@@ -236,14 +260,26 @@ class _Canvas:
         self.figure, self.manager = figure, self
 
     def draw(self):
-        """Does nothing: a figure is drawn when it is shown or written."""
+        """Tells those who want to know that the figure is drawn. That it is when it is shown or written."""
+        self.figure._events.drawn()
 
     draw_idle = draw
+
+    def mpl_connect(self, s, func):
+        """Calls `func` with an event when something happens: `"draw_event"`, `"close_event"`, and in a window the buttons, the
+        wheel and the moves of the mouse and the keys. What a function changes is shown when it is done."""
+        return self.figure._events.connect(s, func)
+
+    def mpl_disconnect(self, cid):
+        self.figure._events.disconnect(cid)
 
     def flush_events(self):
         from .pyplot import pause
 
         pause(0.0)
+
+    def get_renderer(self):
+        """Nothing that could be asked: places are the same without one."""
 
     def get_width_height(self):
         return tuple(round(v * self.figure.dpi) for v in self.figure.get_size_inches())
@@ -267,7 +303,7 @@ class _Canvas:
     def __getattr__(self, name):
         if name.startswith("_"):
             raise AttributeError(name)
-        raise NotImplementedError(f"vizers has no canvas.{name}: its window keeps its keys and clicks to itself")
+        raise NotImplementedError(f"vizers has no canvas.{name}: it is no widget of another toolkit")
 
 
 class Figure(*_charts.FIGURE_MIXINS):
@@ -278,6 +314,7 @@ class Figure(*_charts.FIGURE_MIXINS):
         self._made = rcParams._core.copy()
         self._core, self._root = _vizers.Figure(self._made, style), self
         self._charts, self._parts, self._page = [], [], Page(self)
+        self._events = Events(self)
         self._animation = None  # the last one that was made of it, which its window plays
         if figsize is not None:
             self._core.set("size", tuple(float(v) for v in figsize))
@@ -417,6 +454,7 @@ class Figure(*_charts.FIGURE_MIXINS):
         suffix = pathlib.PurePath(fname).suffix if named else ""
         kind = (format or suffix.lstrip(".") or rcParams["savefig.format"]).lower()
         dpi = rcParams["savefig.dpi"] if dpi is None else dpi
+        self._events.drawn()
         data = self._core.file(
             kind,
             None if dpi == "figure" else float(dpi),
@@ -432,6 +470,7 @@ class Figure(*_charts.FIGURE_MIXINS):
         (path if suffix else path.with_name(f"{path.name}.{kind}")).write_bytes(data)
 
     def _repr_png_(self):
+        self._events.drawn()
         # Notebooks are light or dark, so the figure brings its own slide.
         return self._core.file("png", background="paper")
 

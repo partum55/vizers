@@ -8,6 +8,7 @@ from . import _moments, ticker
 from ._artist import only, take
 from ._data import many, number, numbers, values
 from ._text import Words
+from .cbook import CallbackRegistry
 
 # What can be asked of the lines behind a chart.
 _LINES = {"color": "color", "alpha": "alpha", "linewidth": "width", "linestyle": "dash"}
@@ -369,6 +370,26 @@ class Spine:
         self._put("at", (kind, number(at)))
         self._put("shown", True)
 
+    def set_bounds(self, low=None, high=None):
+        """Where the line begins and ends, as values of its axis. Without a number an end is where the axis ends."""
+        if high is None and low is not None and many(low):
+            low, high = low
+        for name in self._names:
+            axis = 1 if name in ("left", "right") else 0
+            if name not in _SIDES:
+                raise NotImplementedError("the line around a polar chart has no ends")
+            ends = self._axes.get_ylim() if axis else self._axes.get_xlim()
+            (low_, high_), one = ends, Spine(self._axes, [name])
+            one._put(
+                "bounds", (float(low_ if low is None else number(low)), float(high_ if high is None else number(high)))
+            )
+            one._put("shown", True)
+            self._axes.__dict__.setdefault("_bounds", {})[name] = (low, high)
+
+    def get_bounds(self):
+        """The ends that were asked for, or `None`."""
+        return self._axes.__dict__.get("_bounds", {}).get(self._names[0])
+
     def set(self, **given):
         for key, value in given.items():
             setter = getattr(self, f"set_{key}", None)
@@ -506,6 +527,7 @@ class Scaled:
         for v in (low, high):
             self._dated(axis, v)
         self._axis(axis, "limits", tuple(None if v is None else number(v) for v in (low, high)))
+        self._tell_limits()
         return self.figure._core.limits(self._index, axis)
 
     def set_xlim(self, left=None, right=None, *, xmin=None, xmax=None, auto=False, emit=True):
@@ -519,6 +541,24 @@ class Scaled:
 
     def get_ylim(self):
         return self.figure._core.limits(self._index, 1)
+
+    @property
+    def callbacks(self):
+        """Functions for `"xlim_changed"` and `"ylim_changed"`: `ax.callbacks.connect("ylim_changed", f)`. Limits that follow the
+        data are looked at when the figure is drawn."""
+        if not hasattr(self, "_callbacks"):
+            self._callbacks = CallbackRegistry([f"{name}lim_changed" for name in "xyz"] + ["units"])
+            self._ends = [self.get_xlim(), self.get_ylim()]
+        return self._callbacks
+
+    def _tell_limits(self):
+        """Calls those that want to know of other limits."""
+        if not hasattr(self, "_callbacks"):
+            return
+        for i, now in enumerate((self.get_xlim(), self.get_ylim())):
+            if now != self._ends[i]:
+                self._ends[i] = now
+                self._callbacks.process(f"{'xy'[i]}lim_changed", self)
 
     def _bound(self, i, lower, upper):
         if upper is None and lower is not None and many(lower):
@@ -885,20 +925,23 @@ class Scaled:
     def get_yaxis(self):
         return self.yaxis
 
-    def _twin(self, own):
+    def _twin(self, own, delta_zorder=None):
         twin = self.figure._new_axes(self.figure._core.twin(self._index, own), None, None, None, None, {})
         twin._of_chart = self
+        if delta_zorder is not None:
+            twin.set_zorder(self.get_zorder() + delta_zorder)
         return twin
 
-    def twinx(self, axes_class=None, **given):
-        """Another chart over this one with the same `x`, and a `y` of its own at the right."""
-        twin = self._twin(1)
+    def twinx(self, axes_class=None, *, delta_zorder=None, **given):
+        """Another chart over this one with the same `x`, and a `y` of its own at the right. With `delta_zorder` below zero it
+        is drawn under this one."""
+        twin = self._twin(1, delta_zorder)
         twin.set(**given)
         return twin
 
-    def twiny(self, axes_class=None, **given):
+    def twiny(self, axes_class=None, *, delta_zorder=None, **given):
         """Another chart over this one with the same `y`, and an `x` of its own above."""
-        twin = self._twin(0)
+        twin = self._twin(0, delta_zorder)
         twin.set(**given)
         return twin
 

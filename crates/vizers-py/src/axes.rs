@@ -343,6 +343,7 @@ fn edge(edge: &mut Spine, key: &str, value: &Bound<'_, PyAny>) -> PyResult<()> {
             });
         }
         "width" => edge.width = Some(size(value)?),
+        "bounds" => edge.bounds = value.extract()?,
         "at" => {
             let (name, at): (String, f64) = value.extract()?;
             edge.at = match name.as_str() {

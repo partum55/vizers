@@ -15,7 +15,7 @@ use winit::keyboard::{Key as Pressed, ModifiersState, NamedKey};
 use winit::platform::pump_events::EventLoopExtPumpEvents;
 use winit::window::{CursorIcon, Fullscreen, Window, WindowId};
 
-use super::viewer::{Act, Button, Key, Viewer};
+use super::viewer::{Act, Button, Did, Event, Key, Viewer};
 use crate::animation::{Animation, Frame, Transition};
 use crate::error::{Error, Result};
 use crate::figure::{Figure, Output};
@@ -172,6 +172,37 @@ impl Screen {
         std::mem::take(&mut self.app.closed)
     }
 
+    /// Keeps what is done in an open window, or no longer.
+    pub fn listen(&mut self, number: usize, on: bool) {
+        let wanted = self
+            .app
+            .wanted
+            .iter_mut()
+            .map(|w| (w.number, &mut w.viewer));
+        let open = self.app.open.iter_mut().map(|o| (o.number, &mut o.viewer));
+        for (_, viewer) in wanted.chain(open).filter(|w| w.0 == number) {
+            viewer.listen(on);
+        }
+    }
+
+    /// What was done since this was asked last in the windows that are listened to, each with the number of its window.
+    pub fn take_events(&mut self) -> Vec<(usize, Event)> {
+        let open = self.app.open.iter_mut();
+        let all = open.flat_map(|o| {
+            let number = o.number;
+            o.viewer.take_events().into_iter().map(move |e| (number, e))
+        });
+        all.collect()
+    }
+
+    /// Stops what plays in a window, or lets it go on.
+    pub fn play(&mut self, number: usize, on: bool) {
+        for open in self.app.open.iter_mut().filter(|o| o.number == number) {
+            open.viewer.play(on);
+            open.window.request_redraw();
+        }
+    }
+
     /// The figure of an open window as it is looked at now.
     pub fn figure(&self, number: usize) -> Option<Figure> {
         let open = self.app.open.iter().find(|o| o.number == number)?;
@@ -249,6 +280,26 @@ impl Open {
     }
 }
 
+/// The name that matplotlib has for a key.
+fn name(key: &Pressed, keys: ModifiersState) -> Option<String> {
+    let name = match key {
+        Pressed::Character(c) => c.to_string(),
+        Pressed::Named(NamedKey::Space) => " ".into(),
+        Pressed::Named(named) => {
+            let name = format!("{named:?}").to_lowercase();
+            name.strip_prefix("arrow").unwrap_or(&name).to_owned()
+        }
+        _ => return None,
+    };
+    let held = [
+        ("control", "ctrl+", keys.control_key()),
+        ("alt", "alt+", keys.alt_key()),
+        ("super", "super+", keys.super_key()),
+    ];
+    let held = held.into_iter().filter(|(own, _, on)| *on && *own != name);
+    Some(held.map(|h| h.1).chain([name.as_str()]).collect())
+}
+
 /// What a key means here.
 fn meaning(key: &Pressed, keys: ModifiersState) -> Option<Key> {
     if keys.control_key() || keys.super_key() {
@@ -292,15 +343,27 @@ impl ApplicationHandler for App {
             WindowEvent::CursorMoved { position, .. } => {
                 let PhysicalPosition { x, y } = position;
                 viewer.pointer_moved(x, y);
+                viewer.did(Did::Move);
             }
             WindowEvent::CursorLeft { .. } => viewer.pointer_left(),
             WindowEvent::MouseInput { state, button, .. } => {
+                let down = state == ElementState::Pressed;
+                let number = match button {
+                    MouseButton::Left => 1,
+                    MouseButton::Middle => 2,
+                    MouseButton::Right => 3,
+                    _ => return,
+                };
+                viewer.did(if down {
+                    Did::Press(number)
+                } else {
+                    Did::Release(number)
+                });
                 let button = match button {
                     MouseButton::Left => Button::Left,
                     MouseButton::Right => Button::Right,
                     _ => return,
                 };
-                let down = state == ElementState::Pressed;
                 match down {
                     true => viewer.pressed(button),
                     false => viewer.released(),
@@ -311,11 +374,24 @@ impl ApplicationHandler for App {
                     _ => CursorIcon::Default,
                 });
             }
-            WindowEvent::MouseWheel { delta, .. } => viewer.scrolled(match delta {
-                MouseScrollDelta::LineDelta(_, y) => f64::from(y),
-                MouseScrollDelta::PixelDelta(p) => p.y / 50.0,
-            }),
-            WindowEvent::KeyboardInput { event, .. } if event.state.is_pressed() => {
+            WindowEvent::MouseWheel { delta, .. } => {
+                let steps = match delta {
+                    MouseScrollDelta::LineDelta(_, y) => f64::from(y),
+                    MouseScrollDelta::PixelDelta(p) => p.y / 50.0,
+                };
+                viewer.did(Did::Scroll(steps));
+                viewer.scrolled(steps);
+            }
+            WindowEvent::KeyboardInput { event, .. } if !event.state.is_pressed() => {
+                if let Some(name) = name(&event.logical_key, keys) {
+                    viewer.did(Did::KeyUp(name));
+                }
+                return;
+            }
+            WindowEvent::KeyboardInput { event, .. } => {
+                if let Some(name) = name(&event.logical_key, keys) {
+                    viewer.did(Did::KeyDown(name));
+                }
                 let Some(key) = meaning(&event.logical_key, keys) else {
                     return;
                 };

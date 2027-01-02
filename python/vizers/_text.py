@@ -251,7 +251,7 @@ _LEGEND = {
 
 
 # What is so by itself: to ask for it is no mistake.
-_USUAL = {"shadow": False, "numpoints": 1, "scatterpoints": 1, "markerscale": 1, "mode": None, "draggable": False}
+_USUAL = {"numpoints": 1, "scatterpoints": 1, "markerscale": 1, "mode": None, "draggable": False}
 
 
 class _Frame:
@@ -303,6 +303,13 @@ class Legend:
         if transform is not None:
             raise NotImplementedError("the place of a legend is in parts of the chart")
         self._again(bbox_to_anchor=bbox)
+
+    def set_zorder(self, level):
+        """Where a legend that is in its chart is among the lines and shapes there. It is over all of them by itself."""
+        self._again(zorder=level)
+
+    def set_shadow(self, shadow):
+        self._again(shadow=shadow)
 
     def set_frame_on(self, b):
         self._again(frameon=bool(b))
@@ -358,13 +365,29 @@ def _set_legend(figure, index, artists, args, given):
     loc = given.pop("loc", None)
     if loc is None and "bbox_to_anchor" not in given and index is not None:
         loc = rcParams["legend.loc"]
-    if isinstance(loc, str):
-        loc = loc.removeprefix("outside ")  # a legend of the figure always has room of its own
+    shadow, zorder = given.pop("shadow", None), given.pop("zorder", None)
+    side = None
+    if isinstance(loc, str) and loc.startswith("outside "):
+        if index is not None:
+            raise ValueError("only a legend of the figure is 'outside': beside a chart it stands with bbox_to_anchor")
+        loc = loc.removeprefix("outside ")
+        side, _, other = loc.partition(" ")
+        if side in ("left", "right"):  # beside the charts, and then how high
+            loc = f"{other or 'center'} {side}"
     given.pop("bbox_transform", None) if given.get("bbox_to_anchor") is None else None
     prop = given.pop("prop", None) or {}
     given.pop("fancybox", None)  # the corners of its frame are the style's
     given = {k: v for k, v in given.items() if k not in _USUAL or v != _USUAL[k]}
     options = take("legend", given, _LEGEND) | take("prop", prop, FONT)
+    if side in ("left", "right", "upper", "lower"):
+        options["outside"] = side
+    if zorder is not None:
+        options["zorder"] = float(zorder)
+    if shadow:
+        look = dict(shadow) if isinstance(shadow, dict) else {}
+        by = (look.pop("ox"), look.pop("oy")) if {"ox", "oy"} <= look.keys() else None
+        found = take("shadow", look, {"color": "color", "facecolor": "color", "alpha": "alpha"})
+        options["shadow"] = (found.get("color"), found.get("alpha"), by)
     if "anchor" in options:
         options["anchor"] = [float(v) for v in options["anchor"]]
         loc = "upper left" if loc in (None, "best", 0) else loc

@@ -130,6 +130,8 @@ pub struct Shadow {
     /// From 0 for the colour of the wedge to 1 for black.
     pub dark: f64,
     pub alpha: f64,
+    /// A line around it: its colour and its width in points.
+    pub edge: Option<(Color, f64)>,
 }
 
 impl Default for Shadow {
@@ -138,6 +140,7 @@ impl Default for Shadow {
             by: [-0.02, -0.02],
             dark: 0.7,
             alpha: 0.5,
+            edge: None,
         }
     }
 }
@@ -462,7 +465,14 @@ impl Artist for Wedge {
             let Color { r, g, b, a } = color;
             let (r, g, b) = (dark(r), dark(g), dark(b));
             let shade = Color { r, g, b, a }.fade(shadow.alpha);
-            marks.push(key - 0.1, Shape::filled(self.outline(there), shade));
+            let edge = shadow
+                .edge
+                .map(|(c, w)| Stroke::solid(c.fade(shadow.alpha), w));
+            let under = Shape {
+                stroke: edge,
+                ..Shape::filled(self.outline(there), shade)
+            };
+            marks.push(key - 0.1, under);
         }
         let hatch = self.hatch.as_ref();
         marks.area(

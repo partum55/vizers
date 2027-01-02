@@ -2,7 +2,7 @@ use std::path::Path as FilePath;
 use std::sync::Arc;
 
 use crate::artists::{SharedBar, Text};
-use crate::axes::{Align, Axes, Cell, Inset, Over, Places, Site};
+use crate::axes::{Align, Axes, Cell, Inset, Over, Places, Site, Spine};
 use crate::axis::{Axis, AxisSide, Mark};
 use crate::backend::{About, FileFormat, Image};
 use crate::color::Color;
@@ -97,6 +97,8 @@ pub struct Pasted {
     pub at: [f64; 2],
     /// How much of it is seen, from 0 to 1.
     pub alpha: f64,
+    /// Whether it is over the charts, and not behind them.
+    pub over: bool,
 }
 
 /// A page with one or more charts.
@@ -217,6 +219,7 @@ impl Figure {
             image: Arc::new(image),
             at: [x, y],
             alpha: 1.0,
+            over: false,
         });
         let last = self.pictures.len() - 1;
         &mut self.pictures[last]
@@ -244,6 +247,7 @@ impl Figure {
             of,
             rect,
             marked: false,
+            look: Spine::default(),
         }));
         ax.panel = panel;
         Ok(ax)

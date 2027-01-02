@@ -150,6 +150,15 @@ pub fn boxes(
         "mean_edge" => drop(set_markers(&mut a.mean_markers, "marker_edge", value)?),
         "median_color" => a.median_color = Some(value.extract::<Painted>()?.0),
         "outlier_color" => a.outlier_color = Some(value.extract::<Painted>()?.0),
+        "edge_dash" => a.edge_dash = dash(value)?,
+        "one_hollow" => a.hollow.push(value.extract()?),
+        "one_marker" => {
+            let (i, kind): (usize, Bound<'_, PyAny>) = value.extract()?;
+            a.own_markers.push((i, marker(&kind)?));
+        }
+        "outlier_fill" => drop(set_markers(&mut a.markers, "marker_fill", value)?),
+        "outlier_edge" => drop(set_markers(&mut a.markers, "marker_edge", value)?),
+        "outlier_edge_width" => drop(set_markers(&mut a.markers, "marker_edge_width", value)?),
         "median_width" => a.median_width = Some(size(value)?),
         "marker" => a.marker = Some(marker(value)?),
         "size" => a.marker_size = Some(size(value)?),
@@ -549,9 +558,15 @@ impl Figure {
                 "hatches" => pie.hatches = hatches(&value)?,
                 "turned" => pie.turned = value.extract()?,
                 "shadow" => {
-                    let [x, y, dark, alpha]: [f64; 4] = value.extract()?;
-                    let by = [x, y];
-                    pie.shadow = Some(Shadow { by, dark, alpha });
+                    type Given<'a> = ([f64; 4], Option<Bound<'a, PyAny>>, f64);
+                    let ([x, y, dark, alpha], edge, width): Given = value.extract()?;
+                    let edge = edge.map(|e| fixed(&e)).transpose()?;
+                    pie.shadow = Some(Shadow {
+                        by: [x, y],
+                        dark,
+                        alpha,
+                        edge: edge.map(|e| (e, width)),
+                    });
                 }
                 "share_distance" => pie.share_distance = value.extract()?,
                 key => {
@@ -563,6 +578,18 @@ impl Figure {
         let ax = self.axes(ax)?;
         let wedges = ax.pie(pie).map_err(wrong)?;
         Ok(wedges.start)
+    }
+
+    /// Where each box stands, and half of the width of the box, of its median and of the ends of its whiskers.
+    fn box_spans(&mut self, ax: usize, artist: usize) -> PyResult<Vec<[f64; 4]>> {
+        let style = self.0.style.clone();
+        let boxes = self.axes(ax)?.artist::<Boxes>(artist);
+        let boxes = boxes.ok_or_else(|| PyIndexError::new_err("this is no box plot"))?;
+        let of = |i: usize| {
+            let [half, waist, cap] = boxes.spans(i, &style);
+            [boxes.at[i], half, waist, cap]
+        };
+        Ok((0..boxes.at.len()).map(of).collect())
     }
 
     /// What a box plot found in each group, by matplotlib's names.

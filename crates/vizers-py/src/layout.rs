@@ -82,9 +82,25 @@ impl Figure {
     }
 
     /// Frames the part of the chart under it that an inset shows.
-    fn mark_inset(&mut self, ax: usize, marked: bool) -> PyResult<()> {
+    #[pyo3(signature = (ax, marked, color=None, alpha=None, width=None))]
+    fn mark_inset(
+        &mut self,
+        ax: usize,
+        marked: bool,
+        color: Option<Bound<'_, PyAny>>,
+        alpha: Option<f64>,
+        width: Option<f64>,
+    ) -> PyResult<()> {
+        let muted = self.0.style.muted;
+        let color = color.map(|c| fixed(&c)).transpose()?;
+        let color = match alpha {
+            Some(alpha) => Some(color.unwrap_or(muted).fade(alpha)),
+            None => color,
+        };
         match &mut self.axes(ax)?.place {
-            Site::Inset(Inset { marked: m, .. }) => *m = marked,
+            Site::Inset(Inset {
+                marked: m, look, ..
+            }) => (*m, look.color, look.width) = (marked, color, width),
             _ => return Err(PyValueError::new_err("this chart lies over no other")),
         }
         Ok(())

@@ -562,7 +562,14 @@ impl Text {
 
     /// How wide and high it is, with its panel.
     pub(crate) fn size(&self, style: &Style) -> (f64, f64) {
-        let set = self.set_at(style, Point::default(), None, Across::Left, Up::Baseline, 0.0);
+        let set = self.set_at(
+            style,
+            Point::default(),
+            None,
+            Across::Left,
+            Up::Baseline,
+            0.0,
+        );
         let b = set.bounds();
         (b.w, b.h)
     }

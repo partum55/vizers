@@ -3,7 +3,7 @@
 import sys
 
 from . import _vizers
-from ._artist import only
+from ._artist import only, take
 from ._data import many
 from ._fields import FigureFields
 from ._text import FigureWriting
@@ -552,6 +552,11 @@ class SubFigure(FigureWriting, FigureFields, Layout):
     def get_figure(self, root=None):
         return self._root
 
+    @property
+    def canvas(self):
+        """That of the whole figure."""
+        return self._root.canvas
+
 
 # --------------------------------------------------------------------------------------------------------- the charts
 
@@ -593,14 +598,28 @@ class Placed:
         if self in charts:
             charts.remove(self)
 
-    def inset_axes(self, bounds, *, transform=None, zorder=None, projection=None, polar=False, **rest):
+    def inset_axes(
+        self,
+        bounds,
+        *,
+        transform=None,
+        zorder=None,
+        projection=None,
+        polar=False,
+        sharex=None,
+        sharey=None,
+        label=None,
+        **rest,
+    ):
         """A chart over this one, at `[left, bottom, width, height]` in parts of it."""
         if transform is not None and transform != self.transAxes:
             raise NotImplementedError("vizers takes the place of an inset in parts of the chart: leave `transform` out")
         xlim, ylim = rest.pop("xlim", None), rest.pop("ylim", None)
         index = self.figure._core.add_inset(self._index, _over(bounds))
-        inset = self.figure._new_axes(index, "polar" if polar else projection, None, None, None, rest)
+        inset = self.figure._new_axes(index, "polar" if polar else projection, sharex, sharey, label, rest)
         inset._over = self
+        if zorder is not None:
+            inset.set_zorder(self.get_zorder() + zorder)
         if xlim is not None:
             inset.set_xlim(*xlim)
         if ylim is not None:
@@ -609,10 +628,10 @@ class Placed:
 
     def indicate_inset_zoom(self, inset_ax, **rest):
         """Frames the part of this chart that an inset shows, and joins the two."""
-        only("indicate_inset_zoom", [k for k in rest if k not in ("edgecolor", "alpha")])
+        look = take("indicate_inset_zoom", rest, {"edgecolor": "color", "alpha": "alpha", "linewidth": "width"})
         if getattr(inset_ax, "_over", None) is not self:
             raise ValueError("this is not an inset of this chart")
-        self.figure._core.mark_inset(inset_ax._index, True)
+        self.figure._core.mark_inset(inset_ax._index, True, **look)
 
 
 MIXINS = [Placed]

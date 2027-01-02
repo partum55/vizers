@@ -7,4 +7,4 @@ mod viewer;
 
 #[cfg(feature = "window")]
 pub use screen::Screen;
-pub use viewer::{Act, Button, Key, Viewer};
+pub use viewer::{Act, Button, Did, Event, Key, Viewer};

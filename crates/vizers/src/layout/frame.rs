@@ -123,7 +123,7 @@ impl Chart<'_> {
                 1.0
             };
             let line = Stroke::solid(color, look.width.unwrap_or(usual_width));
-            if side && look.at == crate::axes::EdgeAt::Side {
+            if side && look.at == crate::axes::EdgeAt::Side && look.bounds.is_none() {
                 out.push((2.5, Shape::stroked(self.edge_line(edge), line.clone())));
             }
             let mut path = self.edge_line(edge);
@@ -141,6 +141,18 @@ impl Chart<'_> {
                         }
                     });
                 }
+            }
+            if let Some((from, to)) = look.bounds {
+                let r = self.rect;
+                let ends = [from, to].map(|v| self.limits.unit(axis, v));
+                let first = path.bounds().unwrap_or(r);
+                path = if axis == 0 {
+                    let at = |u: f64| Point::new(r.x + u * r.w, first.y);
+                    Path::segment(at(ends[0]), at(ends[1]))
+                } else {
+                    let at = |u: f64| Point::new(first.x, r.bottom() - u * r.h);
+                    Path::segment(at(ends[0]), at(ends[1]))
+                };
             }
             out.push((1.5, Shape::stroked(path, line)));
         }

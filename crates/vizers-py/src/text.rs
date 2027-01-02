@@ -4,8 +4,8 @@ use pyo3::exceptions::{PyIndexError, PyNotImplementedError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use vizers::{
-    Across, Align, Arrow, Artist, Axes, Body, Font, FontSize, Ground, Handle, Legend, Panel,
-    Sample, Spot, Text, Title, TitleLook, Up, View, Way, Weight,
+    Across, Align, Arrow, Artist, Axes, Body, Dropped, Edge, Font, FontSize, Ground, Handle,
+    Legend, Panel, Sample, Spot, Text, Title, TitleLook, Up, View, Way, Weight,
 };
 
 use crate::Figure;
@@ -564,6 +564,26 @@ impl Figure {
                 "rows" => legend.spacing.rows = value.extract()?,
                 "column_gap" => legend.spacing.columns = value.extract()?,
                 "sample" => legend.spacing.sample = value.extract()?,
+                "outside" => {
+                    legend.outside = Some(match value.extract::<String>()?.as_str() {
+                        "left" => Edge::Left,
+                        "right" => Edge::Right,
+                        "upper" => Edge::Above,
+                        _ => Edge::Below,
+                    });
+                }
+                "shadow" => {
+                    let usual = Dropped::default();
+                    let (color, alpha, by): (Option<Painted>, Option<f64>, Option<[f64; 2]>) =
+                        value.extract()?;
+                    let color = color.map(|c| c.0);
+                    legend.shadow = Some(Dropped {
+                        color,
+                        alpha: alpha.unwrap_or(usual.alpha),
+                        by: by.unwrap_or(usual.by),
+                    });
+                }
+                "zorder" => legend.zorder = value.extract()?,
                 "sample_high" => legend.spacing.high = value.extract()?,
                 "beside" => legend.spacing.beside = value.extract()?,
                 "around" => legend.spacing.around = value.extract()?,

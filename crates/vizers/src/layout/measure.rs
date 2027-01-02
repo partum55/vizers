@@ -1462,8 +1462,9 @@ pub fn arrange(pages: &[Page], style: &Style, area: Rect) -> Vec<Laid> {
             let base = figure.base(i);
             // At the left, where the title is.
             let (w, h) = shape(rect, &figure.axes[base], &limits[base]);
-            let down = (rect.h - h) / 2.0;
-            *rect = Rect::new(rect.x, rect.y + down, w, h);
+            let [x, y] = figure.axes[base].anchor.unwrap_or([0.0, 0.5]);
+            let (right, down) = (x * (rect.w - w), y * (rect.h - h));
+            *rect = Rect::new(rect.x + right, rect.y + down, w, h);
             m.title_top += down;
         }
     }

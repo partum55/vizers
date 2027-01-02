@@ -54,6 +54,9 @@ pub struct Axes {
     pub place: Site,
     /// The [`Subfigure`](crate::Subfigure) that it is in, or `None` for the figure itself.
     pub panel: Option<usize>,
+    /// Where a chart that has an aspect or a shape of its own is in its room: 0 is left and above, 1 right and below. `None` is
+    /// at the left, under its title, and in the middle from above to below.
+    pub anchor: Option<[f64; 2]>,
     /// Takes up its place, and shows nothing.
     pub hidden: bool,
     /// What is behind the data: nothing, unless the chart lies over another one.
@@ -91,7 +94,7 @@ pub struct TitleLook {
 }
 
 /// One of the lines around a chart. The numbers of an axis go with the line at their side.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Spine {
     /// Whether it is drawn; `None` leaves it to the style, which has one line under the chart at most.
     pub shown: Option<bool>,
@@ -99,6 +102,8 @@ pub struct Spine {
     /// In points.
     pub width: Option<f64>,
     pub at: EdgeAt,
+    /// Where it begins and ends, as values of its axis. `None` goes along the whole side.
+    pub bounds: Option<(f64, f64)>,
 }
 
 /// Where a line around a chart is.
@@ -157,6 +162,8 @@ pub struct Inset {
     pub rect: Rect,
     /// Frames the part of the other one that this shows, and joins the two by lines.
     pub marked: bool,
+    /// The look of these lines; only colour and width matter.
+    pub look: Spine,
 }
 
 /// A part of the page: where it begins and ends, from 0 to 1, from the top and from the left. Charts that begin or end at the

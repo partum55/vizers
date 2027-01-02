@@ -1,8 +1,8 @@
 //! What a legend says and where it is. How it is laid out is in `layout/legend.rs`.
 
-use crate::artists::Artist;
+use crate::artists::{Artist, Edge};
 use crate::axes::Corner;
-use crate::color::Color;
+use crate::color::{Color, Paint};
 use crate::font::Font;
 
 /// The names of the series.
@@ -13,6 +13,9 @@ pub struct Legend {
     /// Where that corner of the legend goes, in parts of the chart: across and up from its left lower corner. Beyond 0 and 1
     /// it is outside, and has room made for it.
     pub anchor: Option<[f64; 2]>,
+    /// In a legend of a whole figure, the side where it has room of its own. Without one it has that above the charts, and
+    /// beside them if `inside` is the middle of a side.
+    pub outside: Option<Edge>,
     /// In how many columns the names stand; by itself one inside a chart, and as many as fit above it.
     pub columns: Option<usize>,
     /// What is named, and how. `None` is everything that has a name.
@@ -29,7 +32,31 @@ pub struct Legend {
     pub edge: Option<Color>,
     /// Whether it has neither.
     pub bare: bool,
+    /// What its frame throws on the chart.
+    pub shadow: Option<Dropped>,
+    /// Where it is among the artists of its chart, if it is inside: over those with less. `None` is over all.
+    pub zorder: Option<f64>,
     pub spacing: Spacing,
+}
+
+/// The shadow of a frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Dropped {
+    pub color: Option<Paint>,
+    /// How dense it is, from 0 to 1.
+    pub alpha: f64,
+    /// Points that it is moved by, to the right and up.
+    pub by: [f64; 2],
+}
+
+impl Default for Dropped {
+    fn default() -> Self {
+        Self {
+            color: None,
+            alpha: 0.25,
+            by: [1.5, -1.5],
+        }
+    }
 }
 
 /// Lengths in a legend, in sizes of its text. What is `None` is as the style has it.

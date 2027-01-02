@@ -8,7 +8,7 @@ use crate::hatch::Hatch;
 use crate::layout::{Chart, Extent, MarkerStyle, Marks};
 use crate::scene::{Shape, Stroke};
 use crate::stat::{BoxRule, BoxStats, Whiskers};
-use crate::style::{Dash, Marker};
+use crate::style::{Dash, Marker, Style};
 
 /// Box plots, one for each group of values: a box over the middle half with a line at the median, whiskers, and points for
 /// what is beyond them.
@@ -34,10 +34,13 @@ pub struct Boxes {
     /// The colours of a line around the body, one for all or one for each; empty for none.
     pub edges: Vec<Option<Color>>,
     pub edge_width: Option<f64>,
+    pub edge_dash: Dash,
     /// Whether the boxes lie.
     pub sideways: bool,
     /// Whether the boxes are full, and not outlines.
     pub filled: bool,
+    /// The numbers of boxes that are outlines where the others are full.
+    pub hollow: Vec<usize>,
     /// Whether the boxes are narrower about the median, as far as it is uncertain.
     pub notch: bool,
     /// Whether the whiskers end in a short line.
@@ -72,6 +75,9 @@ pub struct Boxes {
     /// Of the outliers.
     pub marker: Option<Marker>,
     pub marker_size: Option<f64>,
+    pub markers: MarkerStyle,
+    /// Of the outliers of single boxes.
+    pub own_markers: Vec<(usize, Marker)>,
     pub common: Common,
 }
 
@@ -243,6 +249,14 @@ impl Boxes {
         self
     }
 
+    /// Half of the width of box `i`, of its median and of the lines at the ends of its whiskers, in units of the axis.
+    pub fn spans(&self, i: usize, style: &Style) -> [f64; 3] {
+        let half = pick(&self.width, i).unwrap_or(style.bar_width * self.row().step()) / 2.0;
+        let waist = if self.notch { half / 2.0 } else { half };
+        let cap = pick(&self.cap_width, i).map_or(half / 2.0, |w| w / 2.0);
+        [half, waist, cap]
+    }
+
     fn row(&self) -> Row<'_> {
         Row {
             at: &self.at,
@@ -274,6 +288,10 @@ impl Axes {
             medians: Vec::new(),
             notches: Vec::new(),
             own: Vec::new(),
+            edge_dash: Dash::Solid,
+            hollow: Vec::new(),
+            markers: MarkerStyle::default(),
+            own_markers: Vec::new(),
             at: (1..=groups.len()).map(|i| i as f64).collect(),
             names: Vec::new(),
             ticks: true,
@@ -365,8 +383,8 @@ impl Artist for Boxes {
             let paint = pick(&self.colors, i);
             let area = chart.area_color(paint, &self.common);
             let line = Stroke::solid(chart.color(paint, &self.common), width);
-            let half = pick(&self.width, i).unwrap_or(chart.style.bar_width * row.step()) / 2.0;
-            let at = self.at[i];
+            let (at, [half, waist, cap]) = (self.at[i], self.spans(i, chart.style));
+            let filled = self.filled && !self.hollow.contains(&i);
             let clip = chart.clip(
                 [(-half, s.whisker_low), (half, s.whisker_high)]
                     .into_iter()
@@ -396,7 +414,6 @@ impl Artist for Boxes {
 
             let stroke =
                 |part: BoxPart, k: usize| self.look_of(part, k).stroke(&line, chart, &self.common);
-            let cap = pick(&self.cap_width, i).map_or(half / 2.0, |w| w / 2.0);
             let ends = [(s.q1, s.whisker_low), (s.q3, s.whisker_high)];
             let whiskers = ends.map(|(from, to)| through(&[[at, from], [at, to]]));
             let caps = ends.map(|(_, to)| through(&[[at - cap, to], [at + cap, to]]));
@@ -416,7 +433,6 @@ impl Artist for Boxes {
                 }
             }
 
-            let waist = if self.notch { half / 2.0 } else { half };
             let mut side = vec![[half, s.q1], [half, s.q3]];
             if self.notch {
                 let notch = [[half, s.notch_low], [waist, s.median], [half, s.notch_high]];
@@ -425,14 +441,17 @@ impl Artist for Boxes {
             let right = side.iter().map(|[d, v]| [at + d, *v]);
             let left = side.iter().rev().map(|[d, v]| [at - d, *v]);
             let body = Path::polygon(&row.points(chart, &right.chain(left).collect::<Vec<_>>()));
-            let (fill, line_around) = if self.filled {
-                (
-                    Some(area),
-                    edge(&self.edges, i, self.edge_width, self.common.alpha),
-                )
+            let (fill, line_around) = if filled {
+                let edge = edge(&self.edges, i, self.edge_width, self.common.alpha);
+                (Some(area), edge)
             } else {
-                (None, Some(line.clone()))
+                let width = self.edge_width.unwrap_or(line.width);
+                (None, Some(Stroke::solid(line.color, width)))
             };
+            let line_around = line_around.map(|edge| Stroke {
+                dash: self.edge_dash.lengths(edge.width),
+                ..edge
+            });
             let hatch = pick_hatch(&self.hatches, i);
             if self.bodies && hatch.is_some() {
                 let fill = fill.unwrap_or(area.fade(0.0));
@@ -442,7 +461,7 @@ impl Artist for Boxes {
             }
 
             // On a full box the median is cut out; where the box has no height there is nothing to cut it from.
-            let solid = self.filled && self.bodies && s.q3 > s.q1;
+            let solid = filled && self.bodies && s.q3 > s.q1;
             let cut = if solid { on(chart, area) } else { line.color };
             let usual = Stroke::solid(cut, chart.style.line_width);
             let median = (self.look_of(BoxPart::Median, i)).stroke(&usual, chart, &self.common);
@@ -459,7 +478,13 @@ impl Artist for Boxes {
                 let color = out
                     .color
                     .map_or(line.color, |c| chart.color(Some(c), &self.common));
-                let look = chart.marker(self.marker.unwrap_or_default(), size, color);
+                let own = self.own_markers.iter().rev().find(|o| o.0 == i);
+                let marker = own.map(|o| o.1).or(self.marker).unwrap_or_default();
+                let look = if self.markers == MarkerStyle::default() {
+                    chart.marker(marker, size, color)
+                } else {
+                    chart.marker_as(&self.markers, marker, size, color)
+                };
                 let shown = s.outliers.iter().filter(|&&v| {
                     let [x, y] = row.turn(at, v);
                     chart.shown(x, y)
