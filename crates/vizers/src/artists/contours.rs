@@ -301,7 +301,7 @@ impl Contours {
 
     fn page(&self, curve: &Curve, chart: &Chart) -> Vec<Point> {
         let place = |p: &[f64; 2]| chart.place([p[0], p[1], 0.0], 0.0).map(|p| p.0);
-        if !chart.space.is_round() {
+        if !chart.is_bent() {
             return curve.points.iter().filter_map(place).collect();
         }
         bent(&curve.points, curve.closed)

@@ -120,7 +120,7 @@ impl ErrorBars {
                 }
                 if self.cap > 0.0 {
                     let long = (b.x - a.x).hypot(b.y - a.y);
-                    let (dx, dy) = if chart.space.is_round() && long > 0.0 {
+                    let (dx, dy) = if chart.is_bent() && long > 0.0 {
                         let by = self.cap / long;
                         ((a.y - b.y) * by, (b.x - a.x) * by)
                     } else if axis == 0 {

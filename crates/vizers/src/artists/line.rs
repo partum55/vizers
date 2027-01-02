@@ -376,6 +376,10 @@ impl Artist for Line {
                 });
                 let places = corners.as_ref().unwrap_or(&places);
                 let mut path = Path::new();
+                // On a map a line between two places is as bent as the map.
+                let bent = (corners.is_none() && chart.bends_lines())
+                    .then(|| chart.along(&self.x, &self.y));
+                let places = bent.as_ref().unwrap_or(places);
                 for run in places.split(Option::is_none).filter(|run| run.len() > 1) {
                     let points: Vec<Point> = run.iter().flatten().map(|p| p.0).collect();
                     // Half a pixel of a PNG of 200 pixels per inch.

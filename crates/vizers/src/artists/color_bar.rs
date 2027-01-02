@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use super::scale::{Filling, Shades};
 use crate::axes::Align;
+use crate::axis::AxisSide;
 use crate::backend::Image;
 use crate::color::Color;
 use crate::error::{Error, Result};
@@ -344,7 +345,13 @@ impl Colors<'_> {
         } else {
             (46.0 / 13.0 * size).max(widest + 1.6 * size)
         };
-        let mut marks = self.ticks(bar, (inner / each).max(1.0));
+        let mut count = (inner / each).max(1.0);
+        let mut marks = self.ticks(bar, count);
+        // One number alone does not say which colour is which: then the numbers stand closer.
+        while marks.len() < 2 && bar.ticks.is_none() && bar.numbers && count < 4.0 {
+            count += 1.0;
+            marks = self.ticks(bar, count);
+        }
         // Numbers that would touch are left out, unless they were asked for.
         if bar.ticks.is_none() {
             let needs = |words: &str| {
@@ -500,6 +507,36 @@ impl SharedBar {
             BarOf::Shades(shades) => Some(shades.colors(style, 1.0)),
         }
     }
+
+    /// How it is drawn. In a chart of its own, what was asked of the axis of that chart is asked of the bar: on which side the
+    /// numbers are, whether there are any, and the name.
+    pub(crate) fn dressed(&self, figure: &Figure) -> Cow<'_, ColorBar> {
+        let BarPlace::Inside(i) = self.place else {
+            return Cow::Borrowed(&self.bar);
+        };
+        let Some(ax) = figure.axes.get(i) else {
+            return Cow::Borrowed(&self.bar);
+        };
+        let axis = ax.axis(usize::from(self.bar.side.is_upright()));
+        let side = match (self.bar.side.is_upright(), axis.side) {
+            (true, AxisSide::Near) => Edge::Left,
+            (true, AxisSide::Far) => Edge::Right,
+            (false, AxisSide::Near) => Edge::Below,
+            (false, AxisSide::Far) => Edge::Above,
+            _ => self.bar.side,
+        };
+        let label = if self.bar.label.is_empty() {
+            &axis.label
+        } else {
+            &self.bar.label
+        };
+        Cow::Owned(ColorBar {
+            side,
+            label: label.clone(),
+            numbers: self.bar.numbers && !axis.hide_labels && axis.side != AxisSide::None,
+            ..self.bar.clone()
+        })
+    }
 }
 
 impl Figure {
@@ -534,6 +571,7 @@ impl Figure {
         }
         if let BarPlace::Inside(i) = place {
             self.axes[i].hide_axes = true;
+            self.face_bar(i, Edge::default());
         }
         let at = self.bars.len();
         self.bars.push(SharedBar {
@@ -543,6 +581,28 @@ impl Figure {
             visible: true,
         });
         Ok(&mut self.bars[at].bar)
+    }
+
+    /// Another look for bar `i`, or `None` to hide it.
+    pub fn set_bar(&mut self, i: usize, bar: Option<ColorBar>) -> Result<()> {
+        let Some(shared) = self.bars.get_mut(i) else {
+            return Err(Error::value("there is no such bar"));
+        };
+        shared.visible = bar.is_some();
+        let side = shared.bar.side;
+        shared.bar = bar.unwrap_or_default();
+        if let (BarPlace::Inside(chart), true) = (&shared.place, side != shared.bar.side) {
+            let (chart, side) = (*chart, shared.bar.side);
+            self.face_bar(chart, side);
+        }
+        Ok(())
+    }
+
+    /// Puts the numbers of a bar that fills a chart on one side of it.
+    fn face_bar(&mut self, chart: usize, side: Edge) {
+        let far = matches!(side, Edge::Right | Edge::Above);
+        let axis = self.axes[chart].axis_mut(usize::from(side.is_upright()));
+        axis.side = if far { AxisSide::Far } else { AxisSide::Near };
     }
 
     /// The room that earlier bars take at the same side of some of the charts that this one stands beside.

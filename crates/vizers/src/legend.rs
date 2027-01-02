@@ -24,6 +24,8 @@ pub struct Legend {
     pub title: String,
     pub title_font: Font,
     pub font: Font,
+    /// A colour for each name, in their order, where they are not all alike.
+    pub colors: Vec<Paint>,
     /// What is under the names. `None` is the colour of the slide, if the legend is inside.
     pub fill: Option<Color>,
     /// How opaque that is.

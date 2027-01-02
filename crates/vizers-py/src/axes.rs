@@ -7,13 +7,13 @@ use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use vizers::{
-    Axis, AxisSide, Beyond, Calendar, Date, EdgeAt, Finder, Font, FontSize, GridLook, Often, Paint,
-    Polar, Rhythm, Round, Rule, Scale, Spine, TickMarks, TickWay, Ticks, Unit, View, Warp, Words,
-    Writer, Writing, Zone,
+    Axis, AxisSide, Beyond, Calendar, Date, EdgeAt, Finder, Font, FontSize, GridLook, Often, Polar,
+    Rhythm, Round, Rule, Scale, Spine, TickMarks, TickWay, Ticks, Unit, View, Warp, Words, Writer,
+    Writing, Zone,
 };
 
 use crate::Figure;
-use crate::convert::{Floats, Painted, dash, fixed, size, wrong};
+use crate::convert::{Floats, Painted, dash, size, wrong};
 
 /// What went wrong in a function of the person while the chart was drawn. The core can't know of Python's errors.
 static TROUBLE: Mutex<Option<PyErr>> = Mutex::new(None);
@@ -384,12 +384,7 @@ pub fn set(axis: &mut Axis, key: &str, value: &Bound<'_, PyAny>) -> PyResult<boo
 fn edge(edge: &mut Spine, key: &str, value: &Bound<'_, PyAny>) -> PyResult<()> {
     match key {
         "shown" => edge.shown = value.extract()?,
-        "color" => {
-            edge.color = Some(match value.extract::<Painted>()?.0 {
-                Paint::Fixed(color) => color,
-                Paint::Cycle(_) => fixed(value)?,
-            });
-        }
+        "color" => edge.color = Some(value.extract::<Painted>()?.0),
         "width" => edge.width = Some(size(value)?),
         "bounds" => edge.bounds = value.extract()?,
         "at" => {

@@ -3,6 +3,7 @@
 use super::draw::{Chart, write};
 use crate::artists::{Artist, ink_on};
 use crate::axes::{Align, Axes};
+use crate::color::Paint;
 use crate::figure::Figure;
 use crate::geom::{Path, Point, Rect};
 use crate::legend::{Legend, Sample, Spacing};
@@ -15,6 +16,7 @@ struct Entry {
     line: text::Line,
     sample: Sample,
     handle: f64,
+    color: Option<Paint>,
     /// Where its baseline begins, from the left top corner of the legend.
     at: Point,
 }
@@ -104,15 +106,12 @@ impl Block {
     /// Names in rows that are no wider than `width`, or in columns if so many are asked for.
     pub fn new(
         legend: &Legend,
-        mut names: Vec<(String, Sample)>,
+        names: Vec<(String, Sample)>,
         axes: &Axes,
         all: &[Axes],
         style: &Style,
         width: Option<f64>,
     ) -> Option<Self> {
-        if legend.reversed {
-            names.reverse();
-        }
         let font = legend.font.over(&style.fonts.legend);
         let size = font.points(style.text_size, style);
         let Spacing {
@@ -128,16 +127,21 @@ impl Block {
         let beside = beside.map_or(7.0, |b| b * size);
         let mut entries: Vec<Entry> = names
             .into_iter()
-            .filter_map(|(label, of)| {
+            .enumerate()
+            .filter_map(|(i, (label, of))| {
                 let usual = artist(&of, axes, all)?.sample_width(size);
                 Some(Entry {
                     line: font.line(&label, size, Weight::Regular, style),
                     handle: sample.map_or(usual, |s| s * size),
+                    color: legend.colors.get(i).copied(),
                     sample: of,
                     at: Point::default(),
                 })
             })
             .collect();
+        if legend.reversed {
+            entries.reverse();
+        }
         if entries.is_empty() {
             return None;
         }
@@ -296,7 +300,8 @@ impl Block {
                 let area = Rect::new(p.x, middle - high / 2.0, entry.handle, high);
                 artist.sample(chart, area, out);
             }
-            let color = legend.font.over(&style.fonts.legend).paint(ink, style);
+            let usual = || legend.font.over(&style.fonts.legend).paint(ink, style);
+            let color = entry.color.map_or_else(usual, |c| style.color(c));
             let from = Point::new(p.x + entry.handle + self.beside, p.y);
             write(out, &entry.line, from, 0.0, color);
         }

@@ -1,6 +1,6 @@
 //! The circles, the spokes and the words of a polar chart.
 
-use super::draw::{Chart, write_turned};
+use super::draw::{Chart, halo, write_turned};
 use super::limits::Limits;
 use super::measure::{Plot, Tick};
 use crate::color::Color;
@@ -182,6 +182,7 @@ impl Chart<'_> {
         let shown = edge.shown.unwrap_or(self.style.axis_line && !covered);
         let color = edge
             .color
+            .map(|c| self.style.color(c))
             .or(self.style.frame.color)
             .unwrap_or(self.style.muted);
         let stroke = Stroke::solid(color, edge.width.unwrap_or(self.style.frame.width));
@@ -203,19 +204,8 @@ impl Chart<'_> {
         for word in numbers(disc, polar, self.limits, &m.ticks[1], sizes[1]) {
             let before = out.len();
             put(out, &word, sizes[1], self.number_color(1));
-            if let (true, Some(shape)) = (inside, out.get(before).cloned()) {
-                // They stand on the data, so they bring a little of the slide with them.
-                let halo = Stroke {
-                    round: true,
-                    ..Stroke::solid(self.style.paper.fade(0.85), 3.0)
-                };
-                let behind = Shape {
-                    fill: None,
-                    stroke: Some(halo),
-                    text: None,
-                    ..shape
-                };
-                out.insert(before, behind);
+            if inside && out.len() > before {
+                out.insert(before, halo(&out[before], self.style));
             }
         }
         let size = self.style.text_size;

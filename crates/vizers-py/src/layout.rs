@@ -9,15 +9,15 @@ use crate::axes::guarded;
 use crate::convert::{fixed, wrong};
 
 /// Heights of the rows, widths of the columns, and the rows and columns of a cell.
-type Cell = (Vec<f64>, Vec<f64>, (usize, usize), (usize, usize));
+pub type Cell = (Vec<f64>, Vec<f64>, (usize, usize), (usize, usize));
 
-fn cell((heights, widths, rows, columns): Cell) -> PyResult<vizers::Cell> {
+pub fn cell((heights, widths, rows, columns): Cell) -> PyResult<vizers::Cell> {
     GridSpec { heights, widths }
         .cell(rows.0..rows.1, columns.0..columns.1)
         .map_err(wrong)
 }
 
-fn rect((x, y, w, h): (f64, f64, f64, f64)) -> PyResult<Rect> {
+pub fn rect((x, y, w, h): (f64, f64, f64, f64)) -> PyResult<Rect> {
     if [x, y, w, h].iter().all(|v| v.is_finite()) && w > 0.0 && h > 0.0 {
         return Ok(Rect::new(x, y, w, h));
     }
@@ -100,7 +100,7 @@ impl Figure {
         match &mut self.axes(ax)?.place {
             Site::Inset(Inset {
                 marked: m, look, ..
-            }) => (*m, look.color, look.width) = (marked, color, width),
+            }) => (*m, look.color, look.width) = (marked, color.map(Into::into), width),
             _ => return Err(PyValueError::new_err("this chart lies over no other")),
         }
         Ok(())

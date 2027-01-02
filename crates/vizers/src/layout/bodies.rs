@@ -324,8 +324,7 @@ impl Chart<'_> {
         if self.is_moved() || self.space.is_flat() {
             return v.iter().all(|v| !v.is_nan()) && self.shown(v[0], v[1]);
         }
-        let axes = if self.space.is_flat() { 2 } else { 3 };
-        (0..axes).all(|i| self.limits.holds(i, v[i]))
+        (0..3).all(|i| self.limits.holds(i, v[i]))
     }
 
     fn eye(&self, unit: Unit) -> P3 {

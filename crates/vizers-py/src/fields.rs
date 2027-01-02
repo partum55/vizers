@@ -462,12 +462,7 @@ impl Figure {
 
     /// What is on a bar, or `None` to hide it.
     fn set_bar(&mut self, index: usize, value: &Bound<'_, PyAny>) -> PyResult<()> {
-        let parts = bar(value)?;
-        let shared = self.0.bars.get_mut(index);
-        let shared = shared.ok_or_else(|| PyIndexError::new_err("there is no such bar"))?;
-        shared.visible = parts.is_some();
-        shared.bar = parts.unwrap_or_default();
-        Ok(())
+        self.0.set_bar(index, bar(value)?).map_err(wrong)
     }
 
     /// A matrix as a picture. `extent` is left, right, bottom and top, and `down` puts the first row on top.

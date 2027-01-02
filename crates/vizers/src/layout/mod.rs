@@ -2,13 +2,16 @@
 
 mod around;
 mod bodies;
+mod divided;
 mod draw;
 mod frame;
+mod globe;
 mod legend;
 mod limits;
 mod measure;
 mod numbers;
 mod polar;
+mod rails;
 
 pub use bodies::{FaceLook, Light};
 pub use draw::{Chart, MarkerLook, MarkerStyle, Marks, Place, bar_place, marks, places, scenes};

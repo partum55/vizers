@@ -4,10 +4,11 @@ use std::f64::consts::TAU;
 
 use rayon::prelude::*;
 
+use super::divided::{Solver, anchored, make_room, members};
 use super::legend::{self, Block};
 use super::numbers::Ruler;
 pub use super::numbers::{Tick, written};
-use super::{around, limits::Limits, polar};
+use super::{around, globe, limits::Limits, polar};
 use crate::artists::{Across, Artist, BarPlace, Bars, Edge, Ground, Line, Spot, Text, Up};
 use crate::axes::{Align, Axes, Cell, EdgeAt, Site, Title};
 use crate::axis::{AxisSide, TickWay};
@@ -96,6 +97,8 @@ pub struct Measure {
     pub below: f64,
     /// What of the room on the right is there already, since the chart does not fill its place.
     free: f64,
+    /// Room that is needed at each side for charts that stand there and belong to this one.
+    pub beside: [f64; 4],
 }
 
 /// A chart, and where its axes end.
@@ -107,7 +110,7 @@ pub struct Plot<'a> {
 }
 
 impl Plot<'_> {
-    fn ruler(&self, axis: usize, length: f64, across: bool) -> Ruler<'_> {
+    pub fn ruler(&self, axis: usize, length: f64, across: bool) -> Ruler<'_> {
         Ruler {
             ax: self.ax,
             limits: self.limits,
@@ -255,7 +258,7 @@ fn direct(ax: &Axes, limits: &Limits, (w, h): (f64, f64), style: &Style) -> Dire
     let sideways = ax.is_sideways();
     let values = if sideways { &ax.x } else { &ax.y };
     if !style.values
-        || ax.view != View::Flat
+        || !ax.is_plain()
         || ax.over.is_some()
         || values.ticks != Ticks::Auto
         || !values.names.is_empty()
@@ -391,7 +394,9 @@ fn measure(
     };
     let plot = Plot { ax, limits, style };
     let size = style.text_size;
-    let flat = ax.view == View::Flat;
+    let flat = ax.is_plain();
+    // Whether its data is where its numbers say it is.
+    let straight = ax.projection.is_none() && ax.through.is_none();
     let direct = agreed.direct.unwrap_or_else(|| {
         if !others.is_empty() || base != number {
             Direct::No
@@ -414,11 +419,21 @@ fn measure(
             View::Orbit(_) => [true, true, false],
             View::Polar(_) => [true, false, false],
         };
+        let reached = ax.projection.as_ref().map(|p| globe::reach(p, limits));
+        let plot = Plot {
+            limits: reached.as_ref().unwrap_or(limits),
+            ..plot
+        };
         for i in 0..3 {
-            if lengths[i] > 0.0 && ax.axis(i).side != AxisSide::None {
+            if lengths[i] > 0.0 && ax.axis(i).side != AxisSide::None && ax.curves.is_none() {
                 (ticks[i], minor[i]) = plot.ruler(i, lengths[i], across[i]).marks();
             }
         }
+    }
+    if ax.projection.as_ref().is_some_and(|p| p.outline.is_some()) {
+        // The ends are the line around it.
+        let inside = |t: &Tick| t.unit > 1e-9 && t.unit < 1.0 - 1e-9;
+        ticks.iter_mut().for_each(|t| t.retain(inside));
     }
     if matches!(ax.view, View::Polar(_)) && limits.ends[0].1 - limits.ends[0].0 > TAU - 1e-9 {
         // The end is where the start is.
@@ -480,7 +495,8 @@ fn measure(
 
     let label = [0, 1, 2].map(|i| {
         let axis = ax.axis(i);
-        (!axis.label.is_empty() && !ax.hide_axes).then(|| {
+        let shown = axis.label_side != Some(AxisSide::None) && !ax.hide_axes;
+        (!axis.label.is_empty() && shown).then(|| {
             let font = axis.label_font.over(&style.fonts.label);
             let (size, cut) = (font.points(size, style), font.cut(Weight::Regular));
             text::block(&axis.label, size, cut, axis.label_lines)
@@ -660,6 +676,15 @@ fn measure(
                 names[edge] = axes[edge];
             }
         }
+    } else if ax.view == View::Flat {
+        if let Some(projection) = &ax.projection {
+            margin = globe::margin(&plot, projection, (w, h), &ticks, &label);
+        }
+        let all = Rect::new(0.0, 0.0, w, h);
+        for track in plot.rails(all) {
+            let beyond = track.beyond(all);
+            axes.iter_mut().zip(beyond).for_each(|(a, b)| *a = a.max(b));
+        }
     } else if let View::Orbit(camera) = ax.view {
         margin = around::margin(camera, (w, h), &ticks, &label, size);
     } else {
@@ -670,7 +695,7 @@ fn measure(
         .iter()
         .enumerate()
         .filter(|(_, a)| a.common().visible);
-    for (_, artist) in shown.clone() {
+    for (_, artist) in shown.clone().filter(|_| straight) {
         let room = artist.room(limits, style, (w, h));
         for (margin, room) in margin.iter_mut().zip(room) {
             *margin = margin.max(room);
@@ -693,7 +718,7 @@ fn measure(
     // A bar that fills this chart needs room for its words alone.
     for bar in figure.bars.iter().filter(|b| b.place.is_inside(number)) {
         let colors = bar.colors(figure, style);
-        let around = colors.map_or([0.0; 4], |c| c.around(&bar.bar, style));
+        let around = colors.map_or([0.0; 4], |c| c.around(&bar.dressed(figure), style));
         (0..4).for_each(|k| margin[k] = margin[k].max(around[k]));
     }
     if let Some((_, block, at)) = legend::inside(figure, number, style, (w, h)) {
@@ -727,24 +752,34 @@ fn measure(
         tinted: others
             .into_iter()
             .chain([ax])
-            .any(|ax| ax.over.as_ref().is_some_and(|o| o.warp.is_none())),
+            .any(|ax| (ax.over.as_ref()).is_some_and(|o| o.warp.is_none() && o.axis < 2)),
         flat,
         title_top: 0.0,
         margin: [0.0; 4],
         inner: margin,
         below,
         free: 0.0,
+        beside: [0.0; 4],
     };
     measure.add_up(style);
     measure
 }
 
 impl Measure {
+    /// The room that is needed around the place of the chart, some of which may be there already.
+    pub fn around(&self) -> [f64; 4] {
+        let [left, above, right, below] = self.margin;
+        [left, above, right - self.free, below]
+    }
+
     /// The margins, from the room that each thing needs.
     fn add_up(&mut self, style: &Style) {
         let [left, right, below, above] = self.axes;
         let [l, a, r, b] = self.inner;
         self.margin = [l.max(left), a.max(above), r.max(right), b.max(below)];
+        for (margin, beside) in self.margin.iter_mut().zip(self.beside) {
+            *margin = margin.max(beside);
+        }
         let mut begun = [false; 4];
         for &(_, edge, room) in &self.bars {
             let side = edge.index();
@@ -791,7 +826,8 @@ fn stack(figure: &Figure, measures: &mut [Measure], style: &Style) {
             let mut used = measures[base].axes[edge];
             for &i in &others {
                 let own = measures[i].axes[edge];
-                if own == 0.0 || figure.axes[i].frame[edge].at != EdgeAt::Side {
+                let placed = figure.axes[i].frame[edge].at != EdgeAt::Side;
+                if own == 0.0 || placed || figure.axes[i].rails.is_some() {
                     used = used.max(own);
                     continue;
                 }
@@ -960,7 +996,7 @@ impl Tracks {
 }
 
 /// As large as fits into the room of a chart with the aspect that it has to have.
-fn shape(room: &Rect, ax: &Axes, limits: &Limits) -> (f64, f64) {
+pub fn shape(room: &Rect, ax: &Axes, limits: &Limits) -> (f64, f64) {
     if let View::Polar(polar) = ax.view {
         let wanted = polar::aspect(polar, limits);
         return (room.w.min(room.h / wanted), room.h.min(room.w * wanted));
@@ -971,7 +1007,10 @@ fn shape(room: &Rect, ax: &Axes, limits: &Limits) -> (f64, f64) {
         let (lo, hi) = limits.ends[i];
         (limits.scale(i).forward(hi) - limits.scale(i).forward(lo)).abs()
     };
-    let of_units = |aspect: f64| long(1) * aspect / long(0);
+    let of_units = |aspect: f64| match &ax.projection {
+        Some(projection) => aspect * projection.shape(),
+        None => long(1) * aspect / long(0),
+    };
     let own = ax.box_aspect.filter(flat);
     let Some(wanted) = own.or_else(|| ax.aspect.filter(flat).map(of_units)) else {
         return (room.w, room.h);
@@ -1212,6 +1251,8 @@ struct Desk<'a> {
     rects: Vec<Vec<Rect>>,
     measures: Vec<Vec<Measure>>,
     heads: Vec<Vec<Head>>,
+    /// Where the dividers are, by their numbers.
+    rooms: Vec<Vec<Rect>>,
 }
 
 impl Desk<'_> {
@@ -1252,11 +1293,16 @@ impl Desk<'_> {
                 .collect();
             let mut items: Vec<Item> = Vec::new();
             for &i in &charts {
-                let (ax, m) = (&figure.axes[i], &self.measures[k][i]);
-                let mut margin = if ax.hidden { [0.0; 4] } else { m.margin };
+                let m = &self.measures[k][i];
+                let mut margin = m.around();
+                if figure.axes[i].hidden {
+                    margin = [0.0, 0.0, margin[2] - m.margin[2], 0.0];
+                }
                 let beside = self.beside(k, i);
-                (0..4).for_each(|side| margin[side] = margin[side].max(beside[side]));
-                margin[2] -= m.free;
+                for side in 0..4 {
+                    let free = if side == 2 { m.free } else { 0.0 };
+                    margin[side] = margin[side].max(beside[side] - free);
+                }
                 let cell = match figure.under(i).place {
                     Site::Cell(cell) => cell,
                     _ => Cell::default(),
@@ -1267,7 +1313,18 @@ impl Desk<'_> {
                 cell: figure.panels[i].cell,
                 margin: [0.0; 4],
             }));
-            self.add_shared_bars(k, panel, &charts, &mut items);
+            let dividers: Vec<(usize, Cell)> = (figure.dividers.iter().enumerate())
+                .filter(|(_, d)| d.panel == panel)
+                .filter_map(|(i, d)| match d.place {
+                    Site::Cell(cell) => Some((i, cell)),
+                    _ => None,
+                })
+                .collect();
+            for &(i, cell) in &dividers {
+                let margin = self.solver(k, i).margin(self.rooms[k][i]);
+                items.push(Item { cell, margin });
+            }
+            self.add_shared_bars(k, panel, &charts, &dividers, &mut items);
             let spacing = match panel {
                 None => figure.spacing,
                 Some(i) => figure.panels[i].spacing,
@@ -1325,15 +1382,18 @@ impl Desk<'_> {
                 spacing.between[1],
                 apart(1, area.w),
             );
-            for (i, item) in charts.iter().chain(&panels).zip(&items).enumerate() {
-                let (number, item) = item;
+            let numbers = charts.iter().chain(&panels).copied();
+            let numbers = numbers.chain(dividers.iter().map(|d| d.0));
+            for (i, (number, item)) in numbers.zip(&items).enumerate() {
                 let ((y, h), (x, w)) = (rows.span(item), columns.span(item));
                 let rect = Rect::new(x, y, w, h);
                 if i < charts.len() {
-                    self.rects[k][*number] = rect;
-                    self.measures[k][*number].title_top = y - rows.room(item);
+                    self.rects[k][number] = rect;
+                    self.measures[k][number].title_top = y - rows.room(item);
+                } else if i < charts.len() + panels.len() {
+                    inside[number][k] = rect;
                 } else {
-                    inside[*number][k] = rect;
+                    self.rooms[k][number] = rect;
                 }
             }
         }
@@ -1351,6 +1411,7 @@ impl Desk<'_> {
         k: usize,
         panel: Option<usize>,
         charts: &[usize],
+        dividers: &[(usize, Cell)],
         all: &mut Vec<Item>,
     ) {
         let figure = self.pages[k].0;
@@ -1358,12 +1419,23 @@ impl Desk<'_> {
             let BarPlace::Beside(of) = &shared.place else {
                 continue;
             };
-            let items: Vec<&Item> = of
+            // Of a chart in a divider it is the whole divider that the bar stands beside.
+            let last = all.len() - dividers.len();
+            let item = |i: usize| match figure.under(i).place {
+                Site::Divided(at) => {
+                    let found = dividers.iter().position(|d| d.0 == at.divider);
+                    found.map(|at| last + at)
+                }
+                _ => charts.iter().position(|c| *c == i),
+            };
+            let mut found: Vec<usize> = of
                 .iter()
                 .filter(|i| figure.axes.get(**i).is_some_and(|ax| ax.panel == panel))
-                .filter_map(|i| charts.iter().position(|c| c == i))
-                .map(|at| &all[at])
+                .filter_map(|i| item(*i))
                 .collect();
+            found.sort_unstable();
+            found.dedup();
+            let items: Vec<&Item> = found.into_iter().map(|at| &all[at]).collect();
             let (Some(colors), Some(first)) = (shared.colors(figure, self.style), items.first())
             else {
                 continue;
@@ -1394,6 +1466,37 @@ impl Desk<'_> {
         }
     }
 
+    fn solver(&self, page: usize, number: usize) -> Solver<'_> {
+        let (figure, limits) = self.pages[page];
+        Solver {
+            figure,
+            limits,
+            measures: &self.measures[page],
+            number,
+        }
+    }
+
+    /// Puts the charts of a divider into its rows and columns.
+    fn fill(&mut self, page: usize, number: usize) {
+        let figure = self.pages[page].0;
+        let divider = &figure.dividers[number];
+        if let Site::At(part) = divider.place {
+            let whole = match divider.panel {
+                None => page_rect(figure),
+                Some(_) => self.outer(page, divider.panel).unwrap_or_default(),
+            };
+            self.rooms[page][number] = within(whole, part);
+        }
+        let solver = self.solver(page, number);
+        let lines = solver.lines(self.rooms[page][number]);
+        for (i, rect) in solver.charts(&lines) {
+            self.rects[page][i] = rect;
+            if let Some(m) = self.measures[page].get_mut(i) {
+                m.title_top = rect.y - m.margin[1];
+            }
+        }
+    }
+
     /// How far charts that stand over chart `i`, but beyond its sides, reach out of it with all that is written there.
     fn beside(&self, k: usize, i: usize) -> [f64; 4] {
         let (figure, limits) = self.pages[k];
@@ -1420,6 +1523,7 @@ impl Desk<'_> {
     /// Puts the charts that have no cell where they belong. Those that they lie over come before them.
     fn put_free(&mut self) {
         for (k, (figure, limits)) in self.pages.iter().enumerate() {
+            (0..figure.dividers.len()).for_each(|i| self.fill(k, i));
             for (i, ax) in figure.axes.iter().enumerate() {
                 let base = figure.base(i);
                 if base < i {
@@ -1427,29 +1531,32 @@ impl Desk<'_> {
                     self.measures[k][i].title_top = self.measures[k][base].title_top;
                     continue;
                 }
-                let (within, part) = match ax.place {
-                    Site::Cell(_) => continue,
+                let under = |rects: &[Rect], of: usize| {
+                    let rect = rects[of];
+                    let (w, h) = shape(&rect, &figure.axes[of], &limits[of]);
+                    let [right, down] = loose(figure, of);
+                    let (x, y) = (right * (rect.w - w), down * (rect.h - h));
+                    Rect::new(rect.x + x, rect.y + y, w, h)
+                };
+                let rect = match &ax.place {
+                    Site::Cell(_) | Site::Divided(_) => continue,
+                    Site::Anchored(at) if at.of < i => {
+                        let rects: Vec<Rect> = (0..i).map(|of| under(&self.rects[k], of)).collect();
+                        anchored(at, i, (figure, limits), &rects)
+                    }
+                    Site::Anchored(_) => page_rect(figure),
                     Site::At(part) => {
                         let whole = match ax.panel {
                             None => page_rect(figure),
                             Some(_) => self.outer(k, ax.panel).unwrap_or_default(),
                         };
-                        (whole, part)
+                        within(whole, *part)
                     }
                     Site::Inset(inset) if inset.of < i => {
-                        let rect = self.rects[k][inset.of];
-                        let (w, h) = shape(&rect, &figure.axes[inset.of], &limits[inset.of]);
-                        let down = (rect.h - h) / 2.0;
-                        (Rect::new(rect.x, rect.y + down, w, h), inset.rect)
+                        within(under(&self.rects[k], inset.of), inset.rect)
                     }
-                    Site::Inset(inset) => (page_rect(figure), inset.rect),
+                    Site::Inset(inset) => within(page_rect(figure), inset.rect),
                 };
-                let rect = Rect::new(
-                    within.x + part.x * within.w,
-                    within.y + part.y * within.h,
-                    (part.w * within.w).max(1.0),
-                    (part.h * within.h).max(1.0),
-                );
                 self.rects[k][i] = rect;
                 let m = &mut self.measures[k][i];
                 m.title_top = rect.y - m.margin[1];
@@ -1464,8 +1571,39 @@ impl Desk<'_> {
     }
 }
 
+/// A part of a rectangle.
+fn within(whole: Rect, part: Rect) -> Rect {
+    Rect::new(
+        whole.x + part.x * whole.w,
+        whole.y + part.y * whole.h,
+        (part.w * whole.w).max(1.0),
+        (part.h * whole.h).max(1.0),
+    )
+}
+
+/// Where a chart is that does not fill its room, as parts of what is free: at the left, where the title is, and half way down. In a
+/// cell of a divider it is in the middle, between its neighbours.
+fn loose(figure: &Figure, i: usize) -> [f64; 2] {
+    if let Some(anchor) = figure.axes[i].anchor {
+        return anchor;
+    }
+    match figure.axes[i].place {
+        Site::Divided(at) if members(figure, at.divider).count() > 1 => [0.5, 0.5],
+        _ => [0.0, 0.5],
+    }
+}
+
 pub fn page_rect(figure: &Figure) -> Rect {
     Rect::new(0.0, 0.0, figure.size.0 * 72.0, figure.size.1 * 72.0)
+}
+
+/// About how large the dividers of a figure are.
+fn rooms(figure: &Figure, area: Rect) -> Vec<Rect> {
+    let room = |d: &crate::divider::Divider| {
+        let (w, h) = figure.part_at(&d.place, d.panel);
+        Rect::new(0.0, 0.0, 0.85 * w * area.w, 0.8 * h * area.h)
+    };
+    figure.dividers.iter().map(room).collect()
 }
 
 /// Where the charts go, and how much they can write there. Pages that follow each other have their charts in the same place.
@@ -1485,7 +1623,18 @@ pub fn arrange(pages: &[Page], style: &Style, area: Rect) -> Vec<Laid> {
         rects: pages.iter().map(first).collect(),
         measures: Vec::new(),
         heads: Vec::new(),
+        rooms: pages.iter().map(|p| rooms(p.0, area)).collect(),
     };
+    desk.measures = pages.iter().map(|_| Vec::new()).collect();
+    for (k, (figure, _)) in pages.iter().enumerate() {
+        for i in 0..figure.dividers.len() {
+            let solver = desk.solver(k, i);
+            let lines = solver.lines(desk.rooms[k][i]);
+            for (i, rect) in solver.charts(&lines) {
+                desk.rects[k][i] = rect;
+            }
+        }
+    }
     let most = desk.rects.iter().map(Vec::len).max().unwrap_or(0);
     // What fits depends on the size, and the size on what is written. Three rounds settle it, and more where the room beside a
     // chart is a part of its size.
@@ -1502,7 +1651,10 @@ pub fn arrange(pages: &[Page], style: &Style, area: Rect) -> Vec<Laid> {
                 .zip(measure_alike(pages, i, style, &desk.rects))
                 .for_each(|((page, _), m)| page.push(m));
         }
+        make_room(pages, &desk.rects, &mut desk.measures);
         for ((figure, _), measures) in pages.iter().zip(&mut desk.measures) {
+            let beside = measures.iter_mut().filter(|m| m.beside != [0.0; 4]);
+            beside.for_each(|m| m.add_up(style));
             stack(figure, measures, style);
             align_names(figure, measures, style);
         }
@@ -1513,10 +1665,9 @@ pub fn arrange(pages: &[Page], style: &Style, area: Rect) -> Vec<Laid> {
     for ((rects, (figure, limits)), measures) in charts {
         for (i, (rect, m)) in rects.iter_mut().zip(measures).enumerate() {
             let base = figure.base(i);
-            // At the left, where the title is.
             let (w, h) = shape(rect, &figure.axes[base], &limits[base]);
-            let [x, y] = figure.axes[base].anchor.unwrap_or([0.0, 0.5]);
-            let (right, down) = (x * (rect.w - w), y * (rect.h - h));
+            let [right, down] = loose(figure, base);
+            let (right, down) = (right * (rect.w - w), down * (rect.h - h));
             *rect = Rect::new(rect.x + right, rect.y + down, w, h);
             m.title_top += down;
         }

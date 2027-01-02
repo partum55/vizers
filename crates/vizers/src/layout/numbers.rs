@@ -71,7 +71,8 @@ impl Ruler<'_> {
         Context {
             scale: self.limits.marks_on(self.axis),
             dates: self.limits.dates(self.axis),
-            angles: self.axis == 0 && matches!(self.ax.view, View::Polar(_)),
+            angles: self.axis == 0 && matches!(self.ax.view, View::Polar(_))
+                || self.ax.projection.as_ref().is_some_and(|p| p.angles),
         }
     }
 
@@ -254,11 +255,14 @@ impl Ruler<'_> {
     fn by_degrees(&self, lo: f64, hi: f64) -> Vec<Tick> {
         const STEPS: [f64; 8] = [1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 45.0, 90.0];
         let (from, to) = (lo.min(hi).to_degrees(), lo.max(hi).to_degrees());
-        let whole = to - from > 360.0 - 1e-6;
+        let map = self.ax.projection.is_some();
+        let whole = to - from > 360.0 - 1e-6 && !map;
         let least = if whole { 45.0 } else { 0.0 };
         let apart = |step: &f64| self.length * step / (to - from);
         let step = STEPS.into_iter().filter(|s| *s >= least);
-        let step = step.clone().find(|s| apart(s) >= 45.0).unwrap_or(90.0);
+        // The parallels of a map are as far from each other as its meridians.
+        let room = if map && self.axis == 1 { 22.0 } else { 45.0 };
+        let step = step.clone().find(|s| apart(s) >= room).unwrap_or(90.0);
         let first = (from / step - 1e-9).ceil() as i64;
         let last = (to / step + 1e-9).floor() as i64;
         // All the way around the last is the first.

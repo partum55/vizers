@@ -14,6 +14,7 @@ mod color_names;
 mod colormap;
 mod contour;
 mod data;
+mod divider;
 mod easing;
 mod error;
 mod figure;
@@ -28,6 +29,8 @@ mod matrix;
 mod norm;
 mod order;
 mod outline;
+mod plane;
+mod rail;
 mod scale;
 mod scene;
 mod setters;
@@ -64,6 +67,10 @@ pub use color::{Color, Paint};
 pub use colormap::Colormap;
 pub use contour::{Curve, Field, Grid};
 pub use data::{Bins, Data, Histogram, bin_edges, histogram};
+pub use divider::{
+    Anchored, BarsFor, Divided, Divider, GridBars, GridLabels, GridShare, PictureGrid, Pictures,
+    Reach, Scaling, Track, TrackUnit, Zoomed,
+};
 pub use easing::Easing;
 pub use error::{Error, Result};
 pub use figure::{Background, Figure, Output, Pasted, Share};
@@ -76,6 +83,11 @@ pub use legend::{Dropped, Handle, Legend, Sample, Spacing};
 pub use light::{LightBlend, LightSource};
 pub use matrix::Matrix;
 pub use norm::{FittedNorm, Norm, Spread};
+pub use plane::{Globe, GridEnds, Projection};
+pub use rail::{
+    Course, Curves, Extremes, Found, Lead, Level, Marking, Rail, RailLine, RailMarks, RailTip,
+    RailWords,
+};
 pub use scale::{Beyond, Scale, Warp};
 pub use scene::{Clip, Picture, Scene, Shape, Stroke};
 pub use settings::Settings;

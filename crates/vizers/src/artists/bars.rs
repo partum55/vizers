@@ -334,7 +334,7 @@ impl Artist for Bars {
                 d if d > 3.0 => 0.5 * (to - from).signum(),
                 _ => 0.0,
             };
-            let beside = self.touching && chart.space.is_flat() && !chart.space.is_round();
+            let beside = self.touching && chart.space.is_flat() && !chart.is_bent();
             if beside && self.sideways {
                 let inset = inset(points[0].y, points[3].y);
                 for (k, p) in points.iter_mut().enumerate() {
@@ -347,7 +347,7 @@ impl Artist for Bars {
                 }
             }
             let path = match chart.outline(&corners.map(|c| [c[0], c[1]])) {
-                Some(path) if chart.space.is_round() => path,
+                Some(path) if chart.is_bent() => path,
                 _ => Path::polygon(&points),
             };
             let (color, edge, hatch) = self.look(i, chart);

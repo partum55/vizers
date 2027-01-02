@@ -561,6 +561,10 @@ impl Figure {
                 "fill" => legend.fill = Some(fixed(&value)?),
                 "opacity" => legend.opacity = value.extract()?,
                 "edge" => legend.edge = Some(fixed(&value)?).filter(|c| c.a > 0),
+                "colors" => {
+                    let colors: Vec<Painted> = value.extract()?;
+                    legend.colors = colors.into_iter().map(|c| c.0).collect();
+                }
                 "rows" => legend.spacing.rows = value.extract()?,
                 "column_gap" => legend.spacing.columns = value.extract()?,
                 "sample" => legend.spacing.sample = value.extract()?,
