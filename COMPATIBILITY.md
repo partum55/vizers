@@ -14,7 +14,7 @@ What is not there raises an error that says so. vizers never ignores an argument
 | `bar` | names or numbers, `width`, `bottom`, `align`, `color`, `edgecolor`, `linewidth` and `hatch` for all or each, `linestyle`, `xerr`, `yerr`, `ecolor`, `capsize`, `error_kw`, `tick_label` |
 | `figure`, `subplots`, `subplot`, `add_subplot` | `figsize`, `dpi`, `facecolor`, `FigureClass`, `sharex`, `sharey`, `squeeze`, charts over several cells |
 | `title`, `xlabel`, `ylabel`, `suptitle` | size, weight, style, colour, place and distance of the words, and `set_text` and its like on what they give |
-| `legend`, `figlegend` | `handles`, `labels`, every `loc`, `bbox_to_anchor`, `ncols`, `title`, fonts, frame, colours, spacing, `reverse`; `vizers.patches.Patch` and `vizers.lines.Line2D` as handles |
+| `legend`, `figlegend` | `handles`, `labels`, every `loc`, `bbox_to_anchor`, `ncols`, `title`, fonts, frame, colours, also `labelcolor="linecolor"`, spacing, `reverse`; `vizers.patches.Patch` and `vizers.lines.Line2D` as handles |
 | `grid`, `axis` | on and off; `axis` takes limits, `"equal"`, `"off"` |
 | `xlim`, `ylim`, `xticks`, `yticks`, `tick_params` | limits, places, names, `rotation` along `x` |
 | `savefig` | see [Files](#files) |
@@ -161,7 +161,7 @@ What differs in them:
 | `twinx`, `twiny`, `secondary_xaxis`, `secondary_yaxis` | yes |
 | `projection="polar"`, `polar`, `rgrids`, `thetagrids` | yes, with lines, points, bars, areas, contours, `pcolormesh` and the rest; `set_theta_zero_location`, `set_theta_direction`, `set_thetamin`, `set_thetamax`, `set_rlim`, `set_rorigin`, `set_rlabel_position` |
 | `vizers.ticker` | locators and formatters, also a function and a class of your own; `minorticks_on`, `locator_params`, `ticklabel_format`, `tick_params` with `which`, sides, lengths, colours and the grid |
-| `margins`, `autoscale`, `set_xbound`, `invert_xaxis`, `axis` | yes |
+| `margins`, `autoscale`, `set_xbound`, `invert_xaxis`, `axis`, `set_anchor` | yes |
 | `ax.spines` | `set_visible`, `set_color`, `set_linewidth`, `set_position` with `"zero"`, `"center"`, `("data", v)`, `("axes", v)` and `("outward", points)` |
 
 What differs in them:
@@ -174,6 +174,53 @@ What differs in them:
   number has its own.
 - On a polar axis bars start at the middle. Numbers of `r` stand where there is room between the angles.
 - Numbers at the `y` axis can't be turned.
+
+## Charts beside and over charts
+
+`matplotlib` becomes `vizers`, and `mpl_toolkits.axes_grid1` becomes `vizers.axes_grid1`.
+
+| | What is there | Not there |
+| --- | --- | --- |
+| `make_axes_locatable`, `append_axes`, `Divider`, `SubplotDivider`, `HBoxDivider`, `VBoxDivider`, `Size` | sizes in inches, in parts of a chart or of what is free, `new_locator` also for several cells, `auto_adjust` | |
+| `ImageGrid`, `AxesGrid`, `Grid` | `direction`, `axes_pad`, `share_all`, `share_x`, `share_y`, `label_mode`, `aspect`, and colour bars with `cbar_mode`, `cbar_location`, `cbar_size` and `cbar_pad` | |
+| `RGBAxes`, `make_rgb_axes` | yes | |
+| `inset_axes`, `zoomed_inset_axes`, `mark_inset` of `inset_locator` | sizes in inches or parts, `bbox_to_anchor` with any `bbox_transform`, `borderpad` | `BboxPatch` and `BboxConnector` by themselves |
+| `host_subplot`, `host_axes`, `HostAxes`, `ParasiteAxes` | `twinx`, `twiny`, `twin` with a transform, `get_aux_axes`; the legend of the host names what is in all of them | `sharex` and `sharey` with another chart than the host |
+| `ax.axis["left"]` | `toggle`, `set_visible`, `set_label`, the marks, the numbers and the name | |
+| `set_axes_locator` | what a divider gives | a function of your own |
+
+- Distances are the least ones: where the numbers of two neighbours need more, they get it. So nothing has to be tried out.
+
+## Axes along lines of their own
+
+`mpl_toolkits.axisartist` becomes `vizers.axisartist`.
+
+| | What is there |
+| --- | --- |
+| `Axes`, `AxesZero`, `HostAxes`, `ParasiteAxes` | `ax.axis[...]` with axes that can be added and taken out, `new_fixed_axis` with an `offset`, `new_floating_axis`, `toggle_axisline` |
+| an axis | `line`, `major_ticks`, `major_ticklabels`, `label`, `toggle`, `set_axis_direction`, `set_ticklabel_direction`, `set_axislabel_direction`, `invert_ticklabel_direction`, `set_axisline_style` with `"->"` and `"-\|>"`, `get_helper().set_extremes` |
+| `GridHelperCurveLinear` | a transform or a pair of functions, `ExtremeFinderSimple`, `angle_helper.ExtremeFinderCycle`, and locators and formatters, also functions of your own |
+| `floating_axes` | `FloatingAxes` with the shape of a part of a grid, and charts over it in the coordinates of the grid |
+| `angle_helper` | `LocatorDMS`, `LocatorHMS` and the others with the same places as matplotlib, `FormatterDMS`, `FormatterHMS` |
+
+What differs in them:
+
+- Words along a curve are never upside down. Where they would touch, some are left out, and a name goes along its line to where
+  there is room.
+- Words on top of data have a thin edge in the colour of the slide.
+- The grid is on, as in all charts of the style. `ax.grid(False)` takes it away.
+
+## Projections
+
+| | What is there |
+| --- | --- |
+| `projection="aitoff"`, `"hammer"`, `"lambert"`, `"mollweide"` | yes, with `set_longitude_grid`, `set_latitude_grid`, `set_longitude_grid_ends`, and `center_longitude` and `center_latitude` of `lambert` |
+| `register_projection`, `get_projection_class`, `get_projection_names` | yes |
+| a class of your own | `_set_lim_and_transforms` with a `self.transData` that ends in `self.transAxes`, `_gen_axes_patch`, `_gen_axes_spines`, `_init_axis`, `get_xaxis_transform`, and `get_xaxis_text1_transform` for where the numbers stand |
+
+- Lines between two points of a map are bent as the map is.
+- The core draws the grid and the marks of a projection, where its transforms say. A `draw` of your own in a class of `vizers.axis` or
+  `vizers.spines` is not called, and a warning says so.
 
 ## Other coordinates
 
@@ -296,17 +343,14 @@ not tried in the programs themselves:
 
 ## What is not there yet
 
-- **Places:** scales and projections of your own, and
-  the maps of the earth (`aitoff`, `hammer` and their like).
+- **Places:** scales of your own.
 - **Shapes:** `PathPatch`, `FancyArrowPatch`, `FancyBboxPatch`, `ConnectionPatch`, `MarkerStyle`, `patheffects`,
   `offsetbox`, `sankey`.
 - **Fonts:** another than Inter.
-- **Toolkits:** `axes_grid1` and `axisartist`.
 - **Windows:** events, `widgets`, `ginput`.
 - **Triangles:** the finders, smoothers and refiners of `matplotlib.tri`.
 - **Helpers:** `cbook` with its sample data, `units`, `mlab`, `scale`, `legend_handler`.
 - **Looks:** `xkcd`, markers of two colours, frames around a whole figure.
-- **Layout:** `set_anchor`.
 - **In space:** `vertical_axis` of `view_init`.
 - **Colours:** maps of two and more variables, such as `BivarColormap`.
 

@@ -36,6 +36,11 @@ Figure ──layout──▶ Scene ──backend──▶ PDF, SVG, EPS, PNG, JP
   in other units has a `Warp` in place of data.
 - A polar chart is a `View`. `Space` bends points, and what is straight between two of them only in the data goes through
   `chart.outline`, which puts points between.
+- A `Projection` in `plane.rs` is a chart whose `x` and `y` go through a `Transform` together: the maps of a `Globe`, or one of your own. It
+  says what part of the picture is seen, the line around it and where the numbers stand, and `layout/globe.rs` draws the grid.
+- `Rail`s in `rail.rs` are axes along lines of their own, in place of the usual ones: along a side, through the chart at a value, or along a
+  curve. `layout/rails.rs` finds their marks and words, and `Curves` is a grid that has its own coordinates under the data.
+- `figure.lay_through` puts a chart over another one whose data goes through a transform to the numbers of that one.
 
 ## 3D
 
@@ -68,7 +73,8 @@ paint over the seams between them, so these can be seen as fine lines.
 
 Charts are in cells of grids, at places of their own, or over other charts: `axes::Site`. A `Subfigure` is a grid within a cell. `layout::measure`
 finds how much room each chart needs for its words, gives the lines of each grid the room of all charts beside them, and does it three
-times, since what fits depends on the size. `layout::bars` then adds the room of colour bars that are beside several charts.
+times, since what fits depends on the size. A `Divider` has rows and columns in inches, in parts of a chart or of what is free; `layout/divided.rs`
+finds them so that charts with an aspect and their neighbours fit, and an `Anchored` chart is as large as it says in a corner of another one. `layout::bars` then adds the room of colour bars that are beside several charts.
 
 ## Files
 
