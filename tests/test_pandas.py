@@ -1,5 +1,6 @@
 """`pandas.options.plotting.backend = "vizers"`: the same calls as with matplotlib, and the same numbers."""
 
+import io
 import warnings
 
 import matplotlib as mpl
@@ -225,7 +226,7 @@ def test_boxes():
     ax = MANY.groupby("g")[["u", "v"]].boxplot(subplots=False, rot=45)
     assert ax.get_xticklabels()[0].get_text() == "(p, u)"
     MANY[["u"]].plot.box(color={"boxes": "red", "medians": "black"}, vert=False).get_figure().savefig(
-        "/dev/null", format="png"
+        io.BytesIO(), format="png"
     )
     with pytest.raises(ValueError, match="invalid key"):
         MANY[["u"]].plot.box(color={"box": "red"})
@@ -244,7 +245,7 @@ def test_points():
     sizes = MANY.assign(g=MANY["g"].astype(pd.CategoricalDtype(["r", "q", "p"], ordered=True)))
     assert sizes.plot.scatter("u", "v", c="g").get_legend_handles_labels()[1] == ["r", "q", "p"]
     assert MANY.assign(g="red").plot.scatter("u", "v", c="g").get_legend() is None  # colours are colours
-    MANY.plot.scatter("u", "v", color="red", xerr=0.1, yerr="w").get_figure().savefig("/dev/null", format="png")
+    MANY.plot.scatter("u", "v", color="red", xerr=0.1, yerr="w").get_figure().savefig(io.BytesIO(), format="png")
     with pytest.raises(ValueError, match="requires an x and y column"):
         MANY.plot.scatter(None, "v")
     with pytest.raises(ValueError, match="only be used for data frames"):
