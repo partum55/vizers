@@ -210,6 +210,20 @@ class ArtistState(Moved):
     def get_url(self):
         return self._get("link")
 
+    def set_url(self, url):
+        """The address that it leads to where a file can have one: in an SVG and a PDF."""
+        self._put("link", None if url is None else str(url))
+
+    def _patterns(self):
+        return [found if found and found[0] else ("", None) for found in self._get("hatches")] or [("", None)]
+
+    def get_hatch(self):
+        return self._patterns()[0][0] or None
+
+    def get_hatchcolor(self):
+        """The colour of its pattern, or `None` where that goes by the edge or by what is under it."""
+        return self._patterns()[0][1]
+
     def get_sketch_params(self):
         return self._get("sketch")
 
@@ -257,6 +271,13 @@ def _round(end):
 )  # fmt: skip
 class LineState:
     """What a line can be asked, and the setters of its markers."""
+
+    def get_gapcolor(self):
+        """Of what is between its dashes."""
+        return self._get("gap")
+
+    def set_gapcolor(self, gapcolor):
+        self._put("gap_color", gapcolor)
 
     lineStyles = {"-": "solid", "--": "dashed", "-.": "dashdot", ":": "dotted", "None": "nothing"}
     drawStyles = {
@@ -413,6 +434,9 @@ class PointsState(CollectionState):
         """A row of `x` and `y` for each point."""
         x, y = _core(self).data(self.axes._index, self._index)
         return _rows(zip(x, y), 2)
+
+    def get_urls(self):
+        return self._get("links") or [None]
 
     def get_sizes(self):
         """Areas in points squared, one for all or one for each."""
