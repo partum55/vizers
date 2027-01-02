@@ -257,7 +257,9 @@ impl Bars {
                     r.y + label.middle.y + down * cos,
                 );
                 let back = Point::new(-label.line.width / 2.0, 0.0);
-                if let Some(shape) = label.line.shape(color.fade(self.common.alpha)) {
+                // On pale bars they can still be read. They go when the bars go.
+                let alpha = (10.0 * self.common.alpha).min(1.0);
+                if let Some(shape) = label.line.shape(color.fade(alpha)) {
                     let shape = shape.moved(1.0, 0.0, back).moved(1.0, label.turn, at);
                     // Lines under the words are broken: those of a pattern, or a guide that goes through them.
                     let ground = if !labels.on_bars {

@@ -195,7 +195,9 @@ impl Axis {
     pub(crate) fn label_pad(&self, style: &Style) -> f64 {
         let size = self.label_font.over(&style.fonts.label);
         let size = size.points(style.text_size, style);
-        self.label_panel.as_ref().map_or(0.0, |p| p.pad * size)
+        self.label_panel
+            .as_ref()
+            .map_or(0.0, |p| p.frame.pad * size)
     }
 
     /// Where a name stands. A new one goes to the end.

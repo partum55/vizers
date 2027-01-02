@@ -53,7 +53,7 @@ class Events:
         try:
             for ax in self._figure.axes:
                 ax._tell_limits()
-            self.tell("draw_event", renderer=None)
+            self.tell("draw_event", renderer=self._figure.canvas)
         finally:
             self._busy = False
 

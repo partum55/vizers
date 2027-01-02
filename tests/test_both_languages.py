@@ -15,6 +15,7 @@ import vizers.pyplot as plt
 from vizers import colors, patches, ticker
 from vizers import dates as days
 from vizers.animation import FuncAnimation, Transition
+from vizers.collections import RegularPolyCollection
 
 ROOT = pathlib.Path(__file__).parent.parent
 CHARTS = {}
@@ -133,6 +134,24 @@ def shapes():
     ax.add_patch(patches.Polygon([(6, 2), (9, 2.5), (8, 3)], alpha=0.5))
     ax.set_xbound(-1, 8)
     ax.legend()
+    return fig
+
+
+@chart
+def outlines():
+    fig, (left, right) = one(ncols=2)
+    left.set(xlim=(0, 1), ylim=(0, 1))
+    left.add_patch(patches.Annulus((0.25, 0.75), (0.2, 0.1), 0.05, 30))
+    arrow = {"width": 0.05, "head_width": 0.15, "head_length": 0.1, "length_includes_head": True}
+    left.add_patch(patches.FancyArrow(0.1, 0.2, 0.5, 0.2, color="gold", **arrow))
+    way = {"connectionstyle": "arc3,rad=0.3", "shrinkA": 0, "shrinkB": 0, "mutation_scale": 20}
+    left.add_patch(patches.FancyArrowPatch((0.1, 0.9), (0.9, 0.5), arrowstyle="-|>", color="crimson", **way))
+    left.add_patch(patches.FancyBboxPatch((0.6, 0.7), 0.2, 0.1, "round4,pad=0.1", color="crimson", gid="box"))
+    right.patch.set_visible(False)
+    places = {"offsets": [(1, 1), (2, 3), (3, 2)], "offset_transform": right.transData}
+    look = {"facecolor": "crimson", "edgecolor": "k", "linewidth": 1}
+    right.add_collection(RegularPolyCollection(3, sizes=(400, 900), **look, **places))
+    right.set(xlim=(0, 4), ylim=(0, 4))
     return fig
 
 

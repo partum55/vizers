@@ -1,7 +1,7 @@
 //! Areas by their corners, and arrows that are as large as the data says.
 
 use super::{Artist, Common, Scope, common_setters, one_or_each, pick};
-use crate::arrow::{Arrow, Body};
+use crate::arrow::{Arrow, Body, Dart};
 use crate::axes::Axes;
 use crate::color::{Color, Paint};
 use crate::data::Data;
@@ -195,12 +195,13 @@ impl Pointer {
         let mut arrow = self.arrow.clone();
         arrow.alpha *= self.common.alpha;
         if let Some([shaft, wide, long]) = sizes {
-            arrow.body = Body::Area {
-                tail: [shaft; 2],
+            arrow.body = Body::Dart(Dart {
+                tail: [shaft; 3],
                 head: [wide, long],
-            };
+                ..Dart::default()
+            });
         }
-        let mut shapes = arrow.shapes(a, b, None, chart.style.ink, chart.style);
+        let mut shapes = arrow.shapes(a, b, None, chart.style.ink, chart);
         if let (Some(half), Some([shaft, wide, head])) = (self.half, sizes) {
             let long = (b.x - a.x).hypot(b.y - a.y).max(1e-9);
             let (ux, uy) = ((b.x - a.x) / long, (b.y - a.y) / long);

@@ -6,7 +6,7 @@ import pathlib
 from . import _charts, _layout, _table, _vizers, layout_engine
 from ._artist import BarContainer, Line2D, PathCollection, only, scatter_look, take
 from ._axis import Spines
-from ._data import flat, numbers, parse_format, values
+from ._data import flat, number, numbers, parse_format, values
 from ._events import Events
 from ._settings import rcParams
 from ._stats import _bar_errors
@@ -40,7 +40,7 @@ class Axes(*_charts.MIXINS):
     def _add_one(self, kind, index, given):
         """The same for one of several that one call makes. After the last, `settle` says that the call is over."""
         label = given.get("label")
-        artist = kind.__new__(kind)
+        artist = kind.__new__(kind) if isinstance(kind, type) else kind
         artist.axes, artist.figure, artist._index = self, self.figure, index
         artist._label = "" if label is None else str(label)
         return self._dress(artist, given)
@@ -219,6 +219,10 @@ class Page:
 
     transData = property(lambda self: self.figure.transSubfigure)
 
+    @staticmethod
+    def _point(*place):
+        return tuple(number(v) for v in place)
+
 
 # Axes by the name of their projection.
 # Parts of the room from the left and from below.
@@ -264,10 +268,16 @@ class _Canvas:
         self.figure, self.manager = figure, self
 
     def draw(self):
-        """Tells those who want to know that the figure is drawn. That it is when it is shown or written."""
-        self.figure._events.drawn()
+        """Lets everybody have a say who waits for a figure to be drawn. Its picture is made when it is shown or written."""
+        self.figure._ready()
 
     draw_idle = draw
+
+    def get_renderer(self):
+        return self
+
+    def points_to_pixels(self, points):
+        return points * self.figure.dpi / 72
 
     def mpl_connect(self, s, func):
         """Calls `func` with an event when something happens: `"draw_event"`, `"close_event"`, and in a window the buttons, the
@@ -282,9 +292,6 @@ class _Canvas:
 
         pause(0.0)
 
-    def get_renderer(self):
-        """Nothing that could be asked: places are the same without one."""
-
     def get_width_height(self):
         return tuple(round(v * self.figure.dpi) for v in self.figure.get_size_inches())
 
@@ -297,6 +304,7 @@ class _Canvas:
     def buffer_rgba(self):
         """The pixels of the figure: rows, columns, and red, green, blue and alpha, as bytes."""
         w, h = self.get_width_height()
+        self.figure._ready()
         return memoryview(self.figure._core.file("raw")).cast("B", (h, w, 4))
 
     tostring_rgba = buffer_rgba
@@ -333,6 +341,26 @@ class Figure(*_charts.FIGURE_MIXINS):
             self.set_layout_engine(layouts)
 
     number = None  # which `pyplot` gives it
+    _getting_ready = False
+
+    def _ready(self):
+        """Before a picture is made: artists of classes of your own draw themselves, and those who wait for a drawing are called."""
+        if self._getting_ready:
+            return
+        self._getting_ready = True
+        try:
+            for chart in (self._page, *self.axes):
+                for artist in list(chart._artists):
+                    if not type(artist).__module__.startswith("vizers"):
+                        artist.draw(self.canvas)
+            self._events.drawn()
+        finally:
+            self._getting_ready = False
+
+    def _snapshot(self):
+        """The figure as it is now, for a film."""
+        self._ready()
+        return self._core.snapshot()
 
     def add_artist(self, artist, clip=False):
         """Puts a line or a shape of your own on the figure. Its numbers are parts of that, unless it has a transform."""
@@ -446,7 +474,9 @@ class Figure(*_charts.FIGURE_MIXINS):
 
     @property
     def canvas(self):
-        return _Canvas(self)
+        if "_canvas" not in self.__dict__:
+            self._canvas = _Canvas(self)
+        return self._canvas
 
     def set_dpi(self, dpi):
         self._core.set("dpi", float(dpi))
@@ -474,11 +504,11 @@ class Figure(*_charts.FIGURE_MIXINS):
         nothing: nothing is ever cut off, and there is no edge.
         """
         only("savefig", [k for k in rest if k not in _IDLE])
+        self._ready()
         named = isinstance(fname, (str, os.PathLike))
         suffix = pathlib.PurePath(fname).suffix if named else ""
         kind = (format or suffix.lstrip(".") or rcParams["savefig.format"]).lower()
         dpi = rcParams["savefig.dpi"] if dpi is None else dpi
-        self._events.drawn()
         data = self._core.file(
             kind,
             None if dpi == "figure" else float(dpi),
@@ -494,8 +524,8 @@ class Figure(*_charts.FIGURE_MIXINS):
         (path if suffix else path.with_name(f"{path.name}.{kind}")).write_bytes(data)
 
     def _repr_png_(self):
-        self._events.drawn()
         # Notebooks are light or dark, so the figure brings its own slide.
+        self._ready()
         return self._core.file("png", background="paper")
 
     def show(self, warn=True):

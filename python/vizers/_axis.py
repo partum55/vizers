@@ -7,6 +7,7 @@ import numers as nm
 from . import _moments, _vizers, ticker
 from ._artist import only, take
 from ._data import many, number, numbers, values
+from ._state import Moved
 from ._text import Words
 from .cbook import CallbackRegistry
 from .transforms import Transform
@@ -119,6 +120,13 @@ class _Label:
 
     def get_position(self):
         return (self._at, 0) if self._axis._i == 0 else (0, self._at)
+
+    def get_window_extent(self, renderer=None):
+        """The box around it, in pixels from the left lower corner of the page."""
+        axes = self._axis.axes
+        return Moved._box(axes.figure._core.box_of_number(axes._index, self._axis._i, float(self._at)))
+
+    get_tightbbox = get_window_extent
 
     def set_rotation(self, rotation):
         self._axis.axes._rotate(self._axis._i, rotation)
@@ -896,7 +904,7 @@ class Scaled:
         if "colors" in given:
             given["color"] = given["labelcolor"] = given.pop("colors")
         turn = given.pop("labelrotation", given.pop("rotation", None))
-        marks = {"length": "length", "width": "width", "color": "color", "direction": "way"}
+        marks = {"length": "length", "size": "length", "width": "width", "color": "color", "direction": "way"}
         words = {"labelsize": "numbers.size", "labelcolor": "numbers.color", "pad": "gap"}
         places = [name for side in _SIDES for name in (side, f"label{side}")]
         if given.pop("rotation_mode", "xtick") not in _TURNS:
@@ -997,7 +1005,13 @@ class Scaled:
         twin.set(**given)
         return twin
 
-    def _second(self, i, location, functions, given):
+    def _second(self, i, location, functions, transform, given):
+        if transform is not None and (
+            not isinstance(location, (int, float)) or transform not in (self.transAxes, self.transData)
+        ):
+            raise NotImplementedError(
+                "the transform of a second axis says what a number for its place means: transData or transAxes"
+            )
         near, far = ("bottom", "top") if i == 0 else ("left", "right")
         there, back = (float, float) if functions is None else functions
         index = self.figure._core.second(self._index, i, (_function(there), _function(back)))
@@ -1008,7 +1022,9 @@ class Scaled:
             second._axis(i, "side", _NEAR)
         elif isinstance(location, (int, float)):
             second._axis(i, "side", _NEAR)
-            self.figure._core.set_edge(index, side, "at", ("axes", float(location)))
+            self.figure._core.set_edge(
+                index, side, "at", ("data" if transform == self.transData else "axes", float(location))
+            )
             self.figure._core.set_edge(index, side, "shown", True)
         elif location != far:
             raise ValueError(f"a place is {near!r}, {far!r} or a number")
@@ -1016,14 +1032,14 @@ class Scaled:
         return second
 
     def secondary_xaxis(self, location, functions=None, *, transform=None, **given):
-        """The same `x` in other units, above or at `location`: `functions` are there and back."""
-        only("secondary_xaxis", ["transform"] * (transform is not None))
-        return self._second(0, location, functions, given)
+        """The same `x` in other units, above or at `location`: `functions` are there and back. A number is a part of the chart,
+        or a value of `y` with `transform=ax.transData`."""
+        return self._second(0, location, functions, transform, given)
 
     def secondary_yaxis(self, location, functions=None, *, transform=None, **given):
-        """The same `y` in other units, at the right or at `location`: `functions` are there and back."""
-        only("secondary_yaxis", ["transform"] * (transform is not None))
-        return self._second(1, location, functions, given)
+        """The same `y` in other units, at the right or at `location`: `functions` are there and back. A number is a part of the
+        chart, or a value of `x` with `transform=ax.transData`."""
+        return self._second(1, location, functions, transform, given)
 
 
 def _secondary():

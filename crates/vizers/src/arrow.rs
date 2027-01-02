@@ -1,8 +1,10 @@
 //! Arrows from one point of the page to another: how they bend, and what is at their ends.
 
+use crate::artists::Region;
 use crate::color::{Color, Paint};
 use crate::error::{Error, Result};
-use crate::geom::{Path, Point, Rect, Step};
+use crate::geom::{Path, Point};
+use crate::layout::Chart;
 use crate::scene::{Shape, Stroke};
 use crate::style::{Dash, Style};
 
@@ -16,6 +18,8 @@ pub struct Arrow {
     /// More of it that is left out at both ends, as a part of its length.
     pub shrink: f64,
     pub color: Option<Paint>,
+    /// What is inside of full heads, if that is not the colour of the line.
+    pub fill: Option<Paint>,
     /// The line around one that is an area.
     pub edge: Option<Paint>,
     /// Of the line, in points.
@@ -24,6 +28,11 @@ pub struct Arrow {
     pub alpha: f64,
     /// What the lengths of the heads are parts of, in points; `None` is the size of the text.
     pub size: Option<f64>,
+    /// Where in the box of the words it starts from, in parts of it from the left lower corner. What is seen of it begins at the
+    /// edge.
+    pub start: [f64; 2],
+    /// Areas that it does not go into: where it starts, in place of the box of the words, and where it ends.
+    pub keeps_off: [Option<Region>; 2],
 }
 
 /// What an arrow is drawn as.
@@ -31,8 +40,20 @@ pub struct Arrow {
 pub enum Body {
     /// A line with these at its start and its end.
     Line(Tip, Tip),
-    /// An area with these widths at the start and where the head begins, and the width and the length of the head, in points.
-    Area { tail: [f64; 2], head: [f64; 2] },
+    Dart(Dart),
+}
+
+/// An arrow that is an area, in points.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Dart {
+    /// How wide it is at its start, half way, and where its head begins.
+    pub tail: [f64; 3],
+    /// How wide the head is, and how long.
+    pub head: [f64; 2],
+    /// How deep its start is cut in, as a swallow's tail.
+    pub notch: f64,
+    /// How far the corners of the head lie back behind where it meets the shaft.
+    pub barb: f64,
 }
 
 /// The end of a line. Lengths are parts of [`Arrow::size`].
@@ -43,10 +64,10 @@ pub enum Tip {
     Open(f64, f64),
     /// A full triangle.
     Full(f64, f64),
-    /// A line across, by half of its width.
-    Bar(f64),
-    /// A bracket: half of its width, and how far its ends go back along the line.
-    Bracket(f64, f64),
+    /// A line across: half of its width, and how far it is turned against the clock, in degrees.
+    Bar(f64, f64),
+    /// A bracket: half of its width, how far its ends go out along the line, and how far it is turned.
+    Bracket(f64, f64, f64),
 }
 
 /// How an arrow gets from one point to another.
@@ -61,8 +82,19 @@ pub enum Way {
     Corner { start: f64, end: f64, radius: f64 },
     /// A curve that leaves the ends at these angles.
     Bend { start: f64, end: f64 },
-    /// Out to the side, along, and back, as a part of its length.
-    Bridge(f64),
+    /// A line that leaves the ends at these angles for so many points, if it has such an arm there, with round corners of this radius.
+    Arms {
+        start: Option<(f64, f64)>,
+        end: Option<(f64, f64)>,
+        radius: f64,
+    },
+    /// Out to the side, along, and back. It goes out by this part of its length, and by the longer one of two lengths in points. The
+    /// way along is as the line between the ends, or at an angle.
+    Bridge {
+        part: f64,
+        arms: [f64; 2],
+        angle: Option<f64>,
+    },
 }
 
 const OPEN: Tip = Tip::Open(0.42, 0.24);
@@ -81,12 +113,27 @@ impl Default for Arrow {
             dash: Dash::Solid,
             alpha: 1.0,
             size: None,
+            fill: None,
+            start: [0.5; 2],
+            keeps_off: [None, None],
         }
     }
 }
 
+impl Arrow {
+    /// One with matplotlib's names for its body and its way, such as `-|>` and `arc3,rad=0.2`.
+    pub fn parse(body: &str, way: &str, size: f64) -> Result<Self> {
+        Ok(Self {
+            body: Body::parse(body, size)?,
+            way: Way::parse(way)?,
+            size: Some(size),
+            ..Self::default()
+        })
+    }
+}
+
 /// The numbers after the name in `"name,key=number,key=number"`.
-fn options<'a>(text: &'a str, known: &[&str]) -> Result<(&'a str, Vec<Option<f64>>)> {
+pub(crate) fn options<'a>(text: &'a str, known: &[&str]) -> Result<(&'a str, Vec<Option<f64>>)> {
     let mut parts = text.split(',').map(str::trim);
     let name = parts.next().unwrap_or_default();
     let mut found = vec![None; known.len()];
@@ -115,30 +162,36 @@ impl Body {
             "lengthA",
             "lengthB",
             "shrink_factor",
+            "angleA",
+            "angleB",
         ];
         let (name, v) = options(text, KEYS)?;
         let [long, wide, tail, ..] = v[..] else {
             return Err(Error::value("an arrow style"));
         };
-        let area = |tail: [f64; 2], head: [f64; 2]| {
-            Ok(Self::Area {
+        let area = |tail: [f64; 3], head: [f64; 2], notch: f64, barb: f64| {
+            Ok(Self::Dart(Dart {
                 tail: tail.map(|t| t * size),
                 head: head.map(|h| h * size),
-            })
+                notch: notch * size,
+                barb: barb * size,
+            }))
         };
         match name {
             "simple" => {
-                let tail = tail.unwrap_or(0.2);
-                return area([tail; 2], [wide.unwrap_or(0.5), long.unwrap_or(0.5)]);
+                let head = [wide.unwrap_or(0.5), long.unwrap_or(0.5)];
+                return area([tail.unwrap_or(0.2); 3], head, 0.0, 0.0);
             }
             "fancy" => {
-                let tail = tail.unwrap_or(0.4);
-                return area(
-                    [0.1 * tail, tail],
-                    [wide.unwrap_or(0.4) * 2.0, long.unwrap_or(0.4) * 1.4],
-                );
+                let (tail, long) = (tail.unwrap_or(0.4), long.unwrap_or(0.4));
+                let head = [wide.unwrap_or(0.4), long];
+                return area([tail, 0.6 * tail, 0.3 * tail], head, 0.3 * tail, 0.2 * long);
             }
-            "wedge" => return area([tail.unwrap_or(0.3), 0.0], [0.0, 0.0]),
+            "wedge" => {
+                let tail = tail.unwrap_or(0.3);
+                let half = v[7].unwrap_or(0.5) * tail;
+                return area([tail, half, 0.0], [0.0; 2], 0.0, 0.0);
+            }
             _ => {}
         }
         let Some(dash) = name.find('-') else {
@@ -151,18 +204,22 @@ impl Body {
             Tip::Full(l, w) => Tip::Full(long.unwrap_or(l), wide.unwrap_or(w)),
             tip => tip,
         };
-        let tip = |text: &str, half: Option<f64>, arm: Option<f64>| {
+        let tip = |text: &str, half: Option<f64>, arm: Option<f64>, turn: Option<f64>| {
+            let turn = turn.unwrap_or(0.0);
             Ok(match text {
                 "" => Tip::None,
                 "<" | ">" => open(OPEN),
                 "<|" | "|>" => open(FULL),
-                "|" => Tip::Bar(half.unwrap_or(1.0) * 0.5),
-                "[" | "]" => Tip::Bracket(half.unwrap_or(1.0), arm.unwrap_or(0.2)),
+                "|" => Tip::Bar(half.unwrap_or(0.5), turn),
+                "[" | "]" => Tip::Bracket(half.unwrap_or(1.0), arm.unwrap_or(0.2), turn),
                 _ => return Err(unknown(name)),
             })
         };
         // The bracket of `]-` opens away from the line, as that of `-[` does.
-        Ok(Self::Line(tip(left, v[3], v[5])?, tip(right, v[4], v[6])?))
+        Ok(Self::Line(
+            tip(left, v[3], v[5], v[8])?,
+            tip(right, v[4], v[6], v[9])?,
+        ))
     }
 }
 
@@ -174,9 +231,14 @@ fn unknown(name: &str) -> Error {
 }
 
 impl Way {
-    /// One of matplotlib's styles of connections: `arc3,rad=0.2`, `angle,angleA=0,angleB=90,rad=5`, `angle3` or `bar`.
+    /// One of matplotlib's styles of connections: `arc3,rad=0.2`, `angle,angleA=0,angleB=90,rad=5`, `angle3`, `arc,armA=20` or `bar`.
     pub fn parse(text: &str) -> Result<Self> {
-        let (name, v) = options(text, &["rad", "angleA", "angleB", "fraction"])?;
+        let (name, v) = options(
+            text,
+            &[
+                "rad", "angleA", "angleB", "fraction", "armA", "armB", "angle",
+            ],
+        )?;
         let angles = (v[1].unwrap_or(90.0), v[2].unwrap_or(0.0));
         Ok(match name {
             "arc3" => match v[0].unwrap_or(0.0) {
@@ -192,10 +254,25 @@ impl Way {
                 end: angles.1,
                 radius: v[0].unwrap_or(0.0),
             },
-            "bar" => Self::Bridge(v[3].unwrap_or(0.3)),
+            "arc" => {
+                let arm = |angle: Option<f64>, long: Option<f64>| {
+                    long.filter(|l| *l != 0.0)
+                        .map(|l| (angle.unwrap_or(0.0), l))
+                };
+                Self::Arms {
+                    start: arm(v[1], v[4]),
+                    end: arm(v[2], v[5]),
+                    radius: v[0].unwrap_or(0.0),
+                }
+            }
+            "bar" => Self::Bridge {
+                part: v[3].unwrap_or(0.3),
+                arms: [v[4].unwrap_or(0.0), v[5].unwrap_or(0.0)],
+                angle: v[6],
+            },
             _ => {
                 return Err(Error::value(format!(
-                    "{name:?} is not a connection of vizers: take 'arc3', 'angle', 'angle3' or 'bar'"
+                    "{name:?} is not a connection of vizers: take 'arc3', 'angle', 'angle3', 'arc' or 'bar'"
                 )));
             }
         })
@@ -213,32 +290,70 @@ impl Way {
                 None => vec![a, b],
             },
             Self::Corner { start, end, radius } => match crossing(a, start, b, end) {
-                Some(corner) => {
-                    let toward = |p: Point| {
-                        let long = (p.x - corner.x).hypot(p.y - corner.y);
-                        let part = if long > 0.0 {
-                            (radius / long).min(1.0)
-                        } else {
-                            0.0
-                        };
-                        Point::new(
-                            corner.x + (p.x - corner.x) * part,
-                            corner.y + (p.y - corner.y) * part,
-                        )
-                    };
-                    let mut points = vec![a];
-                    points.extend(curve(toward(a), corner, toward(b)));
-                    points.push(b);
-                    points
-                }
+                Some(corner) => round(&[a, corner, b], radius),
                 None => vec![a, b],
             },
-            Self::Bridge(part) => {
-                let side = |p: Point| Point::new(p.x - part * dy, p.y + part * dx);
-                vec![a, side(a), side(b), b]
+            Self::Arms { start, end, radius } => {
+                let out = |p: Point, arm: Option<(f64, f64)>| {
+                    arm.map(|(angle, long)| {
+                        let (sin, cos) = angle.to_radians().sin_cos();
+                        Point::new(p.x + long * cos, p.y - long * sin)
+                    })
+                };
+                let line: Vec<Point> = [Some(a), out(a, start), out(b, end), Some(b)]
+                    .into_iter()
+                    .flatten()
+                    .collect();
+                round(&line, radius)
+            }
+            Self::Bridge { part, arms, angle } => {
+                let long = dx.hypot(dy);
+                if long == 0.0 {
+                    return vec![a, b];
+                }
+                // Along the way, and how far the other end lies beside it.
+                let (mut way, mut along, mut beside) = ((dx / long, dy / long), long, 0.0);
+                if let Some(angle) = angle {
+                    let (sin, cos) = angle.to_radians().sin_cos();
+                    way = (cos, -sin);
+                    along = dx * way.0 + dy * way.1;
+                    beside = dx * way.1 - dy * way.0;
+                }
+                let end = Point::new(a.x + along * way.0, a.y + along * way.1);
+                let out = part * long + arms[0].max(arms[1] - beside);
+                let out = if along < 0.0 { -out } else { out };
+                let side = |p: Point| Point::new(p.x - out * way.1, p.y + out * way.0);
+                vec![a, side(a), side(end), b]
             }
         }
     }
+}
+
+/// A line with its corners made round.
+fn round(line: &[Point], radius: f64) -> Vec<Point> {
+    let mut points = vec![line[0]];
+    for corner in line.windows(3) {
+        let [before, corner, after] = [corner[0], corner[1], corner[2]];
+        let toward = |p: Point| {
+            let long = far(p, corner);
+            let part = if long > 0.0 {
+                (radius / long).min(1.0)
+            } else {
+                0.0
+            };
+            Point::new(
+                corner.x + (p.x - corner.x) * part,
+                corner.y + (p.y - corner.y) * part,
+            )
+        };
+        if radius > 0.0 {
+            points.extend(curve(toward(before), corner, toward(after)));
+        } else {
+            points.push(corner);
+        }
+    }
+    points.extend(line.last());
+    points
 }
 
 fn curve(a: Point, c: Point, b: Point) -> Vec<Point> {
@@ -297,18 +412,10 @@ fn without_end(points: &[Point], by: f64) -> Vec<Point> {
     back
 }
 
-/// A corner-cornered box that a line starts in the middle of.
-pub type Hull = [Point; 4];
-
-fn holds(hull: &Hull, p: Point) -> bool {
-    let side = |a: Point, b: Point| (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
-    let sides = [0, 1, 2, 3].map(|i| side(hull[i], hull[(i + 1) % 4]));
-    sides.iter().all(|s| *s >= 0.0) || sides.iter().all(|s| *s <= 0.0)
-}
-
-/// What is left of a line that starts inside a box, from where it last leaves it.
-fn outside(points: &[Point], hull: &Hull) -> Vec<Point> {
-    let Some(last) = points.iter().rposition(|p| holds(hull, *p)) else {
+/// What is left of a line that starts inside an area, from where it last leaves it.
+fn outside(points: &[Point], area: &Path) -> Vec<Point> {
+    let inside = area.holds_all(points, 0.0);
+    let Some(last) = inside.iter().rposition(|held| *held) else {
         return points.to_vec();
     };
     if last + 1 == points.len() {
@@ -318,7 +425,7 @@ fn outside(points: &[Point], hull: &Hull) -> Vec<Point> {
     let (mut inside, mut out) = (points[last], points[last + 1]);
     for _ in 0..24 {
         let middle = Point::new((inside.x + out.x) / 2.0, (inside.y + out.y) / 2.0);
-        if holds(hull, middle) {
+        if area.holds(middle) {
             inside = middle;
         } else {
             out = middle;
@@ -330,23 +437,35 @@ fn outside(points: &[Point], hull: &Hull) -> Vec<Point> {
 }
 
 impl Arrow {
-    /// The shapes of an arrow from `a` to `b`. It starts outside of the box, if there is one. `usual` is its colour unless it
-    /// was asked for.
+    /// The shapes of an arrow from `a` to `b`. It starts outside of the area `from`, if there is one and it has no other. `usual` is
+    /// its colour unless it was asked for.
     pub(crate) fn shapes(
         &self,
         a: Point,
         b: Point,
-        from: Option<&Hull>,
+        from: Option<&Path>,
         usual: Color,
-        style: &Style,
+        chart: &Chart,
     ) -> Vec<Shape> {
         let mut points = self.way.points(a, b);
-        if let Some(hull) = from {
-            points = outside(&points, hull);
+        let [first, last] = &self.keeps_off;
+        let first = first.as_ref().map(|region| chart.outline_of(region));
+        if let Some(area) = first.as_ref().or(from) {
+            points = outside(&points, area);
         }
+        if let Some(region) = last {
+            points.reverse();
+            points = outside(&points, &chart.outline_of(region));
+            points.reverse();
+        }
+        self.along(points, usual, chart.style)
+    }
+
+    /// The same along a line that is there already.
+    pub(crate) fn along(&self, points: Vec<Point>, usual: Color, style: &Style) -> Vec<Shape> {
         let cut = self.shrink * length(&points);
-        points = without_end(&points, self.gaps[1].max(0.0) + cut);
-        points = without_start(&points, self.gaps[0].max(0.0) + cut);
+        let points = without_end(&points, self.gaps[1].max(0.0) + cut);
+        let points = without_start(&points, self.gaps[0].max(0.0) + cut);
         if length(&points) < 0.5 {
             return Vec::new();
         }
@@ -354,7 +473,7 @@ impl Arrow {
         let width = self.width.unwrap_or(0.55 * style.line_width);
         let size = self.size.unwrap_or(style.text_size);
         match self.body {
-            Body::Area { tail, head } => {
+            Body::Dart(body) => {
                 let edge = self.edge.map(|e| Stroke {
                     round: true,
                     ..Stroke::solid(
@@ -364,7 +483,7 @@ impl Arrow {
                 });
                 vec![Shape {
                     stroke: edge,
-                    ..Shape::filled(area(&points, tail, head), color)
+                    ..Shape::filled(area(&points, body), color)
                 }]
             }
             Body::Line(start, end) => {
@@ -416,20 +535,22 @@ impl Arrow {
                                 without_start(&line, 0.8 * long)
                             };
                         }
-                        Tip::Bar(half) => {
+                        Tip::Bar(half, turn) => {
                             let u = unit(back(1.0));
                             let half = half * size;
-                            strokes.line_through(&[about(u, 0.0, half), about(u, 0.0, -half)]);
+                            let line = [about(u, 0.0, half), about(u, 0.0, -half)];
+                            strokes.line_through(&line.map(|q| turned(q, p, turn)));
                         }
-                        Tip::Bracket(half, arm) => {
+                        Tip::Bracket(half, arm, turn) => {
                             let u = unit(back(1.0));
                             let (half, arm) = (half * size, arm * size);
-                            strokes.line_through(&[
+                            let line = [
                                 about(u, -arm, half),
                                 about(u, 0.0, half),
                                 about(u, 0.0, -half),
                                 about(u, -arm, -half),
-                            ]);
+                            ];
+                            strokes.line_through(&line.map(|q| turned(q, p, turn)));
                         }
                     }
                 }
@@ -457,15 +578,31 @@ impl Arrow {
                     ));
                 }
                 if !strokes.is_empty() {
-                    out.push(Shape::stroked(strokes, stroke));
+                    out.push(Shape::stroked(strokes, stroke.clone()));
                 }
                 if !full.is_empty() {
-                    out.push(Shape::filled(full, color));
+                    out.push(match self.fill {
+                        Some(fill) => Shape {
+                            stroke: Some(Stroke {
+                                round: true,
+                                ..Stroke::solid(color, width)
+                            }),
+                            ..Shape::filled(full, paint(Some(fill), usual, style).fade(self.alpha))
+                        },
+                        None => Shape::filled(full, color),
+                    });
                 }
                 out
             }
         }
     }
+}
+
+/// A point turned about another one, in degrees against the clock.
+fn turned(p: Point, about: Point, degrees: f64) -> Point {
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    let (x, y) = (p.x - about.x, p.y - about.y);
+    Point::new(about.x + x * cos + y * sin, about.y - x * sin + y * cos)
 }
 
 fn paint(paint: Option<Paint>, usual: Color, style: &Style) -> Color {
@@ -477,7 +614,25 @@ fn paint(paint: Option<Paint>, usual: Color, style: &Style) -> Color {
 }
 
 /// The outline of an arrow along a line.
-fn area(points: &[Point], tail: [f64; 2], [head_width, head_long]: [f64; 2]) -> Path {
+fn area(points: &[Point], body: Dart) -> Path {
+    let ([first, middle, last], [head_width, head_long]) = (body.tail, body.head);
+    // A straight line bends where its width does.
+    let many: Vec<Point>;
+    let points = if (first + last - 2.0 * middle).abs() > 1e-9 && points.len() < 16 {
+        let parts = |p: &[Point]| {
+            let (a, b) = (p[0], p[1]);
+            (0..16).map(move |i| {
+                let t = f64::from(i) / 16.0;
+                Point::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)
+            })
+        };
+        many = (points.windows(2).flat_map(parts))
+            .chain(points.last().copied())
+            .collect();
+        &many
+    } else {
+        points
+    };
     let whole = length(points);
     // One that is too short for its head is small as a whole.
     let scale = if head_long > 0.0 {
@@ -487,7 +642,7 @@ fn area(points: &[Point], tail: [f64; 2], [head_width, head_long]: [f64; 2]) -> 
     };
     let (head_long, head_width) = (head_long * scale, head_width * scale);
     let shaft = if head_long > 0.0 {
-        without_end(points, head_long)
+        without_end(points, (head_long - body.barb * scale).max(0.0))
     } else {
         points.to_vec()
     };
@@ -502,13 +657,19 @@ fn area(points: &[Point], tail: [f64; 2], [head_width, head_long]: [f64; 2]) -> 
         if i > 0 {
             along += far(shaft[i - 1], shaft[i]);
         }
-        let last = normal(shaft[i.saturating_sub(1)], shaft[(i + 1).min(n - 1)]);
-        let half = 0.5 * scale * (tail[0] + (tail[1] - tail[0]) * along / long);
+        let side = normal(shaft[i.saturating_sub(1)], shaft[(i + 1).min(n - 1)]);
+        // Through all three widths.
+        let t = along / long;
+        let wide = first * (1.0 - t) * (1.0 - 2.0 * t)
+            + middle * 4.0 * t * (1.0 - t)
+            + last * t * (2.0 * t - 1.0);
+        let half = 0.5 * scale * wide;
         let p = shaft[i];
-        left.push(Point::new(p.x + half * last.x, p.y + half * last.y));
-        right.push(Point::new(p.x - half * last.x, p.y - half * last.y));
+        left.push(Point::new(p.x + half * side.x, p.y + half * side.y));
+        right.push(Point::new(p.x - half * side.x, p.y - half * side.y));
     }
-    if let (Some(&neck), Some(&tip), true) = (shaft.last(), points.last(), head_long > 0.0) {
+    let neck = without_end(points, head_long).last().copied();
+    if let (Some(neck), Some(&tip), true) = (neck, points.last(), head_long > 0.0) {
         let last = normal(neck, tip);
         let half = head_width / 2.0;
         left.push(Point::new(neck.x + half * last.x, neck.y + half * last.y));
@@ -517,41 +678,22 @@ fn area(points: &[Point], tail: [f64; 2], [head_width, head_long]: [f64; 2]) -> 
     }
     right.reverse();
     left.extend(right);
-    Path::polygon(&left)
-}
-
-/// A box with round corners.
-pub(crate) fn rounded(r: Rect, radius: f64) -> Path {
-    let radius = radius.min(r.w / 2.0).min(r.h / 2.0);
-    if radius <= 0.01 {
-        return Path::rect(r);
+    if body.notch > 0.0 {
+        left.extend(without_start(points, body.notch * scale).first());
     }
-    let k = radius * (1.0 - 0.552_284_75);
-    let p = Point::new;
-    let (x0, y0, x1, y1) = (r.x, r.y, r.right(), r.bottom());
-    Path(vec![
-        Step::Move(p(x0 + radius, y0)),
-        Step::Line(p(x1 - radius, y0)),
-        Step::Cubic(p(x1 - k, y0), p(x1, y0 + k), p(x1, y0 + radius)),
-        Step::Line(p(x1, y1 - radius)),
-        Step::Cubic(p(x1, y1 - k), p(x1 - k, y1), p(x1 - radius, y1)),
-        Step::Line(p(x0 + radius, y1)),
-        Step::Cubic(p(x0 + k, y1), p(x0, y1 - k), p(x0, y1 - radius)),
-        Step::Line(p(x0, y0 + radius)),
-        Step::Cubic(p(x0, y0 + k), p(x0 + k, y0), p(x0 + radius, y0)),
-        Step::Close,
-    ])
+    Path::polygon(&left)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::geom::Rect;
 
     const A: Point = Point::new(0.0, 0.0);
     const B: Point = Point::new(100.0, 0.0);
 
     fn shapes(arrow: &Arrow) -> Vec<Shape> {
-        arrow.shapes(A, B, None, Color::hex(0), &Style::simple())
+        arrow.along(arrow.way.points(A, B), Color::hex(0), &Style::simple())
     }
 
     #[test]
@@ -561,22 +703,22 @@ mod tests {
         assert_eq!(body("<|-|>").unwrap(), Body::Line(FULL, FULL));
         assert_eq!(body("-").unwrap(), Body::Line(Tip::None, Tip::None));
         assert!(
-            matches!(body("-[, widthB=2").unwrap(), Body::Line(_, Tip::Bracket(w, _)) if w == 2.0)
+            matches!(body("-[, widthB=2").unwrap(), Body::Line(_, Tip::Bracket(w, _, _)) if w == 2.0)
         );
         assert!(matches!(
             body("|-|").unwrap(),
-            Body::Line(Tip::Bar(_), Tip::Bar(_))
+            Body::Line(Tip::Bar(..), Tip::Bar(..))
         ));
         assert!(
             matches!(body("-|>,head_length=1").unwrap(), Body::Line(_, Tip::Full(l, _)) if l == 1.0)
         );
-        assert!(matches!(body("simple").unwrap(), Body::Area { .. }));
+        assert!(matches!(body("simple").unwrap(), Body::Dart(_)));
         for wrong in ["", "=>", "->,size=3", "->,head_length=x", "~-"] {
             assert!(body(wrong).is_err(), "{wrong}");
         }
         assert_eq!(Way::parse("arc3").unwrap(), Way::Straight);
         assert_eq!(Way::parse("arc3,rad=-.2").unwrap(), Way::Bow(-0.2));
-        assert!(Way::parse("arc,armA=3").is_err());
+        assert!(Way::parse("arc,arm=3").is_err());
     }
 
     #[test]
@@ -592,29 +734,15 @@ mod tests {
             "{b:?}"
         );
         // One that is too short for them is not there.
-        let none = arrow.shapes(
-            A,
-            Point::new(12.0, 0.0),
-            None,
-            Color::hex(0),
-            &Style::simple(),
-        );
+        let short = vec![A, Point::new(12.0, 0.0)];
+        let none = arrow.along(short, Color::hex(0), &Style::simple());
         assert!(none.is_empty());
     }
 
     #[test]
     fn it_starts_where_it_leaves_the_box() {
-        let hull =
-            [(-20.0, -5.0), (20.0, -5.0), (20.0, 5.0), (-20.0, 5.0)].map(|p| Point::new(p.0, p.1));
-        let arrow = Arrow {
-            gaps: [0.0; 2],
-            way: Way::Bow(0.3),
-            ..Arrow::default()
-        };
-        let all = arrow.shapes(A, B, Some(&hull), Color::hex(0), &Style::simple());
-        let Step::Move(start) = all[0].path.0[0] else {
-            panic!()
-        };
+        let hull = Path::rect(Rect::new(-20.0, -5.0, 40.0, 10.0));
+        let start = outside(&Way::Bow(0.3).points(A, B), &hull)[0];
         // At the edge, not in it and not far from it.
         assert!(
             (start.y - 5.0).abs() < 1e-3 || (start.x - 20.0).abs() < 1e-3,
@@ -634,7 +762,14 @@ mod tests {
                 .iter()
                 .all(|p| p.y.abs() < 5.1 || (p.x - 50.0).abs() < 5.1)
         );
-        assert_eq!(Way::Bridge(0.2).points(A, B)[1], Point::new(0.0, 20.0));
+        let bar = Way::parse("bar,fraction=0.2").unwrap();
+        assert_eq!(bar.points(A, B)[1], Point::new(0.0, 20.0));
+        // At an angle one of its arms is longer.
+        let bar = Way::parse("bar,fraction=0,armA=10,angle=0").unwrap();
+        let points = bar.points(A, Point::new(50.0, 30.0));
+        assert!((points[2].x - 50.0).abs() < 1e-9 && (points[1].y - points[2].y).abs() < 1e-9);
+        let arms = Way::parse("arc,angleA=90,armA=20").unwrap();
+        assert!((arms.points(A, B)[1].y + 20.0).abs() < 1e-9);
     }
 
     #[test]

@@ -64,6 +64,7 @@ def open_windows(figures):
         figure._events.drawn()
         moves = figure._animation
         if moves is None:
+            figure._ready()
             _vizers.show_figure(number, _name(figure), figure._core)
         elif number not in _open:
             _vizers.show_frames(number, _name(figure), moves._timed(), moves._repeat, moves._playing)

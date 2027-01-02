@@ -174,7 +174,7 @@ fn on(scale: &Scale, (lo, hi): (f64, f64)) -> (f64, f64) {
 }
 
 /// How far the data goes along one axis, and what the axis may do about it.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Extent {
     lo: f64,
     hi: f64,
@@ -185,6 +185,8 @@ pub struct Extent {
     to_zero: bool,
     stands: bool,
     names: bool,
+    /// Where it ends at once, whatever room is asked for.
+    sticky: Vec<f64>,
     /// What is not between these has no place on the axis.
     domain: (f64, f64),
 }
@@ -200,6 +202,7 @@ impl Extent {
             to_zero: false,
             stands: false,
             names: false,
+            sticky: Vec::new(),
             domain: scale.domain(),
         }
     }
@@ -258,6 +261,7 @@ impl Extent {
         self.to_zero |= other.to_zero;
         self.stands |= other.stands;
         self.names |= other.names;
+        self.sticky.extend(&other.sticky);
     }
 
     fn of(ax: &Axes, own: usize, axis: usize, scale: &Scale, style: &Style) -> Self {
@@ -279,6 +283,9 @@ impl Extent {
                 }
                 _ => artist.extent(axis, scope, &mut e),
             }
+            if let Some(sticky) = artist.common().sticky.get(axis) {
+                e.sticky.extend(sticky);
+            }
             e.stands |= flat && axis == upright && artist.stands_on_zero();
         }
         let names = ax.axis(axis).names.len();
@@ -299,7 +306,7 @@ impl Extent {
             artist.extent(axis, scope, self);
             return true;
         }
-        let mut points = artist.corners().unwrap_or_else(|| {
+        let points = artist.corners().unwrap_or_else(|| {
             let [x, y] = [0, 1].map(|i| {
                 let mut own = Self::on(&Scale::Linear);
                 let scale = &Scale::Linear;
@@ -308,10 +315,23 @@ impl Extent {
             });
             vec![[x[0], y[0]], [x[1], y[0]], [x[1], y[1]], [x[0], y[1]]]
         });
-        before.apply_all(&mut points);
-        points.iter().for_each(|p| self.add(p[axis]));
-        self.margin(0.05);
+        self.add_through(points, way, axis, scope);
         true
+    }
+
+    /// Takes points whose numbers go through a transform, if they end up among the data along this axis.
+    pub(crate) fn add_through(
+        &mut self,
+        mut points: Vec<[f64; 2]>,
+        way: &Transform,
+        axis: usize,
+        scope: Scope,
+    ) {
+        if let Some(before) = way.before_data(scope.own, axis) {
+            before.apply_all(&mut points);
+            points.iter().for_each(|p| self.add(p[axis]));
+            self.margin(0.05);
+        }
     }
 
     /// Where the axis ends. `margin` is the room that the person asked for.
@@ -337,6 +357,11 @@ impl Extent {
         let wide = margin.unwrap_or(self.margin) * span;
         // Bars stand on the axis, whatever room is asked for.
         let on_floor = |edge: f64| self.stands && edge == 0.0;
+        let stuck = |edge: f64| {
+            self.sticky
+                .iter()
+                .any(|v| (v - edge).abs() <= 1e-9 * span.abs())
+        };
         // A function may have no number there.
         let back = |at: f64, edge: f64| {
             Some(scale.back(at))
@@ -345,6 +370,8 @@ impl Extent {
         };
         let from = if holds_zero && lo >= 0.0 && (near(lo) || on_floor(lo) || round) {
             0.0
+        } else if stuck(lo) {
+            lo
         } else if let (Scale::Log { base, .. }, true) = (scale, self.stands && margin.is_none()) {
             // The lowest bar is a bar too.
             power(*base, (a - 0.05).floor())
@@ -355,7 +382,7 @@ impl Extent {
         };
         let to = if holds_zero && hi <= 0.0 && (near(-hi) || on_floor(hi)) {
             0.0
-        } else if wide == 0.0 {
+        } else if wide == 0.0 || stuck(hi) {
             hi
         } else {
             back(b + wide, hi)
@@ -403,7 +430,7 @@ pub fn limits_of_all(figures: &[Figure], style: &Style) -> Vec<Vec<Limits>> {
         for (i, extent) in extents(figure, style).iter().enumerate() {
             match all.get_mut(i) {
                 Some(so_far) => (0..3).for_each(|axis| so_far[axis].merge(&extent[axis])),
-                None => all.push(*extent),
+                None => all.push(extent.clone()),
             }
         }
     }
@@ -447,9 +474,9 @@ fn extents(figure: &Figure, style: &Style) -> Vec<[Extent; 3]> {
     let mut extents: Vec<[Extent; 3]> = charts
         .map(|(i, ax)| [0, 1, 2].map(|k| Extent::of(ax, i, k, &scale(figure, i, k), style)))
         .collect();
-    for axis in 0..2 {
+    for axis in 0..3 {
         for i in 0..extents.len() {
-            let own = extents[i][axis];
+            let own = extents[i][axis].clone();
             extents[leader(figure, i, axis)][axis].merge(&own);
         }
     }
@@ -478,7 +505,7 @@ fn ends(figure: &Figure, extents: &[[Extent; 3]]) -> Vec<Limits> {
             let (lo, hi) = if polar && axis == 0 {
                 (0.0, TAU)
             } else {
-                let extent = extents[leader(figure, i, axis)][axis];
+                let extent = &extents[leader(figure, i, axis)][axis];
                 if calendars[axis].is_some() && extent.lo == extent.hi {
                     (extent.lo - 1.0, extent.hi + 1.0) // one date, and a day on each side
                 } else {

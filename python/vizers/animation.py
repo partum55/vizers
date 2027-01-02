@@ -50,7 +50,7 @@ class _Writer:
         """Adds the figure as it is now."""
         only("grab_frame", [k for k in how if k not in ("facecolor", "transparent")])
         self._how = how
-        self._frames.append(self._fig._core.snapshot())
+        self._frames.append(self._fig._snapshot())
 
     def finish(self):
         frames, self._frames = self._frames, None
@@ -288,7 +288,7 @@ class FuncAnimation(_Frames):
             if self._count is not None and len(drawn) >= self._count:
                 break
             self._func(value, *self._args)
-            drawn.append(self._fig._core.snapshot())
+            drawn.append(self._fig._snapshot())
         return drawn
 
     def new_frame_seq(self):
@@ -320,7 +320,7 @@ class ArtistAnimation(_Frames):
         for frame in self._each:
             for artist in frame:
                 artist.set_visible(True)
-            drawn.append(self._fig._core.snapshot())
+            drawn.append(self._fig._snapshot())
             for artist in frame:
                 artist.set_visible(False)
         # The figure stays as the first frame.
@@ -348,7 +348,7 @@ class Transition(Animation):
             raise ValueError(
                 "a transition needs something to go to: a function that changes the figure, or another figure"
             )
-        first, self._states = fig._root, [fig._core.snapshot()]
+        first, self._states = fig._root, [fig._snapshot()]
         for change in changes:
             if isinstance(change, Figure):
                 fig = change
@@ -356,7 +356,7 @@ class Transition(Animation):
                 change()
             else:
                 raise TypeError("a state is a function that changes the figure, or another figure")
-            self._states.append(fig._core.snapshot())
+            self._states.append(fig._snapshot())
         self._timing = float(seconds), float(hold), easing, float(fps)
         self._repeat = bool(repeat)
         first._animation = self

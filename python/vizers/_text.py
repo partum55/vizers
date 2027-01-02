@@ -4,9 +4,10 @@ import copy
 from types import SimpleNamespace
 
 from . import _vizers
-from ._artist import Artist, Line2D, _setter, take
+from ._artist import Artist, _setter, take
 from ._settings import rcParams
 from ._state import PLACING, Moved
+from ._styles import arrow_props, panel_props
 from .colors import to_rgba
 from .transforms import Bbox, BboxBase, Transform, TransformedBbox, as_transform
 
@@ -146,6 +147,10 @@ class Text(_Fonts, Artist):
         return self.figure
 
     def _put_all(self, given):
+        if "panel" in given:
+            given["panel"] = panel_props(given["panel"])
+        if given.get("arrow") is not None:
+            given["arrow"] = arrow_props(given["arrow"])
         for key, value in given.items():
             self._put(key, value)
 
@@ -339,10 +344,7 @@ def _sample(artist):
     twin = copy.copy(artist)
     twin.figure = SimpleNamespace(_core=core)
     twin.axes, twin._index = SimpleNamespace(figure=twin.figure, _index=0), 0
-    if isinstance(artist, Line2D):
-        core.line(0, *artist._made)
-    else:
-        core.patch(0, artist._made)
+    artist._enter(twin.axes)
     twin._put_all(dict(artist._waiting))
     return core, 0, 0
 

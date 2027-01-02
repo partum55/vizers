@@ -11,6 +11,7 @@ mod images;
 mod layout;
 mod marks;
 mod settings;
+mod shapes;
 mod signals;
 mod space;
 mod state;
@@ -232,6 +233,9 @@ impl Figure {
             "loose" => ax.loose = value.extract()?,
             "box_aspect" => ax.box_aspect = value.extract()?,
             "anchor" => ax.anchor = value.extract()?,
+            "see_through" => ax.see_through = value.extract()?,
+            "still" => ax.still = value.extract()?,
+            "forwards" => ax.forwards = value.extract()?,
             "hidden" => ax.hidden = value.extract()?,
             "face" => {
                 ax.face = match value.is_none() {
@@ -381,6 +385,7 @@ fn _vizers(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<triangles::Triangles>()?;
     m.add_class::<settings::Settings>()?;
     m.add_class::<animation::Film>()?;
+    m.add_class::<shapes::Surround>()?;
     fields::register(m)?;
     bins::register(m)?;
     images::register(m)?;

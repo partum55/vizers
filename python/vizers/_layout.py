@@ -553,6 +553,11 @@ class Layout:
         """The colour behind all charts; `None` or `"none"` is transparent."""
         self._core.set_panel(self._panel, "face", color)
 
+    @property
+    def subplotpars(self):
+        """Where the charts of the grid begin and end now, in parts of the figure, and what was asked for between them."""
+        return SubplotParams._of(self)
+
     def subplots_adjust(self, left=None, bottom=None, right=None, top=None, wspace=None, hspace=None):
         """Other distances. Charts always keep the room for what is written, so these are the least."""
         edges = {"left": left, "bottom": bottom, "right": right, "top": top}
@@ -561,6 +566,29 @@ class Layout:
             old[:] = [o if n is None else float(n) for o, n in zip(old, new)]
         self._core.set_panel(self._panel, "between", known[0])
         self._core.set_panel(self._panel, "around", known[1])
+
+
+class SubplotParams:
+    """The places of the charts of a figure, as `subplots_adjust` takes them."""
+
+    def __init__(self, left=None, bottom=None, right=None, top=None, wspace=None, hspace=None):
+        usual = (0.125, 0.11, 0.9, 0.88, 0.2, 0.2)
+        given = (left, bottom, right, top, wspace, hspace)
+        self.left, self.bottom, self.right, self.top, self.wspace, self.hspace = (
+            u if v is None else float(v) for u, v in zip(usual, given)
+        )
+
+    @classmethod
+    def _of(cls, figure):
+        boxes = [ax.get_position() for ax in figure.axes if ax.get_subplotspec() is not None]
+        hspace, wspace = figure.__dict__.get("_adjusted", [[None] * 2])[0]
+        if not boxes:
+            return cls(wspace=wspace, hspace=hspace)
+        edges = min(b.x0 for b in boxes), min(b.y0 for b in boxes), max(b.x1 for b in boxes), max(b.y1 for b in boxes)
+        return cls(*edges, wspace, hspace)
+
+    def __repr__(self):
+        return f"SubplotParams({', '.join(f'{k}={v:.3g}' for k, v in vars(self).items())})"
 
 
 def _size(mosaic):
