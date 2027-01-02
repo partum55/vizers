@@ -9,6 +9,7 @@ from ._artist import Artist, Line2D, _setter, take
 from ._settings import rcParams
 from ._state import PLACING, Moved
 from ._styles import arrow_props, panel_props
+from .colors import to_rgba
 from .transforms import Bbox, BboxBase, Transform, TransformedBbox, as_transform
 
 # What can be asked of letters, by the names of the core.
@@ -96,7 +97,11 @@ def _one_name(given):
     stretch = given.pop("fontstretch", given.pop("stretch", None))
     if stretch not in (None, "normal", 500):
         raise NotImplementedError("vizers takes wide and narrow fonts by their own names, and not by a stretch")
-    return {_ONE_NAME.get(k, k): v for k, v in given.items()}
+    given = {_ONE_NAME.get(k, k): v for k, v in given.items()}
+    behind = given.pop("backgroundcolor", None)
+    if behind is not None:
+        given.setdefault("bbox", {"facecolor": behind, "edgecolor": "none"})
+    return given
 
 
 class _Fonts:
@@ -461,12 +466,12 @@ class _Frame:
         self._legend = legend
 
     def set_facecolor(self, color):
-        self._legend._again(facecolor=color, frameon=True)
+        self._legend._again(facecolor=to_rgba(color), frameon=True)
 
     set_fc = set_facecolor
 
     def set_edgecolor(self, color):
-        self._legend._again(edgecolor=color, frameon=True)
+        self._legend._again(edgecolor=to_rgba(color), frameon=True)
 
     set_ec = set_edgecolor
 

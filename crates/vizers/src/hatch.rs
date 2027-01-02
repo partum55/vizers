@@ -9,7 +9,11 @@ use crate::style::Marker;
 /// A pattern by matplotlib's signs: `/`, `\`, `|`, `-`, `+`, `x`, `o`, `O`, `.` and `*`. A sign that is there twice is twice as
 /// dense, and different ones lie over each other.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Hatch(String);
+pub struct Hatch {
+    signs: String,
+    /// That of the edge of the area without one of its own.
+    pub color: Option<Color>,
+}
 
 /// From one line to the next, in points, for a sign that is there once.
 const APART: f64 = 8.5;
@@ -21,17 +25,31 @@ impl Hatch {
             Some(c) => Err(Error::value(format!(
                 "{c:?} is not a hatch: take signs of / \\ | - + x o O . *"
             ))),
-            None => Ok(Self(signs.into())),
+            None => Ok(Self {
+                signs: signs.into(),
+                color: None,
+            }),
         }
     }
 
+    /// The same signs in a colour of their own.
+    pub fn colored(mut self, color: Color) -> Self {
+        self.color = Some(color);
+        self
+    }
+
+    pub fn signs(&self) -> &str {
+        &self.signs
+    }
+
     fn apart(&self, signs: &str) -> Option<f64> {
-        let n = self.0.chars().filter(|c| signs.contains(*c)).count();
+        let n = self.signs.chars().filter(|c| signs.contains(*c)).count();
         (n > 0).then(|| APART / (n as f64).powf(0.75))
     }
 
     /// The pattern on an area. Lines end at its edge, and dots that would be cut are left out.
     pub(crate) fn shapes(&self, area: &Path, color: Color, clip: Option<Clip>) -> Vec<Shape> {
+        let color = self.color.unwrap_or(color);
         let outline = Outline::of(area);
         let mut lines = Path::new();
         let half = std::f64::consts::FRAC_1_SQRT_2;

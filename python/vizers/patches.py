@@ -34,6 +34,7 @@ class Patch(PatchState, Artist):
         "linestyle": "dash",
         "fill": "filled",
         "hatch": "hatch",
+        "hatchcolor": "hatch_color",
     }
 
     def __init__(self, **given):

@@ -1,5 +1,6 @@
 """Colour maps and norms, with the names of `matplotlib.colors`."""
 
+import bisect
 import math
 from collections.abc import Mapping
 
@@ -484,7 +485,7 @@ class CenteredNorm(Normalize):
 class BoundaryNorm(Normalize):
     """One colour between each two neighbours of `boundaries`, spread over the whole map.
 
-    `ncolors` changes nothing: vizers counts the colours itself.
+    On a chart `ncolors` changes nothing: vizers counts the colours itself.
     """
 
     _kind = "bands"
@@ -494,6 +495,22 @@ class BoundaryNorm(Normalize):
             raise NotImplementedError("vizers has BoundaryNorm with extend='neither' only")
         super().__init__(None, None, clip)
         self._numbers = tuple(numbers(boundaries).tolist())
+        self._colors = None if ncolors is None else int(ncolors)
+
+    def __call__(self, value):
+        """The whole numbers of the colours of a map with `ncolors`: -1 is for what is below the boundaries, and `ncolors` for what
+        is above. Without `ncolors`, places on a map from 0 to 1."""
+        if self._colors is None:
+            return super().__call__(value)
+        if many(value):
+            return values([self(v) for v in numbers(value).reshape(-1).tolist()]).astype(int)
+        value, steps = float(value), len(self._numbers) - 1
+        i = bisect.bisect_right(self._numbers, value) - 1
+        if self.clip:
+            i = min(max(i, 0), steps - 1)
+        if not 0 <= i < steps:
+            return -1 if i < 0 else self._colors
+        return i * (self._colors - 1) // (steps - 1) if steps > 1 else (self._colors - 1) // 2
 
 
 def from_levels_and_colors(levels, colors, extend="neither"):

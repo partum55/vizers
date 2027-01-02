@@ -374,6 +374,7 @@ not tried in the programs themselves:
 ## What is not there yet
 
 - **Places:** scales of your own.
+- **Shapes:** `sankey`.
 - **Fonts:** another than Inter.
 - **Windows:** events, `widgets`, `ginput`.
 - **Triangles:** the finders, smoothers and refiners of `matplotlib.tri`.

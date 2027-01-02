@@ -58,8 +58,8 @@ class Ground(Moved):
         return self._of._shows_ground()
 
     def get_path(self):
-        """A square, or a circle for a polar chart, in parts of what it is behind."""
-        return Path.circle((0.5, 0.5), 0.5) if getattr(self._of, "name", "") == "polar" else Path.unit_rectangle()
+        """A square, or the shape of a chart that has another one, in the coordinates of `get_transform`."""
+        return self._of._ground_path()
 
     def get_transform(self):
         return self._of._ground_transform()
@@ -88,6 +88,15 @@ class Ground(Moved):
     def _stays(self, *_):
         raise NotImplementedError("the area behind a chart is where the chart is, and ends with it")
 
+    def get_zorder(self):
+        """A number that changes nothing: this is under all that the chart has, in matplotlib as well."""
+        return self.__dict__.get("_level", 1.0)
+
+    def set_zorder(self, level):
+        self._level = float(level)
+
+    zorder = property(get_zorder, set_zorder)
+
     set_transform = set_clip_on = set_clip_box = set_clip_path = _stays
 
 
@@ -98,6 +107,17 @@ class Grounded:
     def patch(self):
         """What is behind the data: `ax.patch.set_facecolor("0.95")`."""
         return self.__dict__.setdefault("_ground", Ground(self))
+
+    @patch.setter
+    def patch(self, patch):
+        """A chart over another one can have the ground of that, which is where both of them end."""
+        under = getattr(self, "_parent_axes", None)
+        if not isinstance(patch, Ground) or patch._of not in (self, under):
+            raise NotImplementedError("the shape of a chart is that of its projection: give what you draw a clip_path")
+        self.__dict__["_ground"] = patch
+
+    def _ground_path(self):
+        return Path.circle((0.5, 0.5), 0.5) if getattr(self, "name", "") == "polar" else Path.unit_rectangle()
 
     def _show_ground(self, shown):
         self._set("see_through", not shown)
@@ -148,6 +168,9 @@ class FigureGround:
 
     def _shows_ground(self):
         return self._hidden_face is None
+
+    def _ground_path(self):
+        return Path.unit_rectangle()
 
     def _ground_transform(self):
         return self.transSubfigure

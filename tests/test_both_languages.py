@@ -18,9 +18,9 @@ from vizers.animation import FuncAnimation, Transition
 from vizers.axes_grid1 import make_axes_locatable
 from vizers.axes_grid1.inset_locator import inset_axes
 from vizers.axisartist import angle_helper, grid_finder
+from vizers.collections import RegularPolyCollection
 from vizers.projections import PolarAxes
 from vizers.transforms import Affine2D
-from vizers.collections import RegularPolyCollection
 
 ROOT = pathlib.Path(__file__).parent.parent
 CHARTS = {}

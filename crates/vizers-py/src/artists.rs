@@ -3,7 +3,7 @@
 
 use pyo3::exceptions::PyIndexError;
 use pyo3::prelude::*;
-use vizers::{Artist, Bars, Line, Paint, Scatter, Text};
+use vizers::{Artist, Bars, Line, Paint, Scatter, Sketch, Text};
 
 use crate::convert::{Floats, Painted, Values, dash, fixed, in_style, paints, size, wrong};
 use crate::signs::{cap, effects, join, marker};
@@ -73,6 +73,15 @@ fn common(
         "alpha" => a.alpha = value.extract()?,
         "zorder" => a.zorder = value.extract()?,
         "visible" => a.visible = value.extract()?,
+        "sketch" => {
+            let given: Option<(f64, f64, f64)> = value.extract()?;
+            a.sketch = given.map(|(scale, length, randomness)| Sketch {
+                scale,
+                length,
+                randomness,
+            });
+        }
+        "link" => a.link = value.extract::<Option<String>>()?.map(Into::into),
         "id" => a.id = value.extract()?,
         "sticky" => {
             let (x, y): (Floats, Floats) = value.extract()?;
@@ -135,6 +144,10 @@ fn scatter(
         "edge" => a.edge = Some(fixed(value)?),
         "edge_width" => a.edge_width = Some(size(value)?),
         "edges" => drop_ref(a.edges(edges(value)?).map_err(wrong)?),
+        "links" => {
+            let links: Vec<Option<String>> = value.extract()?;
+            a.links = links.into_iter().map(|l| l.map(Into::into)).collect();
+        }
         "data" => {
             let (x, y): (Floats, Floats) = value.extract()?;
             a.set_data(x.0, y.0).map_err(wrong)?;

@@ -4,6 +4,7 @@ mod around;
 mod bodies;
 mod divided;
 mod draw;
+mod fit;
 mod frame;
 mod globe;
 mod legend;

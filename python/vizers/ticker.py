@@ -150,10 +150,21 @@ class LogLocator(Locator):
 
 
 class SymmetricalLogLocator(Locator):
-    """What a symlog axis has by itself."""
+    """Powers of `base` times each of `subs` on both sides of zero, from `linthresh` on. Without a base and a threshold it is what
+    a symlog axis has by itself."""
 
     def __init__(self, transform=None, subs=None, linthresh=None, base=None):
-        pass
+        self._base = getattr(transform, "base", base)
+        self._linthresh = getattr(transform, "linthresh", linthresh)
+        if (self._base is None) != (self._linthresh is None):
+            raise ValueError("a symlog locator needs a transform, or both `linthresh` and `base`")
+        self._subs, self._numticks = subs, None
+
+    def _spec(self):
+        if self._base is None or self._subs is None and self._numticks is None:
+            return ("auto",)
+        subs = numbers(list(self._subs or [1.0]))
+        return ("mirrored", float(self._base), subs, float(self._linthresh), int(self._numticks or 1000))
 
 
 class AsinhLocator(Locator):

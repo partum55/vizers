@@ -5,7 +5,7 @@ import time
 
 from . import _charts, _show, cm, style  # noqa: F401
 from ._figure import Axes, Figure
-from ._settings import cycler, rc, rc_context, rcdefaults, rcParams, rcParamsDefault  # noqa: F401 (pyplot has them)
+from ._settings import cycler, rc, rc_context, rcdefaults, rcParams, rcParamsDefault, xkcd  # noqa: F401 (pyplot has them)
 from ._state import findobj as _findobj
 from ._state import getp, setp  # noqa: F401
 from .colors import Normalize, color_sequences, colormaps, get_cmap  # noqa: F401

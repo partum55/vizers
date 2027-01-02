@@ -54,6 +54,55 @@ fn within(figure: &Figure) -> Rect {
     )
 }
 
+/// Where all charts are. One with an aspect, which may not need all the width that it has, goes to the right if words in it
+/// would begin before the page does.
+pub(super) fn lay_out(pages: &[Page], style: &Style) -> Vec<Laid> {
+    let Some((first, _)) = pages.first() else {
+        return Vec::new();
+    };
+    let area = within(first);
+    let mut all = arrange(pages, style, area);
+    let most = pages.iter().map(|p| p.0.axes.len()).max().unwrap_or(0);
+    for i in 0..most {
+        let way = |((figure, limits), laid): (&Page, &Laid)| -> Option<f64> {
+            let ax = figure.axes.get(i)?;
+            let (rect, m) = &laid.charts[i];
+            let words =
+                |a: &(dyn Artist + 'static)| a.get::<Text>().is_some_and(|t| t.common.visible);
+            if figure.base(i) != i || ax.anchor.is_some() || m.free <= 1.0 {
+                return None;
+            }
+            let notes: Vec<usize> = (0..ax.artists.len())
+                .filter(|&k| words(&*ax.artists[k]))
+                .collect();
+            if notes.is_empty() {
+                return None;
+            }
+            let whole = Whole::new(figure, limits, laid, style);
+            let chart = whole.chart(i);
+            let first = (notes.into_iter())
+                .filter_map(|k| chart.words_of(ax.artists[k].get::<Text>()?))
+                .map(|set| set.bounds().x)
+                .fold(f64::INFINITY, f64::min);
+            // The title goes along, and has to end on the page as well.
+            let titles = m.titles.iter().flat_map(|t| &t.1).map(|line| line.width);
+            let spare = m.free - (titles.fold(0.0, f64::max) - rect.w).max(0.0);
+            Some((area.x - first).min(spare)).filter(|by| *by > 0.0)
+        };
+        let Some(by) = pages.iter().zip(&all).filter_map(way).reduce(f64::max) else {
+            continue;
+        };
+        for ((figure, _), laid) in pages.iter().zip(&mut all) {
+            for (k, chart) in laid.charts.iter_mut().enumerate() {
+                if figure.stands_in(k, i) {
+                    chart.0.x += by;
+                }
+            }
+        }
+    }
+    all
+}
+
 /// A figure that is laid out: what its charts know of each other.
 pub(crate) struct Whole<'a> {
     figure: &'a Figure,
@@ -182,7 +231,7 @@ pub(crate) fn ask<T>(
     style: &Style,
     question: impl FnOnce(&Whole) -> T,
 ) -> Option<T> {
-    let laid = arrange(&[(figure, limits)], style, within(figure)).pop()?;
+    let laid = lay_out(&[(figure, limits)], style).pop()?;
     Some(question(&Whole::new(figure, limits, &laid, style)))
 }
 
@@ -202,7 +251,7 @@ impl Whole<'_> {
 
 /// Where the data of each chart is.
 pub fn places(figure: &Figure, limits: &[Limits], style: &Style) -> Vec<Rect> {
-    let laid = arrange(&[(figure, limits)], style, within(figure)).pop();
+    let laid = lay_out(&[(figure, limits)], style).pop();
     laid.map_or(Vec::new(), |laid| laid.charts.iter().map(|c| c.0).collect())
 }
 
@@ -214,7 +263,7 @@ pub fn bar_place(
     chart: usize,
     i: usize,
 ) -> Option<Rect> {
-    let laid = arrange(&[(figure, limits)], style, within(figure)).pop()?;
+    let laid = lay_out(&[(figure, limits)], style).pop()?;
     let (rect, m) = laid.charts.get(chart)?;
     let (_, area) = bar_rooms(*rect, m).into_iter().find(|b| b.0 == i)?;
     let colors = figure.axes.get(chart)?.colors_of(i, style)?;
@@ -241,7 +290,7 @@ pub fn marks(
     chart: usize,
     axis: usize,
 ) -> Vec<Mark> {
-    let laid = arrange(&[(figure, limits)], style, within(figure)).pop();
+    let laid = lay_out(&[(figure, limits)], style).pop();
     let Some((_, m)) = laid.as_ref().and_then(|laid| laid.charts.get(chart)) else {
         return Vec::new();
     };
@@ -268,7 +317,7 @@ pub fn scenes(pages: &[Page], style: &Style) -> Vec<Scene> {
         return Vec::new();
     };
     let page = page_rect(first);
-    let laid = arrange(pages, style, within(first));
+    let laid = lay_out(pages, style);
     (pages, laid)
         .into_par_iter()
         .map(|((figure, limits), laid)| {
@@ -320,6 +369,9 @@ pub fn scenes(pages: &[Page], style: &Style) -> Vec<Scene> {
             artists::on_figure(&figure.texts, &sheet, &mut shapes);
             shared_bars(figure, &charts, style, &mut shapes);
             shapes.extend(pictures(true));
+            if let Some(sketch) = &style.sketch {
+                shapes.iter_mut().for_each(|shape| sketch.draw(shape));
+            }
             Scene {
                 width: page.w,
                 height: page.h,
@@ -623,6 +675,13 @@ impl Marks {
     pub fn push(&mut self, key: f64, shape: Shape) {
         if !shape.path.is_empty() || shape.picture.is_some() {
             self.flat.push((key, shape));
+        }
+    }
+
+    /// The address that the last shape leads to, in a flat chart.
+    pub fn link_last(&mut self, link: Option<Arc<str>>) {
+        if let (Some(link), Some((_, shape))) = (link, self.flat.last_mut()) {
+            shape.link = Some(link);
         }
     }
 }
@@ -931,6 +990,14 @@ impl Chart<'_> {
         {
             Some(chart) => artist.draw(&chart, marks),
             None => artist.draw(self, marks),
+        }
+        if let Some(sketch) = &common.sketch {
+            (marks.flat[before..].iter_mut()).for_each(|(_, shape)| sketch.draw(shape));
+        }
+        if let Some(link) = &common.link {
+            for (_, shape) in &mut marks.flat[before..] {
+                shape.link.get_or_insert_with(|| link.clone());
+            }
         }
         if !common.id.is_empty() {
             let id: Arc<str> = common.id.as_str().into();
@@ -1390,8 +1457,8 @@ impl Chart<'_> {
         let inside = |b: Rect| {
             b.x >= r.x && b.y >= r.y && b.right() <= r.right() && b.bottom() <= r.bottom()
         };
-        let plain = self.space.disc.is_none() && self.edge.is_none();
-        let whole = plain && path.reach().is_some_and(inside);
+        let straight = self.space.disc.is_none() && self.edge.is_none();
+        let whole = straight && path.reach().is_some_and(inside);
         (!whole).then(|| self.whole_clip())
     }
 

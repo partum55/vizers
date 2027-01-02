@@ -214,6 +214,12 @@ pub fn ticks(value: &Bound<'_, PyAny>) -> PyResult<Ticks> {
             parts: part::<Floats>(&all, 2)?.0,
             most: part(&all, 3)?,
         },
+        "mirrored" => Ticks::Mirrored {
+            base: number(&all, 1)?,
+            parts: part::<Floats>(&all, 2)?.0,
+            linear: number(&all, 3)?,
+            most: part(&all, 4)?,
+        },
         "rule" => Ticks::Rule(Box::new(rule(&all)?)),
         "dates" => Ticks::Dates(Rhythm {
             only: part(&all, 3)?,

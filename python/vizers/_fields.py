@@ -8,7 +8,7 @@ from ._colorbar import Colorbar, colorbar, extend_parts
 from ._data import colors as all_colors
 from ._data import many, numbers, values
 from .colors import Colormap
-from .image import Images, bytes_of, rows_of_numbers
+from .image import Images, bytes_of, pixels, rows_of_numbers
 from .ticker import Locator, LogLocator, _spec
 
 
@@ -51,6 +51,7 @@ class AxesImage(ScalarMappable):
 
     def set_data(self, data):
         self._put("data", matrix(data))
+        self._whole = False
 
     set_array = set_data
 
@@ -114,6 +115,8 @@ class QuadContourSet(ScalarMappable):
             lines = core.contour_lines(*at)
             samples = [Line2D([], [], color=c, linewidth=w, linestyle=d) for _, c, w, d in lines]
             return samples, [f"${variable_name} = {str_format(level)}$" for level, *_ in lines]
+        from .patches import Patch
+
         names, samples = [], []
         for i, (low, high, color) in enumerate(core.contour_bands(*at)):
             hatch = self._hatches[i % len(self._hatches)] if self._hatches else None
@@ -256,6 +259,7 @@ class Fields:
         if origin not in (None, "upper", "lower"):
             raise ValueError("the origin is 'upper' or 'lower'")
         place = None if extent is None else [float(v) for v in extent], origin != "lower"
+        X = pixels(X)
         data = rows_of_numbers(X)
         if getattr(data, "ndim", 0) == 3 and data.shape[2] in (3, 4):
             rows, cols, parts = data.shape
@@ -270,6 +274,7 @@ class Fields:
         if aspect is not None:
             self.set_aspect(aspect)
         image = self._add(AxesImage, index, look)
+        image._whole = not hasattr(X, "mask") and getattr(getattr(X, "dtype", None), "kind", "f") in "iu"
         image._down = place[1]
         return image
 

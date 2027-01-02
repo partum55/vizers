@@ -4,6 +4,7 @@ import math
 
 from . import _vizers, ticker
 from ._axis import Spine
+from .path import Path
 from .transforms import Transform
 
 
@@ -36,6 +37,9 @@ class GeoAxes:
     def _begin(self):
         self.figure._core.globe(self._index, self.name, self._middle)
         super()._begin()
+
+    def _ground_path(self):
+        return Path.circle((0.5, 0.5), 0.5)
 
     def _gen_axes_spines(self):
         return {"geo": Spine.circular_spine(self, (0.5, 0.5), 0.5)}

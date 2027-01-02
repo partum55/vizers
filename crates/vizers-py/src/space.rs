@@ -114,6 +114,7 @@ fn strands(a: &mut Strands, key: &str, value: &Bound<'_, PyAny>) -> PyResult<boo
         }
         "head" => a.head = Some(value.extract()?),
         "cap" => a.cap = size(value)?,
+        "tips" => a.tips = value.extract()?,
         "cap_width" => a.cap_width = Some(size(value)?),
         "numbers" => drop_ref(a.set_numbers(value.extract::<Floats>()?.0).map_err(wrong)?),
         "points" => {

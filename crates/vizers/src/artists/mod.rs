@@ -46,6 +46,7 @@ mod violins;
 
 use std::any::Any;
 use std::fmt::Debug;
+use std::sync::Arc;
 
 pub use areas::Area;
 pub use arrows::{ArrowHead, ArrowKey, ArrowUnit, Arrows, KeyGround, KeySide, Length, Pivot};
@@ -96,6 +97,7 @@ use crate::hatch::Hatch;
 use crate::layout::{Chart, Extent, Limits, Marks};
 use crate::scale::Scale;
 use crate::scene::Shape;
+use crate::sketch::Sketch;
 use crate::style::{Look, Style};
 use crate::transform::Transform;
 
@@ -287,6 +289,10 @@ pub struct Common {
     pub effects: Vec<Effect>,
     /// Whether a box of the chart draws it, or a legend, and the chart itself does not: see [`Nest`].
     pub hosted: bool,
+    /// An address that it leads to, in an SVG or a PDF.
+    pub link: Option<Arc<str>>,
+    /// Lines as if drawn by hand.
+    pub sketch: Option<Sketch>,
     /// Its name in an SVG, for a script or a style sheet that looks for it there. Empty for none.
     pub id: String,
     /// Numbers of `x` and of `y` that no room is left beyond, if it ends there, as bars stand on the axis.
@@ -324,6 +330,8 @@ impl Common {
             clipping: Clipping::default(),
             effects: Vec::new(),
             hosted: false,
+            link: None,
+            sketch: None,
             id: String::new(),
             sticky: [Vec::new(), Vec::new()],
         }

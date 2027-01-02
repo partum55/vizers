@@ -121,6 +121,8 @@ pub struct Figure {
     pub legend: Option<Legend>,
     /// How the charts stand beside each other.
     pub spacing: Gaps,
+    /// Whether limits that follow the data go on to the next mark.
+    pub round_limits: bool,
     /// The colour behind all charts; `None` is transparent.
     pub face: Option<Color>,
     /// What is written on it, over the charts.
@@ -154,6 +156,7 @@ impl Default for Figure {
             label_fonts: Default::default(),
             legend: None,
             spacing: Gaps::default(),
+            round_limits: false,
             face: None,
             texts: Vec::new(),
             sheet: Axes::default(),
@@ -588,6 +591,19 @@ impl Figure {
             }
         }
         i
+    }
+
+    /// Whether chart `i` is chart `other`, or has its place from that.
+    pub(crate) fn stands_in(&self, mut i: usize, other: usize) -> bool {
+        for _ in 0..=self.axes.len() {
+            i = self.base(i);
+            match self.axes[i].place {
+                _ if i == other => return true,
+                Site::Inset(Inset { of, .. }) if of < self.axes.len() => i = of,
+                _ => return false,
+            }
+        }
+        false
     }
 
     /// The chart whose place on the page chart `i` has.

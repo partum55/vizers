@@ -4,6 +4,7 @@ import functools
 
 from .._data import numbers
 from ..axes_grid1.parasite_axes import host_axes_class_factory
+from ..path import Path
 from . import axislines, grid_helper_curvelinear
 from .grid_finder import ExtremeFinderSimple
 
@@ -56,6 +57,14 @@ class FloatingAxesBase:
     def _start_axes(self):
         super()._start_axes()
         self.set_aspect("equal")
+
+    def _ground_path(self):
+        (x0, x1), (y0, y1) = self.get_grid_helper()._shown()
+        corners = Path([(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)], closed=True)
+        return corners.interpolated(100).transformed(self.get_grid_helper().grid_finder.get_transform())
+
+    def _ground_transform(self):
+        return self.transData
 
     def adjust_axes_lim(self):
         """Does nothing: the limits of the chart are those of its shape."""

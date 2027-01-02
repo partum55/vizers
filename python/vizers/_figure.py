@@ -134,12 +134,16 @@ class Axes(*_charts.MIXINS):
         return getattr(self, "_box", None)
 
     def set_adjustable(self, adjustable, share=False):
-        """What gives way to an aspect: always the box of the chart, and never its limits."""
-        if adjustable != "box":
-            raise NotImplementedError("vizers keeps the limits of a chart with an aspect: adjustable is 'box'")
+        """What gives way to an aspect: the `"box"` of the chart, or its limits with `"datalim"`, and then it keeps its size."""
+        if adjustable not in ("box", "datalim"):
+            raise ValueError("adjustable is 'box' or 'datalim'")
+        self._loose = adjustable == "datalim"
+        self._set("loose", self._loose)
+
+    _loose = False
 
     def get_adjustable(self):
-        return "box"
+        return "datalim" if self._loose else "box"
 
     def set_aspect(self, aspect, adjustable=None, anchor=None, share=False):
         """`"equal"` makes circles round; a number is how long a unit of `y` is, in units of `x`."""

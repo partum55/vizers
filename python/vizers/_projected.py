@@ -35,6 +35,10 @@ class Projected:
     def _gen_axes_patch(self):
         """The shape of the chart, in parts of it: a `Circle((0.5, 0.5), 0.5)`, for one. `None` is all of its rectangle."""
 
+    def _ground_path(self):
+        patch = self._gen_axes_patch()
+        return super()._ground_path() if patch is None else patch.get_path()
+
     def _gen_axes_spines(self):
         """The lines around it by their names."""
         return {name: Spine.linear_spine(self, name) for name in ("left", "right", "bottom", "top")}

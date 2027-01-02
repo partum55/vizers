@@ -96,7 +96,7 @@ pub struct Measure {
     /// What of the room below is for artists, such as a table, under all words of the chart.
     pub below: f64,
     /// What of the room on the right is there already, since the chart does not fill its place.
-    free: f64,
+    pub free: f64,
     /// Room that is needed at each side for charts that stand there and belong to this one.
     pub beside: [f64; 4],
 }
@@ -519,22 +519,16 @@ fn measure(
     });
     let (placed, above): (Vec<Title>, Vec<Title>) =
         (ax.titles(style).into_iter()).partition(|t| t.look.y.is_some());
-    let mut free = free;
-    let alone = above.len() == 1;
     let titles: Vec<(Title, Vec<text::Line>, f64)> = above
         .into_iter()
         .map(|t| {
             let size = t.font.points(style.title_size, style);
-            let cut = t.font.cut(Weight::SemiBold, style);
-            // A title that begins where the chart does may go on over the room that the chart leaves.
-            let plain = t.look.panel.is_none() && t.look.x.is_none();
-            let goes_on = alone && plain && t.align == Align::Left;
-            let whole = wrap(&t.words, size, cut, f64::INFINITY);
-            let long = whole.iter().map(|l| l.width).fold(0.0, f64::max);
-            let lines = wrap(&t.words, size, cut, if goes_on { w + free } else { w });
-            if goes_on && long > w {
-                free = (free - (long - w)).max(0.0);
-            }
+            // A chart with an aspect has room beside it, over which its title may go on.
+            let wide = match t.align {
+                Align::Left => w + free,
+                _ => w,
+            };
+            let lines = wrap(&t.words, size, t.font.cut(Weight::SemiBold, style), wide);
             let high = match &t.look.panel {
                 Some(_) => title_words(&t, w, style).0.size(style).1,
                 None => stacked(&lines),
@@ -1055,7 +1049,8 @@ pub fn shape(room: &Rect, ax: &Axes, limits: &Limits) -> (f64, f64) {
         None => long(1) * aspect / long(0),
     };
     let own = ax.box_aspect.filter(flat);
-    let Some(wanted) = own.or_else(|| ax.aspect.filter(flat).map(of_units)) else {
+    let Some(wanted) = own.or_else(|| ax.aspect.filter(|a| flat(a) && !ax.loose).map(of_units))
+    else {
         return (room.w, room.h);
     };
     (room.w.min(room.h / wanted), room.h.min(room.w * wanted))
@@ -1075,14 +1070,10 @@ fn measure_alike(pages: &[Page], i: usize, style: &Style, rects: &[Vec<Rect>]) -
                 let base = figure.base(i);
                 let (w, h) = shape(&rects[i], &figure.axes[base], &limits[base]);
                 let free = rects[i].w - w;
-                Some(measure(
-                    (figure, i),
-                    &limits[i],
-                    style,
-                    (w, h),
-                    free,
-                    agreed,
-                ))
+                let right = free * (1.0 - figure.axes[base].anchor.map_or(0.0, |a| a[0]));
+                let mut m = measure((figure, i), &limits[i], style, (w, h), right, agreed);
+                m.free = free;
+                Some(m)
             })
             .collect()
     };

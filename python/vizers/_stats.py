@@ -263,7 +263,7 @@ class PolyCollection(CollectionState, Artist):
     """The area between two curves."""
 
     _keys = Artist._keys | {"color": "color", "facecolor": "color", "edgecolor": "edge", "linewidth": "edge_width"}
-    _keys |= {"linestyle": "dash", "hatch": "hatch"}
+    _keys |= {"linestyle": "dash", "hatch": "hatch", "hatchcolor": "hatch_color"}
 
 
 class _StemPart:
@@ -318,7 +318,7 @@ class Wedge(PatchState, Artist):
     """One wedge of a pie."""
 
     _keys = Artist._keys | {"color": "color", "facecolor": "color", "edgecolor": "edge", "linewidth": "edge_width"}
-    _keys |= {"linestyle": "dash", "hatch": "hatch"}
+    _keys |= {"linestyle": "dash", "hatch": "hatch", "hatchcolor": "hatch_color"}
 
     def _shaped(self):
         """The same as a shape of `vizers.patches`."""
@@ -685,7 +685,14 @@ class Statistics:
         look = take(
             "stackplot",
             given,
-            {**_DRAWN, "edgecolor": "edge", "linewidth": "edge_width", "linestyle": "dash", "hatch": "hatch"},
+            {
+                **_DRAWN,
+                "edgecolor": "edge",
+                "linewidth": "edge_width",
+                "linestyle": "dash",
+                "hatch": "hatch",
+                "hatchcolor": "hatch_color",
+            },
         )
         hatches = look.pop("hatch", None)
         hatches = [hatches] if isinstance(hatches, str) else list(hatches or [None])
