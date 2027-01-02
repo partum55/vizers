@@ -7,6 +7,7 @@ use crate::color::Color;
 use crate::error::{Error, Result};
 use crate::geom::{Path, Point, Step};
 use crate::scene::{Clip, Picture, Scene};
+use crate::transform::Affine;
 
 /// Pixels, row by row: red, green, blue and alpha, not multiplied with each other.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,13 +46,16 @@ fn paint(c: Color) -> Paint<'static> {
 
 fn mask(clip: &Clip, scale: f32, width: u32, height: u32) -> Option<Mask> {
     let mut mask = Mask::new(width, height)?;
-    let path = convert(&clip.path())?;
-    mask.fill_path(
-        &path,
-        FillRule::EvenOdd,
-        true,
-        Transform::from_scale(scale, scale),
-    );
+    let place = Transform::from_scale(scale, scale);
+    for (i, path) in clip.paths().iter().enumerate() {
+        // Nothing is inside of a line that is none.
+        let path = convert(path)?;
+        if i == 0 {
+            mask.fill_path(&path, FillRule::Winding, true, place);
+        } else {
+            mask.intersect_path(&path, FillRule::Winding, true, place);
+        }
+    }
     Some(mask)
 }
 
@@ -68,6 +72,12 @@ fn draw_picture(pixels: &mut Pixmap, picture: &Picture, scale: f32, mask: Option
     let Some(source) = Pixmap::from_vec(data.collect(), size) else {
         return;
     };
+    let place = picture.turned.map(|_| {
+        let Affine([a, b, c, d, e, f]) = picture.place().scale(scale.into(), scale.into());
+        let (w, h) = (f64::from(image.width), f64::from(image.height));
+        let [a, b, c, d, e, f] = [a / w, b / w, c / h, d / h, e, f].map(|v| v as f32);
+        Transform::from_row(a, b, c, d, e, f)
+    });
     // Whole pixels at the edges, so that they are sharp.
     let a = picture.area;
     let edge = |v: f64| (v as f32 * scale).round();
@@ -81,6 +91,26 @@ fn draw_picture(pixels: &mut Pixmap, picture: &Picture, scale: f32, mask: Option
     } else {
         FilterQuality::Nearest
     };
+    if let Some(place) = place {
+        // As an area, whose edges are smooth.
+        let shader = tiny_skia::Pattern::new(
+            source.as_ref(),
+            tiny_skia::SpreadMode::Pad,
+            quality,
+            1.0,
+            Transform::identity(),
+        );
+        let paint = Paint {
+            shader,
+            ..Paint::default()
+        };
+        let (w, h) = (image.width as f32, image.height as f32);
+        if let Some(all) = tiny_skia::Rect::from_xywh(0.0, 0.0, w, h) {
+            let all = PathBuilder::from_rect(all);
+            pixels.fill_path(&all, &paint, FillRule::Winding, place, mask);
+        }
+        return;
+    }
     let paint = PixmapPaint {
         quality,
         ..PixmapPaint::default()

@@ -4,12 +4,14 @@ use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use vizers::{
-    Across, Align, Arrow, Artist, Body, Font, FontSize, Ground, Handle, Legend, Panel, Sample,
-    Spot, Text, Up, Way, Weight,
+    Across, Align, Arrow, Artist, Body, Dart, Font, FontSize, Ground, Handle, Legend, Panel,
+    Sample, Spot, Text, Up, Way, Weight,
 };
 
 use crate::Figure;
 use crate::convert::{Painted, align, dash, fixed, size, wrong};
+use crate::shapes::Surround;
+use crate::transform::{self, Transform};
 
 /// Words as the core takes them: a mistake in a formula is an error here, and not a formula that stays as it was written.
 pub struct Words(pub String);
@@ -108,7 +110,13 @@ fn unknown(of: &str, key: &str) -> PyErr {
 /// matplotlib's `bbox`.
 fn panel(given: &Bound<'_, PyDict>) -> PyResult<Panel> {
     let mut panel = match given.get_item("boxstyle")? {
-        Some(style) => Panel::parse(&style.extract::<String>()?).map_err(wrong)?,
+        Some(style) => match style.cast::<Surround>() {
+            Ok(own) => Panel {
+                frame: own.get().0.clone(),
+                ..Panel::default()
+            },
+            Err(_) => Panel::parse(&style.extract::<String>()?).map_err(wrong)?,
+        },
         None => Panel::default(),
     };
     for (key, value) in given {
@@ -128,7 +136,7 @@ fn panel(given: &Bound<'_, PyDict>) -> PyResult<Panel> {
             "linestyle" | "ls" => panel.dash = dash(&value)?,
             "alpha" => panel.alpha = value.extract()?,
             // In matplotlib's points, where 10 is the usual size of letters.
-            "pad" => panel.pad = size(&value)? / 10.0,
+            "pad" => panel.frame.pad = size(&value)? / 10.0,
             _ => return Err(unknown("bbox", &key)),
         }
     }
@@ -153,13 +161,14 @@ pub fn arrow(given: &Bound<'_, PyDict>) -> PyResult<Arrow> {
         }
         None => {
             let width = number("width", 3.0)?;
-            Body::Area {
-                tail: [width; 2],
+            Body::Dart(Dart {
+                tail: [width; 3],
                 head: [number("headwidth", 11.0)?, number("headlength", 10.0)?],
-            }
+                ..Dart::default()
+            })
         }
     };
-    let filled = matches!(arrow.body, Body::Area { .. });
+    let filled = matches!(arrow.body, Body::Dart(_));
     for (key, value) in given {
         if value.is_none() {
             continue;
@@ -177,8 +186,11 @@ pub fn arrow(given: &Bound<'_, PyDict>) -> PyResult<Arrow> {
             }
             "color" => arrow.color = Some(value.extract::<Painted>()?.0),
             "facecolor" | "fc" => {
-                if filled || arrow.color.is_none() {
-                    arrow.color = Some(value.extract::<Painted>()?.0);
+                let color = Some(value.extract::<Painted>()?.0);
+                if filled {
+                    arrow.color = color;
+                } else {
+                    arrow.fill = color;
                 }
             }
             "edgecolor" | "ec" => {
@@ -194,6 +206,9 @@ pub fn arrow(given: &Bound<'_, PyDict>) -> PyResult<Arrow> {
             "alpha" => arrow.alpha = value.extract()?,
             "shrinkA" => arrow.gaps[0] = size(&value)?,
             "shrinkB" => arrow.gaps[1] = size(&value)?,
+            "relpos" => arrow.start = value.extract()?,
+            "patchA" => arrow.keeps_off[0] = transform::region(&value)?,
+            "patchB" => arrow.keeps_off[1] = transform::region(&value)?,
             _ => return Err(unknown("arrowprops", &key)),
         }
     }
@@ -232,6 +247,18 @@ fn set_text(a: &mut Text, key: &str, value: &Bound<'_, PyAny>) -> PyResult<bool>
                 }
             }
         }
+        "turn_in_data" => a.turn_in_data = value.extract()?,
+        "only_inside" => a.only_inside = value.extract()?,
+        "about" => {
+            let [x, y]: [f64; 2] = value.extract()?;
+            if let Some(spot) = &mut a.about {
+                spot.at = [x, y, spot.at[2]];
+            }
+        }
+        "transform" => a.common.transform = transform::transform(value)?,
+        "clip_on" | "clip_box" | "clip_path" => {
+            return transform::clipping(&mut a.common.clipping, key, value);
+        }
         "panel" => a.panel = Some(panel(value.cast::<PyDict>()?)?),
         "arrow" => a.arrow = Some(arrow(value.cast::<PyDict>()?)?),
         // That of the artist, which fades its frame and its arrow too.
@@ -256,19 +283,35 @@ pub fn text(
 
 /// A place on an axis: a number, or one of its names.
 #[derive(FromPyObject)]
-enum Coordinate {
+pub enum Coordinate {
     Number(f64),
     Name(String),
 }
 
 /// Numbers of a place, and what they mean.
-type Place = (Coordinate, Coordinate, f64, String, String);
+pub type Place<'py> = (Coordinate, Coordinate, f64, Meaning<'py>, Meaning<'py>);
+
+/// What a number of a place is counted in: a name of matplotlib's, or a transform of both numbers.
+#[derive(FromPyObject)]
+pub enum Meaning<'py> {
+    Name(String),
+    Through(PyRef<'py, Transform>),
+}
+
+impl Meaning<'_> {
+    fn ground(&self) -> PyResult<Ground> {
+        match self {
+            Self::Name(name) => Ground::parse(name).map_err(wrong),
+            Self::Through(way) => Ok(Ground::Through(way.0.shared())),
+        }
+    }
+}
 
 /// A name in a legend, and the figure, the axes and the number of the artist that it is of.
 type Named<'py> = (Words, Bound<'py, Figure>, usize, usize);
 
 impl Figure {
-    fn spot(&mut self, ax: usize, (x, y, z, of_x, of_y): Place) -> PyResult<Spot> {
+    pub fn spot(&mut self, ax: usize, (x, y, z, of_x, of_y): Place<'_>) -> PyResult<Spot> {
         let ax = self.axes(ax)?;
         let mut number = |c, i| match c {
             Coordinate::Number(v) => v,
@@ -276,10 +319,7 @@ impl Figure {
         };
         Ok(Spot {
             at: [number(x, 0), number(y, 1), z],
-            of: [
-                Ground::parse(&of_x).map_err(wrong)?,
-                Ground::parse(&of_y).map_err(wrong)?,
-            ],
+            of: [of_x.ground()?, of_y.ground()?],
         })
     }
 }
@@ -296,8 +336,8 @@ impl Figure {
         &mut self,
         ax: usize,
         words: Words,
-        place: Place,
-        at: Option<Place>,
+        place: Place<'_>,
+        at: Option<Place<'_>>,
         about: bool,
     ) -> PyResult<usize> {
         let place = self.spot(ax, place)?;
@@ -319,6 +359,11 @@ impl Figure {
 
     fn set_figure_text(&mut self, i: usize, key: &str, value: &Bound<'_, PyAny>) -> PyResult<()> {
         let text = self.0.texts.get_mut(i).ok_or_else(missing)?;
+        if let ("transform", Some(spot)) = (key, &mut text.at) {
+            let way = transform::transform(value)?.unwrap_or(vizers::Transform::Figure(None));
+            spot.of = [Ground::Through(way.shared()), Ground::Through(way.shared())];
+            return Ok(());
+        }
         known(set_text(text, key, value)?, key)
     }
 

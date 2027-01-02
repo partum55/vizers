@@ -2,7 +2,7 @@
 
 from . import _vizers
 from ._data import are_numbers, colors, many, numbers, values
-from ._state import ArtistState, CollectionState, LineState, PointsState
+from ._state import PLACING, ArtistState, CollectionState, LineState, PointsState
 from .colors import Normalize, colormap_parts, named_norm, norm_parts
 
 
@@ -51,7 +51,17 @@ def _setter(name):
 class Artist(ArtistState):
     """Something in a chart. Its setters change it where it is. One that is made by itself waits to be added to a chart."""
 
-    _keys = {"label": "label", "alpha": "alpha", "zorder": "zorder", "visible": "visible"}
+    _keys = {
+        "label": "label",
+        "alpha": "alpha",
+        "zorder": "zorder",
+        "visible": "visible",
+        "transform": "transform",
+        "clip_on": "clip_on",
+        "clip_box": "clip_box",
+        "clip_path": "clip_path",
+        "gid": "id",
+    }
 
     def __init_subclass__(cls):
         """A setter for everything that can be given when it is made, by its short name too: `set_linewidth`, `set_lw`."""
@@ -75,6 +85,8 @@ class Artist(ArtistState):
                 raise ValueError("this was taken out of its chart")
             self._waiting[key] = value
             return
+        if key in PLACING:
+            value = self._placed(key, value)
         self.figure._core.set_artist(self.axes._index, self._index, key, value)
 
     def _put_all(self, given):
@@ -161,6 +173,10 @@ class Line2D(LineState, Artist):
         if str(given.get("steps", "")).startswith(("steps", "default")):
             given["steps"] = {"default": None, "steps": "pre"}.get(given["steps"], given["steps"][6:])
         super()._put_all(given)
+
+    def _enter(self, chart):
+        """Has the core of a chart make it, and gives its number there."""
+        return chart.figure._core.line(chart._index, *self._made)
 
     def set_data(self, x, y):
         self._put("data", (numbers(x), numbers(y)))

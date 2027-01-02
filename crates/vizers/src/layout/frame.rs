@@ -213,25 +213,14 @@ impl Chart<'_> {
             if self.ax.y.side.has(side) {
                 let edge = edge_of(1, side);
                 let at = self.plot().edge_at(edge, (r.w, r.h), m.out[edge]);
-                let size = self.plot().text_size(1);
-                let gap = self.plot().gap(1, !m.minor[1].is_empty());
                 let crossed = self.crossed(1, edge);
                 for t in rows(1).filter(|t| !crossed(t)) {
-                    let (x, align) = if side == 0 {
-                        (r.x - at - gap, 1.0)
-                    } else {
-                        (r.right() + at + gap, 0.0)
-                    };
-                    let mut y = r.bottom() - t.unit * r.h + t.line.middle() - t.depth(size) / 2.0;
-                    for line in std::iter::once(&t.line).chain(&t.under) {
-                        write(out, line, Point::new(x, y), align, self.number_color(1));
-                        y += LINE * size;
-                    }
+                    self.number_of_y(t, side, at, out);
                 }
             }
         }
         let size = self.style.text_size;
-        for (edge, far) in m.names.iter().enumerate().filter(|(_, far)| **far > 0.0) {
+        for (edge, far) in m.names.iter().enumerate().filter(|(_, far)| **far != 0.0) {
             let axis = usize::from(edge < 2);
             let (own, color) = (self.ax.axis(axis), self.name_color(axis));
             let Some(name) = &m.label[axis] else { continue };
@@ -288,6 +277,41 @@ impl Chart<'_> {
         let cross = inside(edge).and(inside(other)).filter(|_| shown);
         let length = if axis == 0 { r.w } else { r.h };
         move |t| cross.is_some_and(|at| (t.unit * length - at).abs() < 1.0)
+    }
+
+    /// The box around the number that an axis has at a value.
+    pub(crate) fn box_of_number(&self, axis: usize, value: f64) -> Option<Rect> {
+        let (r, m) = (self.rect, self.m);
+        let mut rows = m.ticks[axis].iter().chain(&m.minor[axis]);
+        let near = |t: &&Tick| (t.value - value).abs() <= 1e-9 * value.abs().max(1.0);
+        let tick = rows.find(near)?;
+        let side = (0..2).find(|side| self.ax.axis(axis).side.has(*side))?;
+        let edge = edge_of(axis, side);
+        let at = self.plot().edge_at(edge, (r.w, r.h), m.out[edge]);
+        let mut out = Vec::new();
+        if axis == 0 {
+            self.number_of_x(tick, side, at, &mut out);
+        } else {
+            self.number_of_y(tick, side, at, &mut out);
+        }
+        let boxes = out.iter().filter_map(Shape::bounds);
+        boxes.reduce(|a, b| a.union(&b))
+    }
+
+    fn number_of_y(&self, t: &Tick, side: usize, at: f64, out: &mut Vec<Shape>) {
+        let r = self.rect;
+        let size = self.plot().text_size(1);
+        let gap = self.plot().gap(1, !self.m.minor[1].is_empty());
+        let (x, align) = if side == 0 {
+            (r.x - at - gap, 1.0)
+        } else {
+            (r.right() + at + gap, 0.0)
+        };
+        let mut y = r.bottom() - t.unit * r.h + t.line.middle() - t.depth(size) / 2.0;
+        for line in std::iter::once(&t.line).chain(&t.under) {
+            write(out, line, Point::new(x, y), align, self.number_color(1));
+            y += LINE * size;
+        }
     }
 
     fn number_of_x(&self, t: &Tick, side: usize, at: f64, out: &mut Vec<Shape>) {

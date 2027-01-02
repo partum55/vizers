@@ -18,6 +18,7 @@ use crate::error::{Error, Result};
 use crate::geom::{Path, Point, Step};
 use crate::scene::{Clip, Picture, Scene, Shape, Stroke};
 use crate::text::{CAP, Cut, Letters, Weight};
+use crate::transform::Affine;
 
 /// From how many copies on a path is written once and placed many times.
 const MANY: usize = 4;
@@ -254,8 +255,9 @@ impl Book {
             written.s_mask(mask);
         }
         written.finish();
-        let a = picture.area;
-        out.transform([n(a.w), 0.0, 0.0, n(-a.h), n(a.x), n(a.bottom())]);
+        // An image of a PDF has its first row on top of a square whose `y` goes up.
+        let up = Affine([1.0, 0.0, 0.0, -1.0, 0.0, 1.0]);
+        out.transform(up.then(picture.place()).0.map(n));
         out.x_object(Name(format!("X{}", self.things.len()).as_bytes()));
         self.things.push(id);
     }
@@ -296,14 +298,16 @@ impl Book {
         }
         out.save_state();
         if let Some(clip) = &shape.clip {
-            match clip {
-                Clip::Rect(c) => {
-                    out.rect(n(c.x), n(c.y), n(c.w), n(c.h));
+            if let Clip::Rect(c) = clip {
+                out.rect(n(c.x), n(c.y), n(c.w), n(c.h));
+                out.clip_nonzero().end_path();
+            } else {
+                for path in clip.paths() {
+                    trace(&path, Point::default(), out);
+                    // Even and odd, so that a ring has its hole.
+                    out.clip_nonzero().end_path();
                 }
-                Clip::Path(path) => trace(path, Point::default(), out),
             }
-            // Even and odd, so that a ring has its hole.
-            out.clip_even_odd().end_path();
         }
         if let Some(picture) = &shape.picture {
             self.picture(picture, out);

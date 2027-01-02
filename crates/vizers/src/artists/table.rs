@@ -259,6 +259,10 @@ impl Table {
 }
 
 impl Artist for Table {
+    fn is_free(&self) -> bool {
+        false
+    }
+
     fn common(&self) -> &Common {
         &self.common
     }

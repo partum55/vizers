@@ -1,8 +1,22 @@
 """What charts and the things in them say of themselves when they are asked, with matplotlib's names."""
 
+from collections import namedtuple
+
 import numers as nm
 
+from . import _vizers
 from ._data import many, numbers
+from .path import Path
+from .transforms import (
+    Bbox,
+    BboxBase,
+    IdentityTransform,
+    Transform,
+    TransformedBbox,
+    TransformedPath,
+    as_transform,
+    blended_transform_factory,
+)
 
 _core = lambda thing: thing.figure._core
 
@@ -24,8 +38,158 @@ def _rows(tuples, width):
     return numbers(rows).reshape(len(rows) // width, width) if rows else nm.zeros((0, width))
 
 
-class ArtistState:
+# What says where an artist is, and what it is cut off at.
+PLACING = ("transform", "clip_on", "clip_box", "clip_path")
+
+
+def _area(value):
+    """An area to cut something off at, as the core takes it: its outline, and what the numbers of that mean."""
+    if value is None:
+        return None
+    if isinstance(value, BboxBase):
+        return Path.unit_rectangle()._core, value._node
+    if isinstance(value, TransformedPath):
+        return value._path._core, value._transform._core
+    if isinstance(value, tuple):
+        path, transform = value
+        return path._core, as_transform(transform)._core
+    if hasattr(value, "get_xydata"):
+        # A line: the box around it, and that around one point is as round as its marker.
+        points = Path.circle((0.5, 0.5), 0.5) if len(value.get_xdata()) == 1 else Path.unit_rectangle()
+        return points._core, _vizers.Transform.artist(value.axes._index, value._index)
+    if hasattr(value, "_shape"):
+        return value._shape, value.get_transform()._core
+    if hasattr(value, "get_path"):
+        return value.get_path()._core, value.get_transform()._core
+    raise TypeError("a clip is a box, a shape of vizers.patches, or a path with its transform")
+
+
+class Moved:
+    """What everything with a place has: its transform, and what it is cut off at."""
+
+    _transform = None
+
+    def _placed(self, key, value):
+        """A transform or a clip as the core takes it."""
+        if key == "transform":
+            self._transform = as_transform(value, self.axes)
+            return None if value is None else self._transform._core
+        return bool(value) if key == "clip_on" else _area(value)
+
+    def get_transform(self):
+        """What its numbers mean: those of the data, unless another one was set."""
+        if self.axes is None:
+            return as_transform(self._waiting.get("transform")) or IdentityTransform()
+        return self._transform or self.axes.transData
+
+    def set_transform(self, t):
+        """What its numbers mean: `ax.transAxes` for parts of the chart, or any other of `vizers.transforms`."""
+        self._put("transform", t)
+
+    def is_transform_set(self):
+        return self._transform is not None or self.axes is None and self._waiting.get("transform") is not None
+
+    def set_clip_on(self, b):
+        """Whether it ends where the chart does."""
+        self._put("clip_on", bool(b))
+        self._clipped = bool(b)
+
+    def get_clip_on(self):
+        return getattr(self, "_clipped", True)
+
+    def set_clip_box(self, clipbox):
+        """Another box to end at, in place of that of the chart."""
+        self._put("clip_box", clipbox)
+        self._clip_box = clipbox
+
+    def get_clip_box(self):
+        return getattr(self, "_clip_box", None)
+
+    def set_clip_path(self, path, transform=None):
+        """What it has to be inside of: a shape of a chart, or a path and its transform."""
+        if transform is not None:
+            path = TransformedPath(path, transform)
+        elif isinstance(path, Path):
+            raise TypeError("a path needs the transform that says where it is")
+        self._put("clip_path", path)
+        self._clip_path = path
+
+    def get_clip_path(self):
+        return getattr(self, "_clip_path", None)
+
+    def get_window_extent(self, renderer=None):
+        """The box around it, in pixels from the left lower corner of the page."""
+        if self.axes is None:
+            raise RuntimeError("this is in no chart yet: add it to one before you ask")
+        chart = self.axes._index
+        return self._box(_core(self).box_of(None if chart == _vizers.PAGE else chart, self._index))
+
+    @staticmethod
+    def _box(found):
+        return Bbox.null() if found is None else Bbox.from_extents(*found)
+
+    get_tightbbox = get_window_extent
+
+
+class _Numbers(list):
+    """Numbers that tell when they are changed in place."""
+
+    def __init__(self, numbers, tell):
+        super().__init__(numbers)
+        self._tell = tell
+
+
+def _telling(name):
+    def change(self, *args):
+        found = getattr(list, name)(self, *args)
+        self._tell()
+        return found
+
+    return change
+
+
+for _name in ("append", "clear", "extend", "insert", "pop", "remove", "__delitem__", "__iadd__", "__setitem__"):
+    setattr(_Numbers, _name, _telling(_name))
+
+StickyEdges = namedtuple("StickyEdges", "x y")
+
+
+class ArtistState(Moved):
     """What everything in a chart can be asked."""
+
+    def get_gid(self):
+        """Its name in an SVG, or `None`."""
+        return (self._waiting.get("id") if self.axes is None else self._get("id")) or None
+
+    def set_gid(self, gid):
+        """The `id` that it has in an SVG, for a script or a filter that looks for it there."""
+        self._put("id", "" if gid is None else str(gid))
+
+    @property
+    def sticky_edges(self):
+        """Numbers that no room is left beyond where the data ends there: `bar.sticky_edges.y.append(0)`."""
+        if "_sticky" not in self.__dict__:
+            self._sticky = StickyEdges(_Numbers([], self._stick), _Numbers([], self._stick))
+        return self._sticky
+
+    def _stick(self):
+        x, y = self._sticky
+        self._put("sticky", (numbers(x), numbers(y)))
+
+    def _look_like(self, other):
+        """Takes the look of another one of its kind, and all else but its data and its place in the order."""
+        if (self.axes is None) != (other.axes is None):
+            raise NotImplementedError("vizers copies the look where both are in a chart, or neither")
+        if self.axes is None:
+            own = {k: v for k, v in self._waiting.items() if k == "zorder"}
+            self._waiting = {k: v for k, v in other._waiting.items() if k != "zorder"} | own
+        else:
+            _core(self).look_like(self.axes._index, self._index, other.axes._index, other._index)
+        self._label = other._label
+        for name in ("_transform", "_clipped", "_clip_box", "_clip_path"):
+            self.__dict__.pop(name, None)
+            if name in other.__dict__:
+                setattr(self, name, other.__dict__[name])
 
     def _get(self, key):
         if self.axes is None:
@@ -49,6 +213,9 @@ class ArtistState:
         _core(self).remove(self.axes._index, self._index)
         self.axes._artists = [a for a in self.axes._artists if a is not self]
         self.axes = None
+
+    def draw(self, renderer=None):
+        """Comes before a picture is made, for a class of your own that wants to change something then. Nothing is drawn here."""
 
     def update(self, props):
         """`set`, with a dict."""
@@ -87,6 +254,10 @@ class LineState:
         "1": "tri down", "2": "tri up", "3": "tri left", "4": "tri right", "None": "nothing",
     }  # fmt: skip
     filled_markers = (".", "o", "v", "^", "<", ">", "8", "s", "p", "*", "h", "H", "D", "d", "P", "X")
+
+    def update_from(self, other):
+        """Takes the look of another line, and its name."""
+        self._look_like(other)
 
     def get_color(self):
         """The colour as `plot` takes it. `"C1"` is the second of whatever style the figure is drawn in."""
@@ -281,8 +452,43 @@ def _shapes():
     return FancyArrow, Patch, Polygon, Span, Wedge
 
 
+def _own(name, doc):
+    """A transform that belongs to a chart."""
+
+    def get(self):
+        return Transform._of(getattr(_vizers.Transform, name)(self._index), self.figure._root)
+
+    return property(get, doc=doc)
+
+
 class AxesState:
     """What a chart can be asked, and the setters that go with it."""
+
+    transData = _own("data", "The numbers of the data.")
+    transAxes = _own("axes", "Parts of the chart: 0 is its left or lower edge, and 1 the other.")
+    transScale = _own("scale", "From the data to numbers that are spread evenly, such as powers of ten.")
+    transLimits = _own("limits", "From these to parts of the chart.")
+
+    def get_xaxis_transform(self, which="grid"):
+        """`x` in the data, and `y` in parts of the chart."""
+        return blended_transform_factory(self.transData, self.transAxes)
+
+    def get_yaxis_transform(self, which="grid"):
+        """`y` in the data, and `x` in parts of the chart."""
+        return blended_transform_factory(self.transAxes, self.transData)
+
+    @property
+    def bbox(self):
+        """Where the chart is, in pixels from the left lower corner of the page."""
+        return TransformedBbox(Bbox.unit(), self.transAxes)
+
+    @property
+    def viewLim(self):
+        """Its limits, as a box among the data."""
+        return TransformedBbox(Bbox.unit(), self.transAxes + self.transData.inverted())
+
+    def get_window_extent(self, renderer=None):
+        return self.bbox.frozen()
 
     def _kinds(self, *kinds):
         return [a for a in self._artists if isinstance(a, kinds)]
@@ -326,30 +532,27 @@ class AxesState:
 
     def add_line(self, line):
         """Puts a `Line2D` of your own into the chart."""
-        return self._adopt(line, lambda: _core(self).line(self._index, *line._made))
+        return self._adopt(line)
 
     def add_patch(self, p):
         """Puts a shape of `vizers.patches` into the chart."""
-        return self._adopt(p, lambda: _core(self).patch(self._index, p._made))
+        return self._adopt(p)
 
     def add_artist(self, a):
-        """Puts a line or a shape of your own into the chart."""
-        from ._artist import Line2D
-        from .patches import Patch
+        """Puts a line, a shape or a collection of your own into the chart."""
+        return self._adopt(a)
 
-        for kind, add in ((Line2D, self.add_line), (Patch, self.add_patch)):
-            if isinstance(a, kind):
-                return add(a)
-        raise TypeError(
-            "vizers adds a Line2D or a shape of vizers.patches; its functions, such as scatter, add the rest"
-        )
-
-    def _adopt(self, artist, make):
+    def _adopt(self, artist):
+        if not hasattr(artist, "_enter"):
+            raise TypeError(
+                "vizers adds a Line2D, a shape of vizers.patches or one of vizers.collections; its functions, such as scatter, "
+                "add the rest"
+            )
         if artist.axes is not None:
             raise ValueError("this is in a chart already")
         if getattr(artist, "_made", None) is None:
             raise ValueError("this was taken out of its chart for good: make another one")
-        index, given = make(), artist._waiting
+        index, given = artist._enter(self), artist._waiting
         artist.axes, artist.figure, artist._index, artist._made = self, self.figure, index, None
         return self._dress(artist, given)
 

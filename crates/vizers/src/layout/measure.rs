@@ -40,8 +40,9 @@ pub const SIDE_GAP: f64 = 12.0;
 const NEAR: f64 = 8.0;
 
 /// Which values are written on the chart itself.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub enum Direct {
+    #[default]
     No,
     /// At both ends of every line.
     Lines,
@@ -50,6 +51,7 @@ pub enum Direct {
 }
 
 /// Everything about a chart that depends on its size.
+#[derive(Default)]
 pub struct Measure {
     pub ticks: [Vec<Tick>; 3],
     /// Small marks.
@@ -485,6 +487,8 @@ fn measure(
     // Room that is needed left, above, right and below.
     let mut margin = [0.0_f64; 4];
     let (mut axes, mut names) = ([0.0_f64; 4], [0.0_f64; 4]);
+    // How far the numbers go where their line is inside of the chart, which is less than nothing if they are too.
+    let mut reach = [None; 4];
     let mut drop = 0.0;
     if flat {
         drop = plot.gap(0, !minor[0].is_empty());
@@ -512,6 +516,7 @@ fn measure(
                     widest + plot.gap(1, small)
                 };
                 axes[edge] = (at + numbers).max(0.0);
+                reach[edge] = (at < 0.0).then_some(at + numbers);
             }
             // And of x, with how far they go beside the chart.
             let edge = edge_of(0, side);
@@ -519,8 +524,10 @@ fn measure(
             if ax.x.side.has(side) {
                 let size = plot.text_size(0);
                 let mut below: f64 = 0.0;
+                let mut deepest = at;
                 for t in ticks[0].iter().chain(&minor[0]).filter(|t| !t.is_bare()) {
                     let (high, left) = turned(&t.line, t.width(), rotation);
+                    deepest = deepest.max(at + high + t.depth(size) + drop + 0.2 * size);
                     below = below.max(at + high + t.depth(size) + drop);
                     let right = if rotation == 0.0 {
                         t.width() / 2.0
@@ -543,6 +550,7 @@ fn measure(
                     below += 0.2 * size;
                 }
                 axes[edge] = below.max(0.0);
+                reach[edge] = (at < 0.0).then_some(deepest);
             }
         }
         match direct {
@@ -608,8 +616,15 @@ fn measure(
                 } else {
                     line.high()
                 };
-                axes[edge] += gap + high + (LINE + 0.2 - CAP) * size + own.label_gap;
-                names[edge] = axes[edge];
+                let more = gap + high + (LINE + 0.2 - CAP) * size + own.label_gap;
+                if let Some(reach) = reach[edge] {
+                    // The line is inside of the chart, and its name stays with it.
+                    names[edge] = reach + more;
+                    axes[edge] = axes[edge].max(names[edge]);
+                } else {
+                    axes[edge] += more;
+                    names[edge] = axes[edge];
+                }
             }
         }
     } else if let View::Orbit(camera) = ax.view {
@@ -962,7 +977,15 @@ fn measure_alike(pages: &[Page], i: usize, style: &Style, rects: &[Vec<Rect>]) -
         };
         most(&mut inner, &m.inner);
         most(&mut axes, &m.axes);
-        most(&mut names, &m.names);
+        for (all, own) in names.iter_mut().zip(m.names) {
+            *all = if *all == 0.0 {
+                own
+            } else if own == 0.0 {
+                *all
+            } else {
+                all.max(own)
+            };
+        }
         most(&mut margin, &m.margin);
         most(&mut within, &m.within);
         drop = drop.max(m.drop);

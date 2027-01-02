@@ -21,11 +21,11 @@ What is not there raises an error that says so. vizers never ignores an argument
 | `show`, `pause`, `draw`, `ion`, `ioff` | see [Windows](#windows); in a notebook, a picture |
 | `gca`, `gcf`, `sca`, `gci`, `close`, `clf`, `cla` | yes |
 | `setp`, `getp`, `get`, `findobj`, and `get_...` of charts, lines, points, areas, bars and shapes | `line.get_color()` is `"C0"` while the line follows the style: `colors.to_rgb` makes numbers of it. Points that were given no edge say that they have none |
-| `patches` | `Rectangle`, `Circle`, `Ellipse`, `Polygon`, `Wedge`, `Arc`, `RegularPolygon`; the axes follow them, which matplotlib does not do. `hatch` is there, `transform` is not |
+| `patches`, `collections` | see [Shapes](#shapes) |
 
 `docs/matplotlib.toml` has every public name of matplotlib with its state in vizers, and a test checks it.
 
-Of the 428 examples in matplotlib's gallery that run without a window, 195 run with vizers when only the imports are changed. What
+Of the 443 examples in matplotlib's gallery that need no window of their own, 229 run with vizers when only the imports are changed. What
 the others want is under [What is not there yet](#what-is-not-there-yet).
 
 Data are lists and arrays of numers, NumPy, pandas and polars, as the [README](README.md#what-it-draws) lists them. Names make an axis of
@@ -64,7 +64,7 @@ What differs in them:
 
 | Function | Works | Not yet |
 | --- | --- | --- |
-| `streamplot` | `density`, `color` and `linewidth` as one or as a field, `cmap`, `norm`, `arrowsize`, `minlength`, `maxlength`, `start_points`, `integration_direction`, `broken_streamlines`, `num_arrows`, `arrowstyle` `-\|>`, `->` or `-`. Gives `lines`, for a colour bar | other arrow styles, `transform` |
+| `streamplot` | `density`, `color` and `linewidth` as one or as a field, `cmap`, `norm`, `arrowsize`, `minlength`, `maxlength`, `start_points`, `integration_direction`, `broken_streamlines`, `num_arrows`, `arrowstyle` `-\|>`, `->` or `-`, `transform`. Gives `lines`, for a colour bar | other arrow styles |
 | `triplot`, `tripcolor`, `tricontour`, `tricontourf` | points with or without `triangles` and `mask`, `vizers.tri.Triangulation`, `facecolors`, `shading` `flat` or `gouraud`, and what `pcolormesh` and `contour` take | the finders and smoothers of `matplotlib.tri` |
 | `psd`, `csd`, `cohere`, `specgram` | `NFFT`, `Fs`, `Fc`, `detrend`, `window`, `noverlap`, `pad_to`, `sides`, `scale_by_freq`, `mode`, `scale` | |
 | `magnitude_spectrum`, `angle_spectrum`, `phase_spectrum`, `acorr`, `xcorr` | all their own arguments | |
@@ -158,7 +158,7 @@ What differs in them:
 | --- | --- |
 | `set_xscale`, `xscale`, `loglog`, `semilogx`, `semilogy` | `linear`, `log`, `symlog`, `logit`, `asinh`, and `function` and `functionlog` with two functions of your own; `base`, `subs`, `linthresh`, `linscale`, `linear_width`, `nonpositive` |
 | dates | `datetime`, `date`, `numpy.datetime64`, arrays of numers, pandas with time zones and periods, wherever numbers go: also as limits and marks, and `timedelta` as the width of a bar. An axis of dates writes the larger unit once, in a second row. `vizers.dates` has the locators and formatters, `date2num` and the rest, and `set_language("uk")` for Ukrainian months |
-| `twinx`, `twiny`, `secondary_xaxis`, `secondary_yaxis` | yes |
+| `twinx`, `twiny`, `secondary_xaxis`, `secondary_yaxis` | yes; a second axis stands at a side, at a part of the chart, or at a value with `transform=ax.transData` |
 | `projection="polar"`, `polar`, `rgrids`, `thetagrids` | yes, with lines, points, bars, areas, contours, `pcolormesh` and the rest; `set_theta_zero_location`, `set_theta_direction`, `set_thetamin`, `set_thetamax`, `set_rlim`, `set_rorigin`, `set_rlabel_position` |
 | `vizers.ticker` | locators and formatters, also a function and a class of your own; `minorticks_on`, `locator_params`, `ticklabel_format`, `tick_params` with `which`, sides, lengths, colours and the grid |
 | `margins`, `autoscale`, `set_xbound`, `invert_xaxis`, `axis` | yes |
@@ -174,6 +174,36 @@ What differs in them:
   number has its own.
 - On a polar axis bars start at the middle. Numbers of `r` stand where there is room between the angles.
 - Numbers at the `y` axis can't be turned.
+
+## Other coordinates
+
+`transform=` works for everything that has places, and things count for the limits where they end up.
+
+| | What is there | Not there |
+| --- | --- | --- |
+| `vizers.transforms` | `Affine2D`, `Bbox`, `TransformedBbox`, `blended_transform_factory`, `composite_transform_factory`, `ScaledTranslation`, `offset_copy`, the `BboxTransform`s, `AffineDeltaTransform`, `TransformedPath`, and classes of your own with `transform_non_affine` and `inverted` | `TransformNode` and how changes are passed on: a transform is asked anew for each picture |
+| A chart | `transData`, `transAxes`, `transScale`, `transLimits`, `get_xaxis_transform`, `get_yaxis_transform`, `bbox`, `viewLim`, and for a figure `transFigure`, `transSubfigure`, `dpi_scale_trans`, `bbox` | |
+| An artist | `get_transform`, `set_transform`, `get_window_extent`, `set_clip_path`, `set_clip_box`, `set_clip_on` | `hexbin` and `quiver` go by the axes of their chart and refuse a transform |
+| `fig.add_artist` | lines and patches on the page, behind the charts with a `zorder` below 0 | |
+| `vizers.path` | `Path` with codes, known shapes, arcs, `contains_points`, `intersects_path`, `to_polygons`, `clip_to_bbox`, `interpolated` | |
+
+`ax.transData.transform(...)` lays out the figure as it is then. matplotlib can be wrong before the first `draw`.
+
+## Shapes
+
+| | What is there | Not there |
+| --- | --- | --- |
+| `vizers.patches` | `Rectangle`, `Circle`, `Ellipse`, `Annulus`, `Arc`, `Wedge`, `Polygon`, `RegularPolygon`, `CirclePolygon`, `PathPatch`, `StepPatch`, `Arrow`, `FancyArrow`, `FancyBboxPatch`, `FancyArrowPatch`, `ConnectionPatch`, `Shadow`, with the getters and setters of their parts, `hatch`, `contains_point`, `update_from` | `mutation_aspect` of arrows |
+| `BoxStyle`, `ArrowStyle`, `ConnectionStyle` | every style with all its options, by name or as a class, for shapes, for the `bbox` of words and for `annotate`; a function of your own as a `boxstyle`; `patchA`, `patchB`, `relpos` | arrows and ways of your own |
+| `vizers.collections` | `PatchCollection` with `match_original`, `PathCollection`, `PolyCollection`, `LineCollection`, `RegularPolyCollection`, `StarPolygonCollection`, `AsteriskPolygonCollection`, `CircleCollection`, `EllipseCollection` in all units, `EventCollection`; `offsets`, `offset_transform`, `sizes`, numbers with a `cmap` | |
+| `ax.patch`, `fig.patch` | colour, `alpha`, `visible`, and as what something else is cut to | its edge: take `ax.spines` |
+| `gid` | the `id` of a group in an SVG | in space |
+| `sticky_edges`, `fig.subplotpars` | yes | |
+| `draw` of a class of your own, `canvas.mpl_connect("draw_event", ...)` | called before each picture | |
+
+The axes follow shapes, which matplotlib does not do. A `PathPatch` has an edge only if you ask for one, and heads of arrows are a
+little longer than matplotlib's unless you give their size. An arc ends where you say at each size of the page, and a hole is not
+inside of a ring.
 
 ## Statistical charts
 
@@ -196,7 +226,7 @@ What differs in them:
 - Violins mark the median and the quartiles, not the ends; `showmedians=False` and `showextrema=True` change that.
 - `boxplot` leaves NaN out. matplotlib draws no box for a group with one.
 - `fill_between` is see-through (`alpha=0.3`) unless `alpha` is given.
-- A pie starts at twelve o'clock and goes with the clock. A share that does not fit on its wedge stands beside it, with the name.
+- A pie starts at twelve o'clock and goes with the clock. With a `startangle` it goes as in matplotlib. A share that does not fit on its wedge stands beside it, with the name.
 - `boxplot` and `violinplot` give one object for all boxes. It answers as matplotlib's dict of lists does.
 
 ## Matrices, contours and arrows
@@ -205,7 +235,7 @@ What is not listed as an argument here raises an error, and is never ignored in 
 
 | Function | Arguments |
 | --- | --- |
-| `imshow`, `matshow` | `cmap`, `norm`, `vmin`, `vmax`, `aspect`, `origin`, `extent`, `alpha` (one for all, or one for each cell), all 17 kinds of `interpolation`, `interpolation_stage`. Numbers, or colours as `(rows, columns, 3 or 4)` |
+| `imshow`, `matshow` | `cmap`, `norm`, `vmin`, `vmax`, `clim`, `aspect`, `origin`, `extent`, `alpha` (one for all, or one for each cell), all 17 kinds of `interpolation`, `interpolation_stage`. Numbers, or colours as `(rows, columns, 3 or 4)` |
 | `pcolormesh`, `pcolor`, `pcolorfast` | `X` and `Y` as edges or middles, in one or two dimensions; `cmap`, `norm`, `vmin`, `vmax`, `alpha` (one for all, or one for each cell), `edgecolors`, `linewidth`, `shading`: `auto`, `flat`, `nearest` or `gouraud` |
 | `contour`, `contourf` | `X`, `Y`, `levels`, `colors`, `cmap`, `norm`, `vmin`, `vmax`, `alpha`, `extend`, `extent`, `origin`, `corner_mask`, for bands `hatches`, and for lines `linewidths`, `linestyles` and `negative_linestyles` |
 | `clabel` | `levels`, `fontsize`, `fmt` |
@@ -239,7 +269,7 @@ and `plt.get_cmap` have the maps, `tab10`, `Set2` and the like among them, and `
 | `plot_surface` | yes, with `cmap`, `vmin`, `vmax`, `edgecolor`, `norm`, `shade`, `alpha`, `facecolors`, `lightsource`, `rstride`, `cstride`, `rcount` and `ccount`. All rows and columns are drawn up to 200 each way, where matplotlib takes 50 |
 | `plot_wireframe` | yes; at most 30 lines each way unless asked, where matplotlib takes 50 |
 | `bar3d` | yes; `x` and `y` may be names |
-| `view_init`, `set_box_aspect`, `set_proj_type`, `set_aspect` | yes, with `roll` and `zoom`, and without `vertical_axis`; the aspect is `"equal"` or `"auto"` |
+| `view_init`, `set_box_aspect`, `set_proj_type`, `set_aspect` | yes, with `roll` and `zoom`, and without `vertical_axis`; the aspect is `"equal"`, of all axes or as `"equalxy"` of two, or `"auto"` |
 | `set_zlim`, `set_zlabel`, `set_zticks`, `set_zticklabels`, `invert_zaxis` | yes |
 | `plot_trisurf`, `voxels`, `fill_between` | yes, with colours for each piece, `edgecolor`, `shade` and `lightsource` |
 | `contour`, `contourf`, `tricontour`, `tricontourf` | yes, with `zdir` and `offset`, `extend3d` and `clabel` |
@@ -282,10 +312,9 @@ not tried in the programs themselves:
 
 ## What is not there yet
 
-- **Places:** `matplotlib.transforms` and `transform=` other than of words, `clip_path`, scales and projections of your own, and
+- **Places:** scales and projections of your own, and
   the maps of the earth (`aitoff`, `hammer` and their like).
-- **Shapes:** `matplotlib.path`, `PathPatch`, `FancyArrowPatch`, `FancyBboxPatch`, `ConnectionPatch`, `MarkerStyle`, `patheffects`,
-  `offsetbox`, `sankey`.
+- **Shapes:** `MarkerStyle`, `patheffects`, `offsetbox`, `sankey`.
 - **Fonts:** another than Inter.
 - **Toolkits:** `axes_grid1` and `axisartist`.
 - **Windows:** events, `widgets`, `ginput`.

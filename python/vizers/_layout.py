@@ -7,6 +7,7 @@ from ._artist import only
 from ._data import many
 from ._fields import FigureFields
 from ._text import FigureWriting
+from .transforms import Bbox
 
 
 def _edges(given):
@@ -21,15 +22,6 @@ def _over(place):
         place = place.bounds
     left, bottom, width, height = (float(v) for v in place)
     return left, 1 - bottom - height, width, height
-
-
-class Bbox(tuple):
-    """A place on the page, as parts of it: left, bottom, right and top."""
-
-    x0, y0, x1, y1 = (property(lambda self, i=i: self[i]) for i in range(4))
-    width = property(lambda self: self[2] - self[0])
-    height = property(lambda self: self[3] - self[1])
-    bounds = property(lambda self: (self[0], self[1], self.width, self.height))
 
 
 class GridSpecBase:
@@ -386,7 +378,7 @@ class Layout:
         self._root._charts.append(axes)
         for axis, of in enumerate((sharex, sharey)):
             if of is not None:
-                self._core.share(index, of._index, axis)
+                self._core.share_axis(index, of._index, axis)
         if rest:
             axes.set(**rest)
         return axes
@@ -516,6 +508,11 @@ class Layout:
         """The colour behind all charts; `None` or `"none"` is transparent."""
         self._core.set_panel(self._panel, "face", color)
 
+    @property
+    def subplotpars(self):
+        """Where the charts of the grid begin and end now, in parts of the figure, and what was asked for between them."""
+        return SubplotParams._of(self)
+
     def subplots_adjust(self, left=None, bottom=None, right=None, top=None, wspace=None, hspace=None):
         """Other distances. Charts always keep the room for what is written, so these are the least."""
         edges = {"left": left, "bottom": bottom, "right": right, "top": top}
@@ -524,6 +521,29 @@ class Layout:
             old[:] = [o if n is None else float(n) for o, n in zip(old, new)]
         self._core.set_panel(self._panel, "between", known[0])
         self._core.set_panel(self._panel, "around", known[1])
+
+
+class SubplotParams:
+    """The places of the charts of a figure, as `subplots_adjust` takes them."""
+
+    def __init__(self, left=None, bottom=None, right=None, top=None, wspace=None, hspace=None):
+        usual = (0.125, 0.11, 0.9, 0.88, 0.2, 0.2)
+        given = (left, bottom, right, top, wspace, hspace)
+        self.left, self.bottom, self.right, self.top, self.wspace, self.hspace = (
+            u if v is None else float(v) for u, v in zip(usual, given)
+        )
+
+    @classmethod
+    def _of(cls, figure):
+        boxes = [ax.get_position() for ax in figure.axes if ax.get_subplotspec() is not None]
+        hspace, wspace = figure.__dict__.get("_adjusted", [[None] * 2])[0]
+        if not boxes:
+            return cls(wspace=wspace, hspace=hspace)
+        edges = min(b.x0 for b in boxes), min(b.y0 for b in boxes), max(b.x1 for b in boxes), max(b.y1 for b in boxes)
+        return cls(*edges, wspace, hspace)
+
+    def __repr__(self):
+        return f"SubplotParams({', '.join(f'{k}={v:.3g}' for k, v in vars(self).items())})"
 
 
 def _size(mosaic):
@@ -582,7 +602,7 @@ class Placed:
     def get_position(self, original=False):
         """Where the data is on the page, in parts of it from the left bottom corner."""
         x, y, w, h = self.figure._core.places()[self._index]
-        return Bbox((x, 1 - y - h, x + w, 1 - y))
+        return Bbox.from_extents(x, 1 - y - h, x + w, 1 - y)
 
     def set_position(self, pos, which="both"):
         """Takes the chart out of its grid, to `[left, bottom, width, height]` in parts of the figure."""
@@ -603,7 +623,7 @@ class Placed:
 
     def inset_axes(self, bounds, *, transform=None, zorder=None, projection=None, polar=False, **rest):
         """A chart over this one, at `[left, bottom, width, height]` in parts of it."""
-        if transform is not None and transform is not getattr(self, "transAxes", None):
+        if transform is not None and transform != self.transAxes:
             raise NotImplementedError("vizers takes the place of an inset in parts of the chart: leave `transform` out")
         xlim, ylim = rest.pop("xlim", None), rest.pop("ylim", None)
         index = self.figure._core.add_inset(self._index, _over(bounds))

@@ -6,6 +6,17 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- Places in other coordinates: `vizers.transforms`, `transform=` on everything that has places, `ax.transData` and its like, which
+  also answer what pixel a number is at, and `fig.add_artist`.
+- `vizers.path`, and `set_clip_path`, `set_clip_box` and `set_clip_on`.
+- All shapes of `vizers.patches`, among them `PathPatch`, `FancyBboxPatch`, `FancyArrowPatch`, `ConnectionPatch` and `Shadow`, with
+  the styles of boxes, arrows and connections and all their options, in Rust as `Surround`, `Arrow` and `Link`.
+- Many shapes at once: `PatchCollection`, `PathCollection`, `EllipseCollection` and the rest of `vizers.collections`, with sizes in
+  points, in parts of the chart or along its axes, and colours by numbers. In Rust that is `Shapes`.
+- `ax.patch` and `fig.patch`, names of things in an SVG (`gid`), `sticky_edges`, `update_from`, `fig.subplotpars`, and
+  `ax.set_navigate` and `ax.set_forward_navigation_events` for charts that lie over each other in a window.
+- Classes of your own with a `draw`, and functions that wait for a `draw_event`, are called before each picture.
+- A second axis at a value of the other one, `set_aspect("equalxy")` and its like, and `sharez`, in space.
 - Lines, points, bars and histograms, in grids of charts with shared axes.
 - Titles, labels of axes, ticks, legends above or inside a chart, and Cyrillic with the built-in font Inter.
 - The styles `simple`, `dark`, `mono` and `minimal`, and styles of your own.
@@ -68,6 +79,11 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- A pie with a `startangle` goes against the clock from there, as in matplotlib. Without one it starts at twelve o'clock and goes
+  with the clock, as before.
+- A chart in a grid that lies over another one makes room for itself, as one at a place of its own does.
+- The name of an axis whose line is inside of the chart stands at that line, and labels of pale bars can be read.
+- The angles of `Patch::arc` are those that are seen, also on a flat ellipse.
 - Videos are encoded in Rust: building vizers needs no C++ compiler any more, and `.mp4` needs no feature in Rust.
 - An axis that is turned round with `invert_xaxis` goes on following the data.
 - A series with a colour for each of its marks takes no colour from the cycle, as in matplotlib.

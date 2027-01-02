@@ -16,7 +16,7 @@ use crate::convert::{Floats, Painted, fixed, size, wrong};
 /// What went wrong in a function of the person while the chart was drawn. The core can't know of Python's errors.
 static TROUBLE: Mutex<Option<PyErr>> = Mutex::new(None);
 
-fn note(e: PyErr) {
+pub fn note(e: PyErr) {
     if let Ok(mut trouble) = TROUBLE.lock() {
         trouble.get_or_insert(e);
     }
