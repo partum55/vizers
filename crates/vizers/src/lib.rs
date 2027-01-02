@@ -54,8 +54,8 @@ pub use artists::{
     Surface, Table, TableCell, TablePlace, Text, Toward, Up, ViolinPart, Violins, Wedge,
     WedgeWords, Wires, grid_places,
 };
-pub use axes::{Align, Axes, Cell, Corner, EdgeAt, Inset, Places, Site, Spine};
-pub use axis::{Axis, AxisSide, End, Mark, TickMarks, TickWay};
+pub use axes::{Align, Axes, Cell, Corner, EdgeAt, Inset, Places, Site, Spine, Title, TitleLook};
+pub use axis::{Axis, AxisSide, End, GridLook, Mark, TickMarks, TickWay};
 pub use backend::{About, FileFormat, Format, Image, Pixels, pdf};
 pub use calendar::{Calendar, Date, Words, Zone};
 pub use color::{Color, Paint};

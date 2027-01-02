@@ -128,6 +128,8 @@ pub struct Figure {
     pub pictures: Vec<Pasted>,
     /// Parts of the page that divide their own room.
     pub panels: Vec<Subfigure>,
+    /// Charts whose labels stand on one line with those of the charts in their row (`x`, 0) or in their column (`y`, 1).
+    pub aligned: Vec<(usize, Vec<usize>)>,
 }
 
 impl Default for Figure {
@@ -149,6 +151,7 @@ impl Default for Figure {
             bars: Vec::new(),
             pictures: Vec::new(),
             panels: Vec::new(),
+            aligned: Vec::new(),
         }
     }
 }

@@ -1,9 +1,12 @@
+use crate::artists::Panel;
 use crate::axes::Align;
 use crate::calendar::{Calendar, Date, Words, Zone};
-use crate::color::Paint;
+use crate::color::{Color, Paint};
 use crate::data::Data;
 use crate::font::Font;
 use crate::scale::{Beyond, Scale};
+use crate::scene::Stroke;
+use crate::style::{Dash, Style};
 use crate::ticks::find::Ticks;
 use crate::ticks::write::Writing;
 
@@ -18,6 +21,13 @@ pub struct Axis {
     pub label_turn: Option<f64>,
     /// More points between the label and the numbers.
     pub label_gap: f64,
+    /// Where short lines of the label stand under long ones, from 0 at the left to 1.
+    pub label_lines: f64,
+    /// What is behind the label.
+    pub label_panel: Option<Panel>,
+    /// A place of its own for the label, in parts of the chart from its left lower corner: of its middle along the axis, and of
+    /// the side that is nearer to the chart.
+    pub label_at: Option<[f64; 2]>,
     /// The look of what is written at the ticks.
     pub tick_font: Font,
     /// The ends; what is `None` follows the data. The first may be the greater one, which turns the axis round.
@@ -54,8 +64,35 @@ pub struct Axis {
     pub grid: Option<bool>,
     /// Lines across the chart at the small marks.
     pub minor_grid: bool,
+    /// The look of the lines at the marks, and at the small ones.
+    pub grid_look: [GridLook; 2],
     /// The names that stand at 0, 1, 2, ... if this is an axis of names.
     pub names: Vec<String>,
+}
+
+/// What was asked of the lines across a chart. The style has the rest.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GridLook {
+    pub color: Option<Paint>,
+    pub alpha: Option<f64>,
+    pub width: Option<f64>,
+    pub dash: Option<Dash>,
+}
+
+impl GridLook {
+    /// How the lines are drawn, or nothing if they are not to be seen. `thick` is a part of the width that the style has.
+    pub(crate) fn stroke(&self, style: &Style, color: Color, thick: f64) -> Option<Stroke> {
+        let mut color = self.color.map_or(color, |paint| style.color(paint));
+        if let Some(alpha) = self.alpha {
+            color = Color { a: 255, ..color }.fade(alpha);
+        }
+        let width = self.width.unwrap_or(thick * style.grid_width);
+        let dash = self.dash.as_ref().unwrap_or(&style.grid_dash);
+        (width > 0.0 && *dash != Dash::None).then(|| Stroke {
+            dash: dash.lengths(width),
+            ..Stroke::solid(color, width)
+        })
+    }
 }
 
 /// The short lines at the edge of a chart. Without a length there are none at the large marks, unless there are small ones too.
@@ -125,6 +162,9 @@ impl Default for Axis {
             label_align: Align::Center,
             label_turn,
             label_gap,
+            label_lines: 0.5,
+            label_panel: None,
+            label_at: None,
             tick_font,
             limits,
             inverted,
@@ -144,12 +184,20 @@ impl Default for Axis {
             gap,
             grid,
             minor_grid,
+            grid_look: Default::default(),
             names,
         }
     }
 }
 
 impl Axis {
+    /// How far the panel behind the label goes beyond its words.
+    pub(crate) fn label_pad(&self, style: &Style) -> f64 {
+        let size = self.label_font.over(&style.fonts.label);
+        let size = size.points(style.text_size, style);
+        self.label_panel.as_ref().map_or(0.0, |p| p.pad * size)
+    }
+
     /// Where a name stands. A new one goes to the end.
     pub fn place_of(&mut self, name: &str) -> f64 {
         let i = self

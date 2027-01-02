@@ -34,6 +34,9 @@ class _Helper:
     def set_axis(self, axis):
         self.axis = axis
 
+    def create_dummy_axis(self, **kwargs):
+        """Does nothing: what is here needs no axis to find or to write numbers."""
+
     def __repr__(self):
         return f"{type(self).__name__}()"
 

@@ -7,7 +7,7 @@ use crate::axis::{TickMarks, TickWay};
 use crate::color::{Color, Paint};
 use crate::geom::{Path, Point, Rect};
 use crate::scene::{Shape, Stroke};
-use crate::text::LINE;
+use crate::text::{LINE, Line};
 
 impl Chart<'_> {
     pub(super) fn plot(&self) -> Plot<'_> {
@@ -230,11 +230,38 @@ impl Chart<'_> {
                 }
             }
         }
+        for axis in 0..2 {
+            let own = self.ax.axis(axis);
+            let (Some(name), Some([x, y])) = (&m.label[axis], own.label_at) else {
+                continue;
+            };
+            let side = own.label_side.unwrap_or(own.side);
+            let far = side.has(1) && !side.has(0);
+            let pad = own.label_pad(self.style);
+            let at = Point::new(r.x + x * r.w, r.bottom() - y * r.h);
+            if axis == 0 {
+                let y = if far {
+                    at.y - name.fall - pad
+                } else {
+                    at.y + name.rise + pad
+                };
+                self.name(0, name, Point::new(at.x, y), 0.5, 0.0, out);
+                continue;
+            }
+            let turn = own.label_turn.unwrap_or(90.0);
+            let (sin, cos) = turn.to_radians().sin_cos();
+            let half = (name.width * cos.abs() + name.high() * sin.abs()) / 2.0 + pad;
+            let x = if far { at.x + half } else { at.x - half };
+            let down = name.middle();
+            let at = Point::new(x + down * sin, at.y + down * cos);
+            self.name(1, name, at, 0.5, turn, out);
+        }
         let size = self.style.text_size;
         for (edge, far) in m.names.iter().enumerate().filter(|(_, far)| **far > 0.0) {
             let axis = usize::from(edge < 2);
-            let (own, color) = (self.ax.axis(axis), self.name_color(axis));
+            let own = self.ax.axis(axis);
             let Some(name) = &m.label[axis] else { continue };
+            let pad = own.label_pad(self.style);
             if axis == 0 {
                 let (x, align) = match own.label_align {
                     Align::Left => (r.x, 0.0),
@@ -242,16 +269,16 @@ impl Chart<'_> {
                     Align::Right => (r.right(), 1.0),
                 };
                 let y = if edge == 2 {
-                    r.bottom() + far - 0.25 * size - name.fall
+                    r.bottom() + far - 0.25 * size - name.fall - pad
                 } else {
-                    r.y - far + name.rise
+                    r.y - far + name.rise + pad
                 };
-                write(out, name, Point::new(x, y), align, color);
+                self.name(0, name, Point::new(x, y), align, 0.0, out);
                 continue;
             }
             let turn = own.label_turn.unwrap_or(90.0);
             let (sin, cos) = turn.to_radians().sin_cos();
-            let half = (name.width * cos.abs() + name.high() * sin.abs()) / 2.0;
+            let half = (name.width * cos.abs() + name.high() * sin.abs()) / 2.0 + pad;
             // Its middle, from the top.
             let long = name.width * sin.abs() + name.high() * cos.abs();
             let y = match own.label_align {
@@ -266,13 +293,32 @@ impl Chart<'_> {
             };
             let down = name.middle();
             let at = Point::new(x + down * sin, y + down * cos);
-            write_turned(out, name, at, 0.5, color, turn);
+            self.name(1, name, at, 0.5, turn, out);
         }
         match m.direct {
             Direct::Lines => self.values_at_lines(out),
             Direct::Bars => self.values_at_bars(out),
             Direct::No => {}
         }
+    }
+
+    /// Writes the name of an axis, with what is behind it.
+    fn name(
+        &self,
+        axis: usize,
+        name: &Line,
+        at: Point,
+        align: f64,
+        turn: f64,
+        out: &mut Vec<Shape>,
+    ) {
+        if let Some(panel) = &self.ax.axis(axis).label_panel {
+            let (sin, cos) = turn.to_radians().sin_cos();
+            let back = align * name.width;
+            let begin = Point::new(at.x - back * cos, at.y + back * sin);
+            out.push(panel.shape(name, begin, turn, name.size(), 1.0, self.style));
+        }
+        write_turned(out, name, at, align, self.name_color(axis), turn);
     }
 
     /// Whether a number stands where the other axis crosses this one inside the chart, and so would be on that line.

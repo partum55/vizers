@@ -8,8 +8,8 @@ use super::legend::{self, Block};
 use super::numbers::Ruler;
 pub use super::numbers::{Tick, written};
 use super::{around, limits::Limits, polar};
-use crate::artists::{Artist, BarPlace, Bars, Edge, Line};
-use crate::axes::{Align, Axes, Cell, EdgeAt, Site};
+use crate::artists::{Across, Artist, BarPlace, Bars, Edge, Ground, Line, Spot, Text, Up};
+use crate::axes::{Align, Axes, Cell, EdgeAt, Site, Title};
 use crate::axis::{AxisSide, TickWay};
 use crate::color::Color;
 use crate::figure::Figure;
@@ -59,8 +59,11 @@ pub struct Measure {
     /// How much smaller they would have to be to stand side by side, from 0 to 1.
     pub scale: f64,
     pub direct: Direct,
-    pub title: Vec<text::Line>,
-    /// With the room under it.
+    /// Those that stand above everything, each with the room that it takes.
+    pub titles: Vec<(Title, Vec<text::Line>, f64)>,
+    /// Those that have a place on the chart.
+    pub placed: Vec<Title>,
+    /// The room of the highest of the titles.
     pub title_high: f64,
     pub label: [Option<text::Line>; 3],
     /// The legend above the chart.
@@ -337,12 +340,31 @@ struct Agreed {
     scale: f64,
 }
 
-/// Between the title and what is under it.
-pub fn title_gap(ax: &Axes, style: &Style) -> f64 {
-    let font = ax.title_font.over(&style.fonts.title);
-    ax.title_gap
-        .or(style.title_gap)
-        .unwrap_or(0.35 * font.points(style.title_size, style))
+/// Between a title, whose size is known, and what is under it.
+fn title_gap(title: &Title, style: &Style) -> f64 {
+    (title.gap).unwrap_or(0.35 * title.font.points(style.title_size, style))
+}
+
+/// A title as words at a place of a chart of this size, no wider than it, and the points that it stands over its place.
+pub fn title_words(title: &Title, width: f64, style: &Style) -> (Text, f64) {
+    let (size, cut) = (
+        title.font.points(style.title_size, style),
+        title.font.cut(Weight::SemiBold),
+    );
+    let lines = wrap(&title.words, size, cut, width);
+    let lines: Vec<&str> = lines.iter().map(|l| l.text.as_str()).collect();
+    let (x, across) = match title.align {
+        Align::Left => (0.0, Across::Left),
+        Align::Center => (0.5, Across::Center),
+        Align::Right => (1.0, Across::Right),
+    };
+    let at = [title.look.x.unwrap_or(x), title.look.y.unwrap_or(1.0)];
+    let mut text = Text::new(lines.join("\n"), Spot::of(at, Ground::Axes));
+    text.align(across, title.look.up.unwrap_or(Up::Baseline));
+    text.font = title.font.clone();
+    text.panel = title.look.panel.clone();
+    text.lines = title.look.lines;
+    (text, title_gap(title, style))
 }
 
 /// How much room a name beside the chart takes across. It is turned to go up unless told otherwise.
@@ -457,18 +479,26 @@ fn measure(
     let label = [0, 1, 2].map(|i| {
         let axis = ax.axis(i);
         (!axis.label.is_empty() && !ax.hide_axes).then(|| {
-            axis.label_font
-                .over(&style.fonts.label)
-                .line(&axis.label, size, Weight::Regular, style)
+            let font = axis.label_font.over(&style.fonts.label);
+            let (size, cut) = (font.points(size, style), font.cut(Weight::Regular));
+            text::block(&axis.label, size, cut, axis.label_lines)
         })
     });
-    let title = if ax.title.is_empty() {
-        Vec::new()
-    } else {
-        let font = ax.title_font.over(&style.fonts.title);
-        let size = font.points(style.title_size, style);
-        wrap(&ax.title, size, font.cut(Weight::SemiBold), w)
-    };
+    let (placed, above): (Vec<Title>, Vec<Title>) =
+        (ax.titles(style).into_iter()).partition(|t| t.look.y.is_some());
+    let titles: Vec<(Title, Vec<text::Line>, f64)> = above
+        .into_iter()
+        .map(|t| {
+            let size = t.font.points(style.title_size, style);
+            let lines = wrap(&t.words, size, t.font.cut(Weight::SemiBold), w);
+            let high = match &t.look.panel {
+                Some(_) => title_words(&t, w, style).0.size(style).1,
+                None => stacked(&lines),
+            };
+            let room = high + title_gap(&t, style);
+            (t, lines, room)
+        })
+        .collect();
 
     // At the ends of lines stand their names, so that a legend would say them twice.
     let named = direct == Direct::Lines && ax.legend.as_ref().is_some_and(|l| l.handles.is_none());
@@ -597,7 +627,23 @@ fn measure(
             let side = own.label_side.unwrap_or(own.side);
             let side = usize::from(side.has(1) && !side.has(0));
             let edge = edge_of(i, side);
-            if let Some(line) = label {
+            if let (Some(line), Some(at)) = (label, own.label_at) {
+                let pad = own.label_pad(style);
+                let (wide, high) = match i {
+                    0 => (line.width, line.high()),
+                    _ => (across(line, own.label_turn), line.width),
+                };
+                // Its near side is there, and its middle along the axis.
+                let room = match (i, edge % 2) {
+                    (0, 0) => high - at[1] * h,
+                    (0, _) => high + (at[1] - 1.0) * h,
+                    (_, 0) => wide - at[0] * w,
+                    _ => wide + (at[0] - 1.0) * w,
+                };
+                let side = [0, 2, 3, 1][edge];
+                margin[side] = margin[side].max(room + 2.0 * pad + 0.2 * size);
+            } else if let Some(line) = label {
+                let pad = 2.0 * own.label_pad(style);
                 let gap = if axes[edge] == 0.0 && i == 1 {
                     TICK_GAP
                 } else {
@@ -608,7 +654,7 @@ fn measure(
                 } else {
                     line.high()
                 };
-                axes[edge] += gap + high + (LINE + 0.2 - CAP) * size + own.label_gap;
+                axes[edge] += gap + high + (LINE + 0.2 - CAP) * size + own.label_gap + pad;
                 names[edge] = axes[edge];
             }
         }
@@ -652,11 +698,12 @@ fn measure(
         let beyond = [-at.x, -at.y, at.x + block.w - w, at.y + block.h - h];
         (0..4).for_each(|i| margin[i] = margin[i].max(beyond[i]));
     }
-    let title_high = if title.is_empty() {
-        0.0
-    } else {
-        stacked(&title) + title_gap(ax, style)
-    };
+    for title in &placed {
+        let (text, gap) = title_words(title, w, style);
+        let room = text.room(limits, style, (w, h));
+        margin[1] = margin[1].max(room[1] + if room[1] > 0.0 { gap } else { 0.0 });
+    }
+    let title_high = titles.iter().map(|t| t.2).fold(0.0, f64::max);
     let mut measure = Measure {
         title_high,
         ticks,
@@ -664,7 +711,8 @@ fn measure(
         rotation,
         scale,
         direct,
-        title,
+        titles,
+        placed,
         label,
         legend,
         axes,
@@ -718,7 +766,7 @@ impl Measure {
         if let Some(block) = &self.legend {
             self.margin[1] += block.h + legend::UNDER * size;
         }
-        if above > 0.0 && !(self.legend.is_none() && self.title.is_empty()) {
+        if above > 0.0 && !(self.legend.is_none() && self.titles.is_empty()) {
             self.margin[1] += 0.3 * size;
         }
         self.margin[1] += self.title_high;
@@ -760,6 +808,39 @@ fn stack(figure: &Figure, measures: &mut [Measure], style: &Style) {
             measures[i].add_up(style);
         }
         measures[base].add_up(style);
+    }
+}
+
+/// Puts the names of axes as far from their charts as the furthest of those that they were asked to be in line with.
+fn align_names(figure: &Figure, measures: &mut [Measure], style: &Style) {
+    for (axis, charts) in &figure.aligned {
+        for side in 0..2 {
+            let edge = edge_of(*axis, side);
+            let line = |i: usize| {
+                let ax = &figure.axes[i];
+                let cell = ax.cell()?;
+                let (from, to) = (cell.at[*axis], cell.at[*axis] + cell.span[*axis]);
+                // Of x the lower side is at the end of a row, and of y the left one at the begin of a column.
+                let place = if axis == &side { to } else { from };
+                Some((ax.panel, cell.grid, place))
+            };
+            let far = |measures: &[Measure], i: usize| {
+                let alike = charts.iter().filter(|&&k| k < measures.len());
+                let alike = alike.filter(|&&k| line(k) == line(i));
+                alike.map(|&k| measures[k].names[edge]).fold(0.0, f64::max)
+            };
+            let named = charts.iter().filter(|&&i| i < measures.len());
+            let named: Vec<(usize, f64)> = named
+                .filter(|&&i| measures[i].names[edge] > 0.0 && line(i).is_some())
+                .map(|&i| (i, far(measures, i)))
+                .collect();
+            for (i, far) in named {
+                let m = &mut measures[i];
+                m.axes[edge] += far - m.names[edge];
+                m.names[edge] = far;
+                m.add_up(style);
+            }
+        }
     }
 }
 
@@ -1368,6 +1449,7 @@ pub fn arrange(pages: &[Page], style: &Style, area: Rect) -> Vec<Laid> {
         }
         for ((figure, _), measures) in pages.iter().zip(&mut desk.measures) {
             stack(figure, measures, style);
+            align_names(figure, measures, style);
         }
         desk.divide(None, &vec![area; pages.len()]);
         desk.put_free();

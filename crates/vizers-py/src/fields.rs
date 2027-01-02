@@ -35,7 +35,11 @@ fn shaded<'a>(artist: &'a mut (dyn Artist + 'static)) -> Option<&'a mut dyn Shad
 #[derive(Clone, PartialEq)]
 pub struct Map(vizers::Colormap);
 
-pub fn parts(c: Color) -> (f64, f64, f64, f64) {
+/// Red, green, blue and alpha from 0 to 1.
+type Parts = (f64, f64, f64, f64);
+type Band = (f64, f64, Parts);
+
+pub fn parts(c: Color) -> Parts {
     let part = |v: u8| f64::from(v) / 255.0;
     (part(c.r), part(c.g), part(c.b), part(c.a))
 }
@@ -316,7 +320,7 @@ pub fn contours(
             a.dashes = all.collect::<PyResult<_>>()?;
         }
         "corners" => a.corners = value.extract()?,
-        "negative_dash" => a.negative_dash = dash(value)?,
+        "negative_dash" => a.negative_dash = Some(dash(value)?),
         "levels" => {
             let levels = match value.extract::<usize>() {
                 Ok(count) => Levels::About(count),
@@ -632,6 +636,30 @@ impl Figure {
         fitted
             .map(|n| (n.min(), n.max()))
             .ok_or_else(|| PyTypeError::new_err("this does not draw numbers as colours"))
+    }
+
+    /// The bands of filled contours: where each begins and ends, and its colour.
+    fn contour_bands(&mut self, ax: usize, artist: usize) -> PyResult<Vec<Band>> {
+        let style = self.0.style.clone();
+        let contours = self.axes(ax)?.artist::<Contours>(artist);
+        let contours = contours.ok_or_else(|| PyIndexError::new_err("these are no contours"))?;
+        let bands = contours.bands(&style).into_iter();
+        Ok(bands.map(|(a, b, color)| (a, b, parts(color))).collect())
+    }
+
+    /// The lines of contours: their levels, colours, widths and dashes.
+    fn contour_lines(
+        &mut self,
+        ax: usize,
+        artist: usize,
+    ) -> PyResult<Vec<(f64, Parts, f64, String)>> {
+        let style = self.0.style.clone();
+        let contours = self.axes(ax)?.artist::<Contours>(artist);
+        let contours = contours.ok_or_else(|| PyIndexError::new_err("these are no contours"))?;
+        let lines = contours.lines_in(&style).into_iter();
+        Ok(lines
+            .map(|(level, color, width, dash)| (level, parts(color), width, dash.name().into()))
+            .collect())
     }
 
     fn contour_levels(&mut self, ax: usize, artist: usize) -> PyResult<Vec<f64>> {

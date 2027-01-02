@@ -58,6 +58,11 @@ impl Figure {
 
 #[pymethods]
 impl Figure {
+    /// Puts the names of the axes of these charts on one line: of `x` (0) in each row, and of `y` (1) in each column.
+    fn align_names(&mut self, axis: usize, charts: Vec<usize>) {
+        self.0.aligned.push((axis, charts));
+    }
+
     /// Another chart in a grid.
     #[pyo3(signature = (place, panel=None))]
     fn add_cell(&mut self, place: Cell, panel: Option<usize>) -> PyResult<usize> {

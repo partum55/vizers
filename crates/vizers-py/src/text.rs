@@ -1,11 +1,11 @@
 //! Words, arrows and legends.
 
-use pyo3::exceptions::{PyIndexError, PyValueError};
+use pyo3::exceptions::{PyIndexError, PyNotImplementedError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use vizers::{
-    Across, Align, Arrow, Artist, Body, Font, FontSize, Ground, Handle, Legend, Panel, Sample,
-    Spot, Text, Up, Way, Weight,
+    Across, Align, Arrow, Artist, Axes, Body, Font, FontSize, Ground, Handle, Legend, Panel,
+    Sample, Spot, Text, Title, TitleLook, Up, View, Way, Weight,
 };
 
 use crate::Figure;
@@ -106,6 +106,54 @@ fn unknown(of: &str, key: &str) -> PyErr {
 }
 
 /// matplotlib's `bbox`.
+/// Where short lines stand under long ones.
+fn lines(value: &Bound<'_, PyAny>) -> PyResult<f64> {
+    Ok(match across(value)? {
+        Across::Left => 0.0,
+        Across::Center => 0.5,
+        Across::Right => 1.0,
+    })
+}
+
+fn some_panel(value: &Bound<'_, PyAny>) -> PyResult<Option<Panel>> {
+    match value.is_none() {
+        true => Ok(None),
+        false => panel(value.cast::<PyDict>()?).map(Some),
+    }
+}
+
+/// What a title has that is not usual. Says whether there is such a thing.
+fn title_look(look: &mut TitleLook, key: &str, value: &Bound<'_, PyAny>) -> PyResult<bool> {
+    match key {
+        "x" => look.x = value.extract()?,
+        "y" => look.y = value.extract()?,
+        "up" => look.up = Some(up(value)?),
+        "lines" => look.lines = Some(lines(value)?),
+        "panel" => look.panel = some_panel(value)?,
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// The title at the left or at the right, which is made when it is first asked for.
+fn title_at<'a>(ax: &'a mut Axes, which: &str) -> &'a mut Title {
+    let align = match which {
+        "title_left" => Align::Left,
+        _ => Align::Right,
+    };
+    let titles = &mut ax.more_titles;
+    let i = titles.iter().position(|t| t.align == align);
+    let i = i.unwrap_or_else(|| {
+        let title = Title {
+            align,
+            ..Title::default()
+        };
+        titles.push(title);
+        titles.len() - 1
+    });
+    &mut titles[i]
+}
+
 fn panel(given: &Bound<'_, PyDict>) -> PyResult<Panel> {
     let mut panel = match given.get_item("boxstyle")? {
         Some(style) => Panel::parse(&style.extract::<String>()?).map_err(wrong)?,
@@ -214,13 +262,10 @@ fn set_text(a: &mut Text, key: &str, value: &Bound<'_, PyAny>) -> PyResult<bool>
         "across" => a.across = Some(across(value)?),
         "up" => a.up = Some(up(value)?),
         "lines" => {
-            a.lines = Some(match across(value)? {
-                Across::Left => 0.0,
-                Across::Center => 0.5,
-                Across::Right => 1.0,
-            });
+            a.lines = Some(lines(value)?);
         }
         "turn" => a.turn = turn(value)?,
+        "wrap" => a.wrap = value.extract()?,
         "turn_mode" => {
             a.turn_at_place = match value.extract::<String>()?.as_str() {
                 "anchor" => true,
@@ -360,10 +405,21 @@ impl Figure {
                     ax.title_align = side.map(|side| align(&side)).transpose()?;
                 }
                 "gap" => ax.title_gap = value.extract()?,
+                _ if title_look(&mut ax.title_look, key, value)? => {}
                 _ => return known(font(&mut ax.title_font, key, value)?, key),
             },
+            "title_left" | "title_right" => {
+                let title = title_at(ax, which);
+                match key {
+                    "words" => title.words = value.extract::<Words>()?.0,
+                    "gap" => title.gap = value.extract()?,
+                    _ if title_look(&mut title.look, key, value)? => {}
+                    _ => return known(font(&mut title.font, key, value)?, key),
+                }
+            }
             "xlabel" | "ylabel" | "zlabel" => {
                 let i = usize::from(which.as_bytes()[0] - b'x');
+                let flat = ax.view == View::Flat;
                 let axis = ax.axis_mut(i);
                 match key {
                     "words" => axis.label = value.extract::<Words>()?.0,
@@ -371,6 +427,14 @@ impl Figure {
                     // matplotlib has four points by itself.
                     "gap" => axis.label_gap = value.extract::<f64>()? - 4.0,
                     "turn" if i == 1 => axis.label_turn = Some(turn(value)?),
+                    "lines" => axis.label_lines = lines(value)?,
+                    "panel" | "at" if !flat => {
+                        return Err(PyNotImplementedError::new_err(
+                            "the names of a polar and of a 3D chart have neither a frame nor a place of their own",
+                        ));
+                    }
+                    "panel" => axis.label_panel = some_panel(value)?,
+                    "at" => axis.label_at = value.extract()?,
                     _ => return known(font(&mut axis.label_font, key, value)?, key),
                 }
             }
@@ -398,6 +462,7 @@ impl Figure {
         }
         Ok(match which {
             "title" => &ax.title,
+            "title_left" | "title_right" => &title_at(ax, which).words,
             "xlabel" => &ax.x.label,
             "ylabel" => &ax.y.label,
             _ => &ax.z.label,
@@ -468,6 +533,7 @@ impl Figure {
                 "rows" => legend.spacing.rows = value.extract()?,
                 "column_gap" => legend.spacing.columns = value.extract()?,
                 "sample" => legend.spacing.sample = value.extract()?,
+                "sample_high" => legend.spacing.high = value.extract()?,
                 "beside" => legend.spacing.beside = value.extract()?,
                 "around" => legend.spacing.around = value.extract()?,
                 _ => match key.strip_prefix("title_") {

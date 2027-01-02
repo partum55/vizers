@@ -13,6 +13,26 @@ from .gridspec import GridSpec, SubplotSpec  # noqa: F401
 from .image import imread, imsave  # noqa: F401
 from .lines import Line2D  # noqa: F401
 from .patches import Circle, Polygon, Rectangle  # noqa: F401
+from .ticker import (  # noqa: F401
+    AutoLocator,
+    FixedFormatter,
+    FixedLocator,
+    FormatStrFormatter,
+    Formatter,
+    FuncFormatter,
+    IndexLocator,
+    LinearLocator,
+    Locator,
+    LogFormatter,
+    LogFormatterExponent,
+    LogFormatterMathtext,
+    LogLocator,
+    MaxNLocator,
+    MultipleLocator,
+    NullFormatter,
+    NullLocator,
+    ScalarFormatter,
+)
 
 # The open figures by number, in the order they were last used.
 _figures = {}

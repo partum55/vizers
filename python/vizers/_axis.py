@@ -5,9 +5,12 @@ import math
 import numers as nm
 
 from . import _moments, ticker
-from ._artist import only
+from ._artist import only, take
 from ._data import many, number, numbers, values
+from ._text import Words
 
+# What can be asked of the lines behind a chart.
+_LINES = {"color": "color", "alpha": "alpha", "linewidth": "width", "linestyle": "dash"}
 _SIDES = ("left", "right", "bottom", "top")
 _NEAR, _FAR, _BOTH = (True, False), (False, True), (True, True)
 
@@ -277,6 +280,20 @@ class Axis:
         self._put("side", _NEAR if visible else (False, False))
         self._put("marks.side", _NEAR if visible else (False, False))
         self._put("label_side", _NEAR if visible else (False, False))
+
+    @property
+    def label(self):
+        """The name of the axis, with the methods of a text."""
+        return Words(self.axes.figure, f"{self.axis_name}label", self.axes._index)
+
+    def set_label_coords(self, x, y, transform=None):
+        """Where the name stands, in parts of the chart: its middle along the axis, and its side that is nearer to the chart."""
+        if transform not in (None, ("axes fraction", "axes fraction")):
+            raise NotImplementedError("the place of the name of an axis is in parts of the chart")
+        self.label._put("at", (float(x), float(y)))
+
+    def get_label(self):
+        return self.label
 
     def set_label_text(self, label, **rest):
         getattr(self.axes, f"set_{self.axis_name}label")(label, **rest)
@@ -793,8 +810,18 @@ class Scaled:
         marks = {"length": "length", "width": "width", "color": "color", "direction": "way"}
         words = {"labelsize": "numbers.size", "labelcolor": "numbers.color", "pad": "gap"}
         places = [name for side in _SIDES for name in (side, f"label{side}")]
-        idle = ("zorder", "labelfontfamily", "grid_color", "grid_alpha", "grid_linewidth", "grid_linestyle")
-        only("tick_params", [k for k in given if k not in (*marks, *words, *places) or k in idle])
+        if given.pop("rotation_mode", "xtick") not in ("default", "anchor", "xtick", "ytick"):
+            raise ValueError("rotation_mode is 'default', 'anchor', 'xtick' or 'ytick'")
+        lines = {k: given.pop(k) for k in [k for k in given if k.startswith("grid_")]}
+        if lines:
+            self._grid_look(axis, which, {k.removeprefix("grid_"): v for k, v in lines.items()})
+        for old, far in (("1On", False), ("2On", True)):  # as matplotlib's Tick has them
+            for kind, prefix in (("tick", ""), ("label", "label")):
+                if f"{kind}{old}" in given:
+                    shown = given.pop(f"{kind}{old}")
+                    for i in self._which(axis):
+                        given[f"{prefix}{_SIDES[2 - 2 * i :][:2][far]}"] = shown
+        only("tick_params", [k for k in given if k not in (*marks, *words, *places)])
         for i in self._which(axis):
             rows = [f"{row}marks" for row, name in (("", "major"), ("minor_", "minor")) if which in (name, "both")]
             for key, value in given.items():
@@ -824,17 +851,24 @@ class Scaled:
                 self._axis(i, "side", tuple(known[2:]))
 
     def grid(self, visible=None, which="major", axis="both", **rest):
-        """Draws or hides the lines behind the marks, for small marks too with `which="both"`. Their look is the style's."""
-        only(
-            "grid",
-            [k for k in rest if k not in ("color", "linestyle", "linewidth", "ls", "lw", "c", "alpha", "zorder")],
-        )
+        """Draws or hides the lines behind the marks, for small marks too with `which="both"`. What is not said of their look,
+        the style says."""
+        rest.pop("zorder", None)  # they are behind everything, or over it with `set_axisbelow(False)`
+        self._grid_look(axis, which, rest)
         for i in self._which(axis):
             shown = visible is None or bool(visible)
             if which in ("major", "both"):
                 self._axis(i, "grid", shown)
             if which in ("minor", "both"):
                 self._axis(i, "minor_grid", shown)
+
+    def _grid_look(self, axis, which, given):
+        look = take("grid", given, _LINES)
+        rows = [row for row, name in (("grid_look", "major"), ("minor_grid_look", "minor")) if which in (name, "both")]
+        for i in self._which(axis):
+            for row in rows:
+                for key, value in look.items():
+                    self._axis(i, f"{row}.{key}", value)
 
     # ------------------------------------------------------------------------------------------------------- second axes
 

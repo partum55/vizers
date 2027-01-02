@@ -1,15 +1,16 @@
-use crate::artists::{Artist, Colors, same_length};
+use crate::artists::{Artist, Colors, Panel, Up, same_length};
 use crate::axis::Axis;
 use crate::color::Color;
 use crate::data::Data;
 use crate::error::{Error, Result};
-use crate::font::Font;
+use crate::font::{Font, FontSize};
 use crate::geom::Rect;
 use crate::grid::GridSpec;
 use crate::legend::Legend;
 use crate::scale::{Scale, Warp};
 use crate::space::{Polar, View};
 use crate::style::{Dash, Look, Style, Turn};
+use crate::text::Weight;
 
 /// One chart of a figure.
 #[derive(Clone, Debug, Default)]
@@ -20,6 +21,10 @@ pub struct Axes {
     pub title_font: Font,
     /// Points between the title and the chart or its legend.
     pub title_gap: Option<f64>,
+    /// Where the title is, and what is behind it, if it does not stand above the chart as others do.
+    pub title_look: TitleLook,
+    /// More titles beside the first one, each at a side of its own.
+    pub more_titles: Vec<Title>,
     pub x: Axis,
     pub y: Axis,
     /// Up, in a 3D chart.
@@ -57,6 +62,32 @@ pub struct Axes {
     pub next_series: usize,
     /// Artists from this one on may still turn out to have a colour of their own, and then give their looks back.
     pub(crate) fresh: usize,
+}
+
+/// A title that stands beside the first one.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Title {
+    pub words: String,
+    pub align: Align,
+    pub font: Font,
+    /// Points under it; `None` leaves it to the style.
+    pub gap: Option<f64>,
+    pub look: TitleLook,
+}
+
+/// What a title has that is not usual.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TitleLook {
+    /// Where it is across, as a part of the chart, in place of its side.
+    pub x: Option<f64>,
+    /// How high the line that it stands on is, as a part of the chart; the points under it come on top. Without it, the title
+    /// has room of its own above everything.
+    pub y: Option<f64>,
+    /// Which part of it is at `y`; `None` is the line that it stands on.
+    pub up: Option<Up>,
+    pub panel: Option<Panel>,
+    /// Where short lines of it stand under long ones, from 0 at the left to 1. `None` goes by its side.
+    pub lines: Option<f64>,
 }
 
 /// One of the lines around a chart. The numbers of an axis go with the line at their side.
@@ -288,6 +319,32 @@ impl Axes {
     pub(crate) fn colors_of(&self, i: usize, style: &Style) -> Option<Colors<'_>> {
         let artist = self.artists.get(i)?;
         artist.colors(style, &self.look(style, artist.common().series))
+    }
+
+    /// All titles as they are in this style. One that was not told where to stand leaves its side to others that were.
+    pub(crate) fn titles(&self, style: &Style) -> Vec<Title> {
+        let asked: Vec<Align> = self.more_titles.iter().map(|t| t.align).collect();
+        let usual = style.title_align;
+        let free = [usual, Align::Center, Align::Left, Align::Right];
+        let free = free.into_iter().find(|a| !asked.contains(a));
+        let first = Title {
+            words: self.title.clone(),
+            align: self.title_align.or(free).unwrap_or(usual),
+            font: self.title_font.clone(),
+            gap: self.title_gap,
+            look: self.title_look.clone(),
+        };
+        let all = std::iter::once(first).chain(self.more_titles.iter().cloned());
+        let all = all.filter(|t| !t.words.is_empty()).map(|mut t| {
+            t.font = t.font.over(&style.fonts.title);
+            t.font.weight.get_or_insert(Weight::SemiBold);
+            t.look.y = t.look.y.or(style.title_y);
+            let size = t.font.points(style.title_size, style);
+            t.font.size = Some(FontSize::Points(size));
+            t.gap = t.gap.or(style.title_gap);
+            t
+        });
+        all.collect()
     }
 
     /// The axis in this direction: 0, 1 or 2.

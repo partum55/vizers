@@ -118,6 +118,7 @@ class Text(_Fonts, Artist):
         "rotation": "turn",
         "rotation_mode": "turn_mode",
         "bbox": "panel",
+        "wrap": "wrap",
         "arrowprops": "arrow",
     }
 
@@ -168,6 +169,11 @@ class FigureText(Text):
         self.figure._core.set_figure_text(self._index, key, value)
 
 
+_BOXED = FONT | {"text": "words", "ma": "lines", "multialignment": "lines", "bbox": "panel"}
+_LABEL = _BOXED | {"rotation": "turn"}
+_TITLE = _BOXED | {"x": "x", "y": "y", "position": "place", "va": "up", "verticalalignment": "up"}
+
+
 class Words(_Fonts):
     """Words that a chart or a figure has one of: a title, or the name of an axis."""
 
@@ -175,12 +181,19 @@ class Words(_Fonts):
 
     def __init__(self, figure, which, index=None):
         self._figure, self._which, self._index = figure, which, index
+        if which.startswith("title"):
+            self._keys = _TITLE
+        elif which.endswith("label") and index is not None and not which.startswith("sup"):
+            self._keys = _LABEL
 
     def _core_of(self):
         return self._figure
 
     def _put(self, key, value):
-        self._figure._core.set_words(self._which, self._index, key, value)
+        if key == "place":
+            self._put("x", value[0]), self._put("y", value[1])
+        else:
+            self._figure._core.set_words(self._which, self._index, key, value)
 
     def set(self, **given):
         given = _one_name(given)
@@ -208,6 +221,7 @@ _LEGEND = {
     "labelspacing": "rows",
     "columnspacing": "column_gap",
     "handlelength": "sample",
+    "handleheight": "sample_high",
     "handletextpad": "beside",
     "borderpad": "around",
 }
@@ -371,11 +385,25 @@ class Writing:
         return name
 
     def set_title(self, label, fontdict=None, loc=None, pad=None, **given):
-        """The title, above the chart: at its left, unless `loc` or the style says another side."""
-        name = self._name("title", label, given, fontdict)
-        name._put("align", loc)
+        """The title, above the chart: at its left, unless `loc` or the style says another side. A chart can have a title at each
+        side; the one without `loc` and the one with `loc="center"` are the same. With `y`, in parts of the chart, it stands
+        there, `pad` points up, and `va` says which part of it does."""
+        later = dict(rcParams._core.titles_since(self.figure._root._made))
+        loc = later.pop("loc", None) if loc is None else loc
+        pad = later.pop("pad", None) if pad is None else pad
+        name = self._title(loc)
+        if name._which == "title":
+            name._put("align", loc)
         name._put("gap", None if pad is None else float(pad))
+        name.set_text(label)
+        name.set(**{**later, **(fontdict or {}), **given})
         return name
+
+    def _title(self, loc):
+        if loc not in (None, "left", "center", "right"):
+            raise ValueError(f"loc is 'left', 'center' or 'right', not {loc!r}")
+        which = "title" if loc in (None, "center") else f"title_{loc}"
+        return Words(self.figure, which, self._index)
 
     def set_xlabel(self, xlabel, fontdict=None, labelpad=None, *, loc="center", **given):
         name = self._name("xlabel", xlabel, given, fontdict)
@@ -441,6 +469,13 @@ class Writing:
         return named, [a._label for a in named]
 
 
+def _each(axs):
+    """The charts of one, of a list, or of an array of any shape."""
+    if hasattr(axs, "flat"):
+        return list(axs.flat)
+    return [one for ax in axs for one in _each(ax)] if isinstance(axs, (list, tuple)) else [axs]
+
+
 class FigureWriting:
     """The methods of `Figure` that write something."""
 
@@ -459,6 +494,25 @@ class FigureWriting:
     def supylabel(self, t, **given):
         """A label at the left of all charts."""
         return self._heading("supylabel", t, given)
+
+    def _align(self, axis, axs):
+        axs = self.axes if axs is None else axs
+        self._core.align_names(axis, [ax._index for ax in _each(axs)])
+
+    def align_xlabels(self, axs=None):
+        """Puts the names of the `x` axes of charts in one row on one line."""
+        self._align(0, axs)
+
+    def align_ylabels(self, axs=None):
+        """Puts the names of the `y` axes of charts in one column on one line."""
+        self._align(1, axs)
+
+    def align_labels(self, axs=None):
+        self.align_xlabels(axs)
+        self.align_ylabels(axs)
+
+    def align_titles(self, axs=None):
+        """Titles of charts in one row are on one line by themselves."""
 
     def _heading(self, which, words, given):
         name = Words(self, which, self._panel)

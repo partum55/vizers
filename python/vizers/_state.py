@@ -356,8 +356,7 @@ class AxesState:
     # ------------------------------------------------------------------------------------------------------- words
 
     def get_title(self, loc="center"):
-        """The title. vizers has one, so that `loc` changes nothing."""
-        return _core(self).get_axes(self._index, "title")
+        return self._title(loc).get_text()
 
     def get_xlabel(self):
         return _core(self).axis_label(self._index, 0)

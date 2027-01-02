@@ -6,12 +6,13 @@ use std::sync::Mutex;
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use vizers::{
-    Axis, AxisSide, Beyond, Calendar, Date, EdgeAt, Finder, Font, FontSize, Paint, Polar, Rhythm,
-    Round, Scale, Spine, TickMarks, TickWay, Ticks, Unit, View, Warp, Words, Writer, Writing, Zone,
+    Axis, AxisSide, Beyond, Calendar, Date, EdgeAt, Finder, Font, FontSize, GridLook, Paint, Polar,
+    Rhythm, Round, Scale, Spine, TickMarks, TickWay, Ticks, Unit, View, Warp, Words, Writer,
+    Writing, Zone,
 };
 
 use crate::Figure;
-use crate::convert::{Floats, Painted, fixed, size, wrong};
+use crate::convert::{Floats, Painted, dash, fixed, size, wrong};
 
 /// What went wrong in a function of the person while the chart was drawn. The core can't know of Python's errors.
 static TROUBLE: Mutex<Option<PyErr>> = Mutex::new(None);
@@ -270,6 +271,17 @@ fn marks(marks: &mut TickMarks, key: &str, value: &Bound<'_, PyAny>) -> PyResult
     Ok(true)
 }
 
+fn grid(look: &mut GridLook, key: &str, value: &Bound<'_, PyAny>) -> PyResult<bool> {
+    match key {
+        "color" => look.color = Some(value.extract::<Painted>()?.0),
+        "alpha" => look.alpha = value.extract()?,
+        "width" => look.width = Some(size(value)?),
+        "dash" => look.dash = Some(dash(value)?),
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
 pub fn font(font: &mut Font, key: &str, value: &Bound<'_, PyAny>) -> PyResult<bool> {
     match key {
         "color" => font.color = Some(value.extract::<Painted>()?.0),
@@ -290,6 +302,8 @@ pub fn set(axis: &mut Axis, key: &str, value: &Bound<'_, PyAny>) -> PyResult<boo
         return match of {
             "marks" => marks(&mut axis.marks, key, value),
             "minor_marks" => marks(&mut axis.minor_marks, key, value),
+            "grid_look" => grid(&mut axis.grid_look[0], key, value),
+            "minor_grid_look" => grid(&mut axis.grid_look[1], key, value),
             "numbers" => font(&mut axis.tick_font, key, value),
             "label" => font(&mut axis.label_font, key, value),
             _ => Ok(false),

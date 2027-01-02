@@ -89,7 +89,7 @@ const OWN: [&str; 15] = [
 ];
 
 /// matplotlib's names for the parts of a style.
-const STYLED: [&str; 54] = [
+const STYLED: [&str; 56] = [
     "axes.edgecolor",
     "axes.facecolor",
     "axes.grid",
@@ -108,6 +108,8 @@ const STYLED: [&str; 54] = [
     "axes.titlepad",
     "axes.titlesize",
     "axes.titleweight",
+    "axes.titley",
+    "contour.negative_linestyle",
     "figure.labelsize",
     "figure.labelweight",
     "figure.titlesize",
@@ -624,7 +626,14 @@ impl Style {
             "axes.titlesize" => self.fonts.title.size = Some(value.font_size()?),
             "axes.titleweight" => self.fonts.title.weight = Some(value.weight()?),
             "axes.titlecolor" => font_color(&mut self.fonts.title)?,
-            "axes.titlepad" => self.title_gap = Some(value.size()?),
+            "axes.titlepad" => self.title_gap = Some(value.number()?),
+            "axes.titley" => {
+                self.title_y = match value.is_none() {
+                    true => None,
+                    false => Some(value.number()?),
+                }
+            }
+            "contour.negative_linestyle" => self.negative_dash = value.dash()?,
             "axes.titlelocation" => {
                 self.title_align = match value.text()? {
                     "left" => Align::Left,
@@ -814,6 +823,8 @@ impl Style {
             "axes.titleweight" => weight(&self.fonts.title, true),
             "axes.titlecolor" => paint(self.fonts.title.color, self.ink),
             "axes.titlepad" => self.title_gap.unwrap_or(0.35 * self.title_size).into(),
+            "axes.titley" => self.title_y.map_or(Value::None, Value::from),
+            "contour.negative_linestyle" => self.negative_dash.value(),
             "axes.titlelocation" => match self.title_align {
                 Align::Left => "left",
                 Align::Center => "center",

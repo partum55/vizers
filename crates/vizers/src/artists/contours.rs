@@ -37,8 +37,8 @@ pub struct Contours {
     pub widths: Vec<f64>,
     /// `None` is solid, and dashed below zero where all lines have one colour.
     pub dash: Option<Dash>,
-    /// Of the lines below zero where all have one colour and no dashes of their own.
-    pub negative_dash: Dash,
+    /// Of the lines below zero where all have one colour and no dashes of their own; `None` is that of the style.
+    pub negative_dash: Option<Dash>,
     /// Of each line, in turn, in place of `dash`.
     pub dashes: Vec<Dash>,
     /// Whether a cell of the grid with one value missing is cut off at the corner, and not left out.
@@ -218,6 +218,29 @@ impl Contours {
         own.copied().unwrap_or(style.line_width * 0.7)
     }
 
+    fn dash_of(&self, i: usize, style: &Style) -> Dash {
+        let own = (!self.dashes.is_empty()).then(|| &self.dashes[i % self.dashes.len()]);
+        match own.or(self.dash.as_ref()) {
+            Some(dash) => dash.clone(),
+            None if self.colors.len() == 1 && self.levels[i] < 0.0 => {
+                let own = self.negative_dash.as_ref();
+                own.unwrap_or(&style.negative_dash).clone()
+            }
+            None => Dash::Solid,
+        }
+    }
+
+    /// What each line looks like: its level, its colour, its width and its dashes.
+    pub fn lines_in(&self, style: &Style) -> Vec<(f64, Color, f64, Dash)> {
+        let all = self.levels.iter().enumerate();
+        let look = |i| (self.line_look(i, style), self.dash_of(i, style));
+        all.map(|(i, level)| {
+            let (stroke, dash) = look(i);
+            (*level, stroke.color, stroke.width, dash)
+        })
+        .collect()
+    }
+
     fn line_look(&self, i: usize, style: &Style) -> Stroke {
         let level = self.levels[i];
         let (width, color) = (
@@ -227,12 +250,7 @@ impl Contours {
                 None => self.shade(level, style),
             },
         );
-        let own = (!self.dashes.is_empty()).then(|| &self.dashes[i % self.dashes.len()]);
-        let dash = match own.or(self.dash.as_ref()) {
-            Some(dash) => dash.clone(),
-            None if self.colors.len() == 1 && level < 0.0 => self.negative_dash.clone(),
-            None => Dash::Solid,
-        };
+        let dash = self.dash_of(i, style);
         Stroke {
             dash: dash.lengths(width),
             round: dash == Dash::Solid,
@@ -241,7 +259,7 @@ impl Contours {
     }
 
     /// The bands from the lowest to the highest: where each begins and ends, and its colour.
-    fn bands(&self, style: &Style) -> Vec<(f64, f64, Color)> {
+    pub fn bands(&self, style: &Style) -> Vec<(f64, f64, Color)> {
         let Some((first, last)) = self.levels.first().zip(self.levels.last()) else {
             return Vec::new();
         };
@@ -973,7 +991,7 @@ impl Axes {
             colors: Vec::new(),
             widths: Vec::new(),
             dash: None,
-            negative_dash: Dash::Dashed,
+            negative_dash: None,
             dashes: Vec::new(),
             corners: true,
             hatches: Vec::new(),

@@ -1,11 +1,15 @@
 """Matrices, contours and arrows: numbers as colours."""
 
-from ._artist import _SHADES, ScalarMappable, only, take
+import math
+import warnings
+
+from ._artist import _SHADES, Line2D, ScalarMappable, only, take
 from ._colorbar import Colorbar, colorbar, extend_parts
 from ._data import colors as all_colors
 from ._data import many, numbers, values
 from .colors import Colormap
 from .image import Images, bytes_of, rows_of_numbers
+from .patches import Patch
 from .ticker import Locator, LogLocator, _spec
 
 
@@ -77,7 +81,7 @@ class QuadContourSet(ScalarMappable):
 
     def get_linewidth(self):
         """How wide the lines are, one for each level."""
-        widths = self._get("widths")
+        widths = self._get("edge_widths")
         return numbers([widths[i % len(widths)] for i in range(len(self.levels))])
 
     get_linewidths = get_linewidth
@@ -86,6 +90,25 @@ class QuadContourSet(ScalarMappable):
         self._put("widths", numbers(lw if many(lw) else [lw]))
 
     set_linewidths = set_linewidth
+
+    def legend_elements(self, variable_name="x", str_format=str):
+        """Samples of the bands or of the lines, and words for each, to give to `legend`."""
+        core, at = self.figure._core, (self.axes._index, self._index)
+        if not self._filled:
+            lines = core.contour_lines(*at)
+            samples = [Line2D([], [], color=c, linewidth=w, linestyle=d) for _, c, w, d in lines]
+            return samples, [f"${variable_name} = {str_format(level)}$" for level, *_ in lines]
+        names, samples = [], []
+        for i, (low, high, color) in enumerate(core.contour_bands(*at)):
+            hatch = self._hatches[i % len(self._hatches)] if self._hatches else None
+            samples.append(Patch(facecolor=color, **({"hatch": hatch} if hatch else {})))
+            if low == -math.inf:
+                names.append(rf"${variable_name} \leq {str_format(high)}$")
+            elif high == math.inf:
+                names.append(f"${variable_name} > {str_format(low)}$")
+            else:
+                names.append(rf"${str_format(low)} < {variable_name} \leq {str_format(high)}$")
+        return samples, names
 
     @property
     def levels(self):
@@ -309,13 +332,19 @@ class Fields:
             if isinstance(locator, LogLocator):
                 look.setdefault("norm", "log")
             look["marks"] = _spec(locator, Locator)
+        if look.get("beyond") in ("lower", "upper"):
+            # matplotlib's own example has it, and there it is the same as nothing.
+            warnings.warn(f"{name} has no extend={look['beyond']!r}: it is 'min' or 'max'", stacklevel=3)
+            del look["beyond"]
         if "beyond" in look:
             look["beyond"] = extend_parts(look["beyond"])
         if "widths" in look:
             look["widths"] = numbers(look["widths"])
         if "dashes" in look and (isinstance(look["dashes"], (str, tuple)) or look["dashes"] is None):
             look["dashes"] = [look["dashes"]]
-        return self._add(QuadContourSet, make(), look)
+        made = self._add(QuadContourSet, make(), look)
+        made._filled, made._hatches = filled, given.get("hatches")
+        return made
 
     def clabel(self, CS, levels=None, *, fontsize=None, fmt=None, inline=True, colors=None, manual=False, **rest):
         """Writes the numbers on contour lines, where a line is long enough and not too bent.

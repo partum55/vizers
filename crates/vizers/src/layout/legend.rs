@@ -25,7 +25,8 @@ pub struct Block {
     title: Option<(text::Line, Point)>,
     pub w: f64,
     pub h: f64,
-    size: f64,
+    /// Of a sample.
+    high: f64,
     /// Between a sample and its name.
     beside: f64,
 }
@@ -118,6 +119,7 @@ impl Block {
             rows,
             columns,
             sample,
+            high,
             beside,
             around,
         } = legend.spacing;
@@ -205,6 +207,9 @@ impl Block {
                 row.iter().map(|&i| f(&entries[i].line)).fold(0.0, f64::max)
             };
             let (rise, fall) = (of_row(|l| l.rise), of_row(|l| l.fall));
+            // High samples go as far over the words as under them.
+            let more = high.map_or(0.0, |h| ((h * size - rise - fall) / 2.0).max(0.0));
+            let (rise, fall) = (rise + more, fall + more);
             for &i in row {
                 entries[i].at.y = y + rise;
             }
@@ -223,7 +228,7 @@ impl Block {
             title,
             w: right + pad,
             h: bottom + pad,
-            size,
+            high: high.unwrap_or(text::CAP) * size,
             beside,
         })
     }
@@ -277,7 +282,7 @@ impl Block {
                 color,
             );
         }
-        let high = text::CAP * self.size;
+        let high = self.high;
         for entry in &self.entries {
             let p = Point::new(at.x + entry.at.x, at.y + entry.at.y);
             // Beside the middle of a name with several lines.

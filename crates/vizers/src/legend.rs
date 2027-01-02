@@ -41,6 +41,8 @@ pub struct Spacing {
     pub columns: Option<f64>,
     /// How long the samples are.
     pub sample: Option<f64>,
+    /// How high they are; `None` is as high as a capital letter.
+    pub high: Option<f64>,
     /// Between a sample and its name.
     pub beside: Option<f64>,
     /// Around all of it.

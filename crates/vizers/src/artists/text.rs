@@ -8,7 +8,7 @@ use crate::error::{Error, Result};
 use crate::figure::Figure;
 use crate::font::Font;
 use crate::geom::{Path, Point, Rect};
-use crate::layout::{Chart, Extent, Limits, Marks};
+use crate::layout::{Chart, Extent, Limits, Marks, wrap};
 use crate::scene::{Shape, Stroke};
 use crate::style::{Dash, Style};
 use crate::text::{self, Weight};
@@ -34,6 +34,8 @@ pub struct Text {
     pub turn: f64,
     /// Whether they are turned about their place. If not, the box around the turned words is put there.
     pub turn_at_place: bool,
+    /// Whether they go to a new line where the page ends. They need no room around the chart then.
+    pub wrap: bool,
     pub panel: Option<Panel>,
     pub common: Common,
 }
@@ -222,6 +224,7 @@ impl Text {
             lines: None,
             turn: 0.0,
             turn_at_place: false,
+            wrap: false,
             panel: None,
             common: Common::plain(4.0),
         }
@@ -406,13 +409,42 @@ impl Text {
             None => None,
         };
         let at = grounds.find(self.at?, about)?;
-        Some(self.set_at(
-            style,
-            at,
-            about,
-            self.across.unwrap_or(Across::Left),
-            self.up.unwrap_or(Up::Baseline),
-        ))
+        let across = self.across.unwrap_or(Across::Left);
+        let up = self.up.unwrap_or(Up::Baseline);
+        if !self.wrap {
+            return Some(self.set_at(style, at, about, across, up));
+        }
+        let size = self.font.points(style.text_size, style);
+        let free = self.free(at, across, grounds.page) - 2.0 * self.pad(size);
+        let lines = wrap(&self.words, size, self.font.cut(Weight::Regular), free);
+        let lines: Vec<&str> = lines.iter().map(|l| l.text.as_str()).collect();
+        let broken = Self {
+            words: lines.join("\n"),
+            ..self.clone()
+        };
+        Some(broken.set_at(style, at, about, across, up))
+    }
+
+    /// How long a line from this place can be before it leaves the page, the way that the words go.
+    fn free(&self, at: Point, across: Across, page: Rect) -> f64 {
+        let (sin, cos) = self.turn.to_radians().sin_cos();
+        // `way` is 1 for where they go on, and -1 for where they come from.
+        let far = |way: f64| {
+            let (x, y) = (way * cos, -way * sin);
+            let side = |v: f64, step: f64, lo: f64, hi: f64| match step {
+                s if s > 1e-9 => (hi - v) / s,
+                s if s < -1e-9 => (lo - v) / s,
+                _ => f64::INFINITY,
+            };
+            let beside = side(at.x, x, page.x, page.right());
+            let along = side(at.y, y, page.y, page.bottom());
+            beside.min(along).max(0.0)
+        };
+        match across {
+            Across::Left => far(1.0),
+            Across::Center => 2.0 * far(1.0).min(far(-1.0)),
+            Across::Right => far(-1.0),
+        }
     }
 
     /// Places about a point, the best first.
@@ -453,6 +485,24 @@ impl Text {
         out
     }
 
+    /// How wide and high it is, with its panel.
+    pub(crate) fn size(&self, style: &Style) -> (f64, f64) {
+        let set = self.set_at(style, Point::default(), None, Across::Left, Up::Baseline);
+        let b = set.bounds();
+        (b.w, b.h)
+    }
+
+    /// It at its place in a chart, so many points under it.
+    pub(crate) fn standing(&self, style: &Style, chart: Rect, down: f64) -> Vec<Shape> {
+        let grounds = Grounds {
+            data: &|_| None,
+            chart: Rect::new(chart.x, chart.y + down, chart.w, chart.h),
+            page: chart,
+        };
+        let set = self.set(style, &grounds);
+        set.map_or(Vec::new(), |set| self.shapes(&set, style))
+    }
+
     fn shapes(&self, set: &Set, style: &Style) -> Vec<Shape> {
         let alpha = self.common.alpha;
         let size = self.font.points(style.text_size, style);
@@ -491,7 +541,7 @@ impl Text {
 
 impl Panel {
     /// Around a line that begins at `at` and is turned about it.
-    fn shape(
+    pub(crate) fn shape(
         &self,
         line: &text::Line,
         at: Point,
@@ -745,7 +795,7 @@ impl Artist for Text {
             s.of.iter()
                 .any(|g| matches!(g, Ground::Figure | Ground::FigurePoints))
         };
-        if self.at.iter().chain(&self.about).any(on_page) {
+        if self.wrap || self.at.iter().chain(&self.about).any(on_page) {
             return [0.0; 4];
         }
         let grounds = Grounds {

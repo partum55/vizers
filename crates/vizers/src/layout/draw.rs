@@ -10,11 +10,11 @@ use super::legend;
 use super::limits::Limits;
 use super::measure::{
     Head, Measure, PAD, Page, SIDE_GAP, TICK_GAP, arrange, bar_label, end_label, line_ends,
-    page_rect, written,
+    page_rect, title_words, written,
 };
 use super::numbers::Tick;
 use super::{around, polar};
-use crate::artists::{self, BarPlace, Bars, Common, Edge, Line, Text};
+use crate::artists::{self, BarPlace, Bars, Common, Edge, Line, Text, Up};
 use crate::axes::{Align, Axes, Site};
 use crate::axis::Mark;
 use crate::backend::Image;
@@ -25,7 +25,7 @@ use crate::hatch::Hatch;
 use crate::legend::Legend;
 use crate::scene::{Clip, Picture, Scene, Shape, Stroke};
 use crate::space::{Space, View};
-use crate::style::{Dash, Look, Marker, Style};
+use crate::style::{Look, Marker, Style};
 use crate::text::{self, CAP, LINE, Weight};
 
 /// Everything within the edge of the page.
@@ -707,12 +707,12 @@ impl Chart<'_> {
             let Some(color) = self.style.grid.or(faint) else {
                 continue;
             };
+            let [look, small] = &axis.grid_look;
             let rows = [
-                (&self.m.minor[i], axis.minor_grid, 0.5),
-                (&self.m.ticks[i], wanted[i], 1.0),
+                (&self.m.minor[i], axis.minor_grid, 0.5, small),
+                (&self.m.ticks[i], wanted[i], 1.0, look),
             ];
-            let dash = &self.style.grid_dash;
-            for (ticks, wanted, width) in rows {
+            for (ticks, wanted, thick, look) in rows {
                 let mut path = Path::new();
                 for t in ticks.iter().filter(|_| wanted) {
                     path.extend(if i == 0 {
@@ -723,12 +723,9 @@ impl Chart<'_> {
                         Path::segment(Point::new(r.x, y), Point::new(r.right(), y))
                     });
                 }
-                let width = width * self.style.grid_width;
-                if !path.is_empty() && width > 0.0 && *dash != Dash::None {
-                    let line = Stroke {
-                        dash: dash.lengths(width),
-                        ..Stroke::solid(color, width)
-                    };
+                if let (false, Some(line)) =
+                    (path.is_empty(), look.stroke(self.style, color, thick))
+                {
                     out.push(Shape::stroked(path, line));
                 }
             }
@@ -783,8 +780,9 @@ impl Chart<'_> {
                     path.extend(along(3 - i - wall, from));
                 }
             }
-            if !path.is_empty() {
-                out.push(Shape::stroked(path, Stroke::solid(color, 1.0)));
+            let look = self.ax.axis(i).grid_look[0].stroke(self.style, color, 1.0);
+            if let (false, Some(line)) = (path.is_empty(), look) {
+                out.push(Shape::stroked(path, line));
             }
         }
         // Where the walls meet, and around the floor.
@@ -961,13 +959,29 @@ impl Chart<'_> {
             _ => {}
         }
 
-        let color = self
-            .ax
-            .title_font
-            .over(&style.fonts.title)
-            .paint(style.ink, style);
-        let align = self.ax.title_align.unwrap_or(style.title_align);
-        write_lines(out, &m.title, r, m.title_top, align, color);
+        for (title, lines, room) in &m.titles {
+            let top = m.title_top + m.title_high - room;
+            if title.look.panel.is_none() {
+                let color = title.font.paint(style.ink, style);
+                let x = title.look.x.map_or(r, |x| {
+                    let part = match title.align {
+                        Align::Left => 0.0,
+                        Align::Center => 0.5,
+                        Align::Right => 1.0,
+                    };
+                    Rect::new(r.x + (x - part) * r.w, r.y, r.w, r.h)
+                });
+                write_lines(out, lines, x, top, title.align, color);
+                continue;
+            }
+            let (mut text, gap) = title_words(title, r.w, style);
+            text.up = Some(Up::Bottom);
+            out.extend(text.standing(style, r, top + room - gap - r.y));
+        }
+        for title in &m.placed {
+            let (text, gap) = title_words(title, r.w, style);
+            out.extend(text.standing(style, r, -gap));
+        }
         let all = &self.figure.axes;
         if let (Some(block), Some(legend)) = (&m.legend, legend::of_above(self.figure, self.number))
         {
